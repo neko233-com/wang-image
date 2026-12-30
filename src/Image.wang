@@ -182,3 +182,6 @@ pub fn EncodeTiffDeflateRgba8(rgba:bytes,w:int32,h:int32,little:bool,rowsPerStri
 
 // Explicit opaque baseline JFIF 4:2:0 from RGBA8 over caller matte.
 pub fn EncodeJpeg420Rgb24(rgba:bytes,width:int32,height:int32,quality:int32,matteRgb:int64,maxOutputBytes:int32,maxMcus:int32)->Jpeg.JpegEncoded{return Jpeg.EncodeJpeg420Rgb24(rgba,width,height,quality,matteRgb,maxOutputBytes,maxMcus);}
+
+// Explicit opaque baseline JFIF 4:2:2 from RGBA8 over caller matte.
+pub fn EncodeJpeg422Rgb24(rgba:bytes,width:int32,height:int32,quality:int32,matteRgb:int64,maxOutputBytes:int32,maxMcus:int32)->Jpeg.JpegEncoded{return Jpeg.EncodeJpeg422Rgb24(rgba,width,height,quality,matteRgb,maxOutputBytes,maxMcus);}

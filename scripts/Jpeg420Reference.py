@@ -38,9 +38,9 @@ def canonical(name):
  assert len(pairs)==len(symbols)
  return pairs
 def segment(marker,data):return bytes((255,marker))+struct.pack(">H",len(data)+2)+data
-def encode(raw,w,h,q,matte,sampling):
- qs=quant(q);width=8*sampling;mcols=(w+width-1)//width;mrows=(h+width-1)//width
- pads=[(mcols*width,mrows*width),(mcols*8,mrows*8),(mcols*8,mrows*8)];planes=[bytearray(a*b) for a,b in pads];predict=[0,0,0];bits=[]
+def encode(raw,w,h,q,matte,sampling,sampling_y=None):
+ sx=sampling;sy=sampling if sampling_y is None else sampling_y;assert (sx,sy) in ((1,1),(2,1),(2,2));qs=quant(q);width=8*sx;height=8*sy;mcols=(w+width-1)//width;mrows=(h+height-1)//height
+ pads=[(mcols*width,mrows*height),(mcols*8,mrows*8),(mcols*8,mrows*8)];planes=[bytearray(a*b) for a,b in pads];predict=[0,0,0];bits=[]
  codes={k:canonical(k) for k in HUFF}
  def amp(v):
   n=abs(v).bit_length();return n,(f"{v if v>=0 else (1<<n)-1+v:0{n}b}" if n else "")
@@ -58,25 +58,24 @@ def encode(raw,w,h,q,matte,sampling):
   for y in range(8):planes[channel][(by*8+y)*stride+bx*8:(by*8+y)*stride+bx*8+8]=bytes(pix[y*8:y*8+8])
  for my in range(mrows):
   for mx in range(mcols):
-   a=[[yuv(matte_pixel(raw,min(w-1,mx*width+x),min(h-1,my*width+y),w,matte)) for x in range(width)] for y in range(width)]
-   for by in range(sampling):
-    for bx in range(sampling):
-     write([a[by*8+y][bx*8+x][0] for y in range(8) for x in range(8)],qs[0],0,mx*sampling+bx,my*sampling+by)
+   a=[[yuv(matte_pixel(raw,min(w-1,mx*width+x),min(h-1,my*height+y),w,matte)) for x in range(width)] for y in range(height)]
+   for by in range(sy):
+    for bx in range(sx):
+     write([a[by*8+y][bx*8+x][0] for y in range(8) for x in range(8)],qs[0],0,mx*sx+bx,my*sy+by)
    for ch in (1,2):
-    write([(sum(a[y*sampling+dy][x*sampling+dx][ch] for dy in range(sampling) for dx in range(sampling))+sampling*sampling//2)//(sampling*sampling) for y in range(8) for x in range(8)],qs[1],ch,mx,my)
+    write([(sum(a[y*sy+dy][x*sx+dx][ch] for dy in range(sy) for dx in range(sx))+sx*sy//2)//(sx*sy) for y in range(8) for x in range(8)],qs[1],ch,mx,my)
  out=b"\xff\xd8"+segment(224,bytes.fromhex("4a46494600010100000100010000"))
  out+=segment(219,b"\x00"+bytes(qs[0][k] for k in ZZ)+b"\x01"+bytes(qs[1][k] for k in ZZ))
- out+=segment(192,bytes((8,))+struct.pack(">HH",h,w)+bytes((3,1,sampling*17,0,2,17,1,3,17,1)))
+ out+=segment(192,bytes((8,))+struct.pack(">HH",h,w)+bytes((3,1,sx*16+sy,0,2,17,1,3,17,1)))
  dht=b"".join(bytes((id,))+bytes.fromhex(HUFF[k][0])+bytes.fromhex(HUFF[k][1]) for id,k in ((0,"dcY"),(16,"acY"),(1,"dcC"),(17,"acC")))
  out+=segment(196,dht)+segment(218,bytes.fromhex("03010002110311003f00"))
  bit="".join(bits);bit+="1"*((-len(bit))%8)
  entropy=bytes(int(bit[i:i+8],2) for i in range(0,len(bit),8));out+=entropy.replace(b"\xff",b"\xff\x00")+b"\xff\xd9"
  def chroma(ch,x,y):
-  sx=x//sampling;sy=y//sampling;stride=pads[ch][0];aw=(w+sampling-1)//sampling;ah=(h+sampling-1)//sampling
-  if sampling==1:return planes[ch][sy*stride+sx]-128
-  nx=max(0,min(aw-1,sx+(1 if x%2 else -1)));ny=max(0,min(ah-1,sy+(1 if y%2 else -1)))
-  pp=lambda xx,yy:planes[ch][yy*stride+xx]
-  return (9*pp(sx,sy)+3*pp(nx,sy)+3*pp(sx,ny)+pp(nx,ny)+8)//16-128
+  ix=x//sx;iy=y//sy;stride=pads[ch][0];aw=(w+sx-1)//sx;ah=(h+sy-1)//sy
+  nx=max(0,min(aw-1,ix+(1 if x%2 else -1)));ny=max(0,min(ah-1,iy+(1 if y%2 else -1)))
+  wx=int(sx==2);wy=int(sy==2);pp=lambda xx,yy:planes[ch][yy*stride+xx]
+  return ((4-wx)*(4-wy)*pp(ix,iy)+wx*(4-wy)*pp(nx,iy)+(4-wx)*wy*pp(ix,ny)+wx*wy*pp(nx,ny)+8)//16-128
  rgba=bytearray()
  for y in range(h):
   for x in range(w):
@@ -90,21 +89,24 @@ def rgb(raw):return bytes(v for i,v in enumerate(raw) if i%4!=3)
 def metric(a,b):
  assert len(a)==len(b);e=[abs(x-y) for x,y in zip(a,b)]
  return dict(max=max(e),mae=sum(e)/len(e))
+def measure(a,wire,decoded,w,h,m,sampling):
+ with tempfile.TemporaryDirectory() as temp:
+  path=Path(temp)/"own.jpg";path.write_bytes(wire)
+  ppm=subprocess.check_output([str(a.djpeg),"-rgb","-dct","int",str(path)],timeout=8);header=ppm.split(b"\n",3);assert header[:3]==[b"P6",f"{w} {h}".encode(),b"255"];dj=header[3]
+  ff=subprocess.check_output([str(a.ffmpeg),"-v","error","-threads","1","-noautorotate","-i",str(path),"-frames:v","1","-f","rawvideo","-pix_fmt","rgb24","pipe:1"],timeout=8)
+ return dict(sampling=sampling,wire_bytes=len(wire),wire_sha256=sha(wire),own_rgba_sha256=sha(decoded),djpeg_rgb_sha256=sha(dj),ffmpeg_rgb_sha256=sha(ff),own_vs_matte=metric(rgb(decoded),m),djpeg_vs_matte=metric(dj,m),ffmpeg_vs_matte=metric(ff,m),own_vs_djpeg=metric(rgb(decoded),dj),own_vs_ffmpeg=metric(rgb(decoded),ff))
 def main():
- p=argparse.ArgumentParser();p.add_argument("--djpeg",type=Path,required=True);p.add_argument("--ffmpeg",type=Path,required=True);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument("--djpeg",type=Path,required=True);p.add_argument("--ffmpeg",type=Path,required=True);p.add_argument("--422",action="store_true",dest="compare422");a=p.parse_args()
  assert sha(a.djpeg.read_bytes())=="ce7fc5bde3ff94166556fc96245963ed9cf5cfa46532dc2e0ca0c97680322661"
  assert sha(a.ffmpeg.read_bytes())=="591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e"
+ if a.compare422:return main422(a)
  lines=['import "../src/Image.wang" as Image;'];refs=[];matte=0x204060
  for name,w,h,q,kind in (("HiddenOne",1,1,100,0),("OddMatte",17,9,90,1),("OddColorEdge",19,17,85,2)):
   raw=test_frame(w,h,kind);m=bytes(v for y in range(h) for x in range(w) for v in matte_pixel(raw,x,y,w,matte))
   records=[]
   for sampling in (1,2):
    wire,decoded=encode(raw,w,h,q,matte,sampling)
-   with tempfile.TemporaryDirectory() as temp:
-    path=Path(temp)/"own.jpg";path.write_bytes(wire)
-    ppm=subprocess.check_output([str(a.djpeg),"-rgb","-dct","int",str(path)],timeout=8);header=ppm.split(b"\n",3);assert header[:3]==[b"P6",f"{w} {h}".encode(),b"255"];dj=header[3]
-    ff=subprocess.check_output([str(a.ffmpeg),"-v","error","-threads","1","-noautorotate","-i",str(path),"-frames:v","1","-f","rawvideo","-pix_fmt","rgb24","pipe:1"],timeout=8)
-   records.append(dict(sampling=sampling,wire_bytes=len(wire),wire_sha256=sha(wire),own_rgba_sha256=sha(decoded),djpeg_rgb_sha256=sha(dj),ffmpeg_rgb_sha256=sha(ff),own_vs_matte=metric(rgb(decoded),m),djpeg_vs_matte=metric(dj,m),ffmpeg_vs_matte=metric(ff,m),own_vs_djpeg=metric(rgb(decoded),dj),own_vs_ffmpeg=metric(rgb(decoded),ff)))
+   records.append(measure(a,wire,decoded,w,h,m,sampling))
    mcus=((w+8*sampling-1)//(8*sampling))*((h+8*sampling-1)//(8*sampling));fn="EncodeJpegRgb24" if sampling==1 else "EncodeJpeg420Rgb24"
    checks=f'const e{sampling}=Image.{fn}(raw,{w},{h},{q},0x204060,{len(wire)},{mcus});Assert(e{sampling}.Ok);AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(e{sampling}.Data)),"{sha(wire)}");const d{sampling}=Image.DecodeJpeg(e{sampling}.Data,{w*h},{len(wire)},{mcus});Assert(d{sampling}.Ok);AssertEq(d{sampling}.SamplingX,{sampling});AssertEq(d{sampling}.SamplingY,{sampling});AssertEq(d{sampling}.Width,{w});AssertEq(d{sampling}.Height,{h});AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(d{sampling}.Data)),"{sha(decoded)}");'
    if sampling==1:checks1=checks
@@ -114,4 +116,19 @@ def main():
  raw=test_frame(17,9,1);wire,_=encode(raw,17,9,90,matte,2);n=len(wire)
  lines.append(f'@Test fn Exact420LimitsAndHiddenMatte(){{const raw=Crypto.HexDecodeBytes("{raw.hex()}");const bad=Image.EncodeJpeg420Rgb24(raw,17,9,90,0x204060,{n-1},2);Assert(!bad.Ok);AssertEq(bad.Error,"OutputLimit");AssertEq(bad.Data.Len(),0);AssertEq(Image.EncodeJpeg420Rgb24(raw,17,9,90,0x204060,{n},1).Error,"WorkLimit");AssertEq(Image.EncodeJpeg420Rgb24(raw,65535,65535,90,0x204060,1000,1).Error,"PixelLimit");AssertEq(Image.EncodeJpeg420Rgb24(raw,17,9,90,0x204060,33554433,2).Error,"OutputLimit");AssertEq(Image.EncodeJpeg420Rgb24(raw,17,9,0,0x204060,1000,2).Error,"InvalidQuality");AssertEq(Image.EncodeJpeg420Rgb24(raw,17,9,90,-1,1000,2).Error,"InvalidMatte");AssertEq(Image.EncodeJpeg420Rgb24(raw.Slice(0,raw.Len()-1),17,9,90,0x204060,1000,2).Error,"InvalidFrameLength");const a=Image.EncodeJpeg420Rgb24(Crypto.HexDecodeBytes("ff00ff00"),1,1,100,0x204060,1000,1);const b=Image.EncodeJpeg420Rgb24(Crypto.HexDecodeBytes("00ff0000"),1,1,100,0x204060,1000,1);Assert(a.Ok&&b.Ok);AssertEq(Crypto.HexEncode(a.Data),Crypto.HexEncode(b.Data));}}')
  (D/"tests/Jpeg420.test.wang").write_text("\n".join(lines)+"\n");(D.parent/"reference.json").write_text(json.dumps(refs,sort_keys=True,indent=2)+"\n");print(json.dumps(refs))
+
+def main422(a):
+ lines=['import "../src/Image.wang" as Image;'];refs=[];matte=0x204060
+ for name,w,h,q,kind in (("HiddenOne422",1,1,100,0),("OddMatte422",17,9,90,1),("OddColorEdge422",19,17,85,2)):
+  raw=test_frame(w,h,kind);m=bytes(v for y in range(h) for x in range(w) for v in matte_pixel(raw,x,y,w,matte));records=[]
+  for sx,sy,label in ((1,1,"444"),(2,1,"422"),(2,2,"420")):
+   wire,decoded=encode(raw,w,h,q,matte,sx,sy);records.append(measure(a,wire,decoded,w,h,m,label))
+   if label=="422":
+    mcus=((w+15)//16)*((h+7)//8)
+    lines.append(f'@Test fn {name}(){{const raw=Crypto.HexDecodeBytes("{raw.hex()}");const e=Image.EncodeJpeg422Rgb24(raw,{w},{h},{q},0x204060,{len(wire)},{mcus});Assert(e.Ok);AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(e.Data)),"{sha(wire)}");const d=Image.DecodeJpeg(e.Data,{w*h},{len(wire)},{mcus});Assert(d.Ok);AssertEq(d.SamplingX,2);AssertEq(d.SamplingY,1);AssertEq(d.Width,{w});AssertEq(d.Height,{h});AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(d.Data)),"{sha(decoded)}");}}')
+  refs.append(dict(name=name,width=w,height=h,quality=q,matte_rgb=matte,records=records))
+ raw=test_frame(17,9,1);wire,_=encode(raw,17,9,90,matte,2,1);n=len(wire)
+ lines.append(f'@Test fn Exact422LimitsAndHiddenMatte(){{const raw=Crypto.HexDecodeBytes("{raw.hex()}");const bad=Image.EncodeJpeg422Rgb24(raw,17,9,90,0x204060,{n-1},4);Assert(!bad.Ok);AssertEq(bad.Error,"OutputLimit");AssertEq(bad.Data.Len(),0);AssertEq(Image.EncodeJpeg422Rgb24(raw,17,9,90,0x204060,{n},3).Error,"WorkLimit");AssertEq(Image.EncodeJpeg422Rgb24(raw,65535,65535,90,0x204060,1000,1).Error,"PixelLimit");AssertEq(Image.EncodeJpeg422Rgb24(raw,17,9,90,0x204060,33554433,4).Error,"OutputLimit");AssertEq(Image.EncodeJpeg422Rgb24(raw,17,9,0,0x204060,1000,4).Error,"InvalidQuality");AssertEq(Image.EncodeJpeg422Rgb24(raw,17,9,90,-1,1000,4).Error,"InvalidMatte");AssertEq(Image.EncodeJpeg422Rgb24(raw.Slice(0,raw.Len()-1),17,9,90,0x204060,1000,4).Error,"InvalidFrameLength");const a=Image.EncodeJpeg422Rgb24(Crypto.HexDecodeBytes("ff00ff00"),1,1,100,0x204060,1000,1);const b=Image.EncodeJpeg422Rgb24(Crypto.HexDecodeBytes("00ff0000"),1,1,100,0x204060,1000,1);Assert(a.Ok&&b.Ok);AssertEq(Crypto.HexEncode(a.Data),Crypto.HexEncode(b.Data));}}')
+ (D/"tests/Jpeg422.test.wang").write_text("\n".join(lines)+"\n");(D.parent/"reference422.json").write_text(json.dumps(refs,sort_keys=True,indent=2)+"\n");print(json.dumps(refs))
+
 if __name__=="__main__":main()
