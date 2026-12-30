@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.12.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.13.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -148,3 +148,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 
 ## Explicit TIFF Deflate writer
 `Image.EncodeTiffDeflateRgba8` explicit compression8 per-strip sole fixed zlib, Predictor1/2 row reset modulo256, shared raw IFD owner; old raw wire unchanged. LE/BE straight RGBA8 orientation1 ≤4M/32MiB/4096 strips and checked work≤2b. Exact odd inter-strip pad outside count, preflight cap/future minimum, one strip scratch and detached complete output, no fallback/metadata/device/file/throughput/runtime external. Actual90×3 then test-only six×3 incl one extra odd-pad, independent five full RGBA wire references. Stable0.12 immutable.
+
+- v0.13.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict496/25 zero, 37 files206 each three modes (618 actual), no failure/skip/unsupported, receipt `b495bdf067eff69c1ca524403ac8817cd56f21907f2cd8c3c564c92b2478dfeb`. Prior0.12 immutable; only explicit fixed Deflate TIFF Predictor1/2 export added, independent five tiny exact wire/full RGBA, no generalized format/device/performance/runtime claim. Independent tag install required.
