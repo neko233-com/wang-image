@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.15.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.16.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -163,3 +163,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 
 - Explicit development `Image.PlanBmpRows` / `NewBmpRowWriter`: known-total top-down V4 sRGB unassociated BGRA32 chunks, input tight straight RGBA8, widths≤7680/heights≤4320 and exact `122+4*w*h≤132710522`. Header once, sequential zero-based rows detached, wrong extent/order retry, Finish empty receipt only after exact complete, Cancel no rollback of returned bytes. No retained raw rows, whole image allocation, sink/capture or actual large-data claim. Old whole-file caps unchanged. Caller transaction boundary; developer-only tiny oracle `scripts/BmpRowsReference.py` uses Pillow/pinned FFmpeg, no runtime dependency.
   Actual three new + old BMP3/Inspect2 each Source/WBC/native, strict517/25 zero. Independent tiny Pillow full RGBA both; FFmpeg mixed exact and known all-transparent single alpha255 vs normative0 explicit. No general parity.
+
+- v0.16.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict517/25 zero, 40 files217 each three modes (651 actual), no failure/skip/unsupported, receipt `2bdd74b4ef3fb46fd2088c2ef473513e05a1de7499c316dec273b087227c6b01`. Only explicit known-total V4 BMP rows added; old whole bytes/caps preserved and virtual4K/8K only. Independent tag install separate. Prior0.15 immutable.
