@@ -51,6 +51,16 @@ pub fn DecodeGif(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->
     // Admit only one full-canvas image, trailer must follow immediately.
     // Detect an animation/extra image/trailing extension before allocation.
     if(end<0||end!=data.Len()-1||data[end]!=59){return Bad("UnsupportedTimelineOrExtent");}
+    const spec=new GifRasterSpec{W:w,H:h,At:at,End:end,Palette:palette,Entries:entries,Transparent:transparent,Min:min,Interlace:interlace};
+    const raster=DecodeRaster(data,spec,maxWork);if(!raster.Ok){return Bad(raster.Error);}
+    return new GifDecoded{Ok:true,Error:"",Data:raster.Data,Width:w,Height:h,HasAlpha:transparent>=0,Interlaced:interlace,DelayCs:delay};
+}
+class GifRasterSpec{W:int32;H:int32;At:int32;End:int32;Palette:int32;Entries:int32;Transparent:int32;Min:int32;Interlace:bool;}
+class GifRaster{Ok:bool;Error:string;Data:bytes;Work:int64;}
+fn RasterBad(code:string)->GifRaster{return new GifRaster{Ok:false,Error:code,Data:Bytes.New(0),Work:0};}
+// Sole LZW/palette/interlace implementation for still and frame cursor.
+fn DecodeRaster(data:bytes,spec:GifRasterSpec,maxWork:int64)->GifRaster{
+    const w=spec.W;const h=spec.H;const at=spec.At;const end=spec.End;const palette=spec.Palette;const entries=spec.Entries;const transparent=spec.Transparent;const min=spec.Min;const interlace=spec.Interlace;
     const total=w*h;const out=Bytes.New(total*4);
     const prefix=Bytes.New(8192);const suffix=Bytes.New(4096);const stack=Bytes.New(4097);
     const cursor=new BitCursor{At:at,Remain:0,Bits:0,Acc:0,Ok:true};
@@ -58,27 +68,27 @@ pub fn DecodeGif(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->
     var prior:int32= -1;var priorFirst:int32=0;var began=false;var emitted:int32=0;var work:int64=0;
     var row:int32=0;var col:int32=0;var pass:int32=0;var step:int32=1;if(interlace){step=8;}
     while(cursor.Ok){
-        if(work>=maxWork){return Bad("WorkLimit");}work+=1;
-        const code=cursor.Take(data,bits);if(!cursor.Ok){return Bad("LzwTruncated");}
+        if(work>=maxWork){return RasterBad("WorkLimit");}work+=1;
+        const code=cursor.Take(data,bits);if(!cursor.Ok){return RasterBad("LzwTruncated");}
         if(code==clear){next=clear+2;bits=min+1;prior= -1;began=true;continue;}
-        if(!began){return Bad("LzwInitialClear");}
+        if(!began){return RasterBad("LzwInitialClear");}
         if(code==eoi){
-            if(emitted!=total||cursor.Remain!=0||cursor.At!=end-1){return Bad("LzwExtent");}
-            return new GifDecoded{Ok:true,Error:"",Data:out,Width:w,Height:h,HasAlpha:transparent>=0,Interlaced:interlace,DelayCs:delay};
+            if(emitted!=total||cursor.Remain!=0||cursor.At!=end-1){return RasterBad("LzwExtent");}
+            return new GifRaster{Ok:true,Error:"",Data:out,Work:work};
         }
-        if(code>next||code>=4096||(code==next&&prior<0)){return Bad("LzwCode");}
+        if(code>next||code>=4096||(code==next&&prior<0)){return RasterBad("LzwCode");}
         var root=code;var n:int32=0;
         if(code==next){stack[n]=priorFirst;n+=1;root=prior;}
         while(root>=clear+2){
-            if(root>=next||n>=4096||work>=maxWork){return Bad("LzwChainOrWork");}work+=1;
+            if(root>=next||n>=4096||work>=maxWork){return RasterBad("LzwChainOrWork");}work+=1;
             stack[n]=suffix[root];n+=1;const parent=(prefix[root*2] as int32)+(prefix[root*2+1] as int32)*256;
-            if(parent>=root){return Bad("LzwPrefix");}root=parent;
+            if(parent>=root){return RasterBad("LzwPrefix");}root=parent;
         }
-        if(root<0||root>=clear||root>=entries||n>=4097){return Bad("LzwLiteral");}
+        if(root<0||root>=clear||root>=entries||n>=4097){return RasterBad("LzwLiteral");}
         stack[n]=root;n+=1;const first=root;
-        if(n>total-emitted||n as int64>maxWork-work){return Bad("LzwOutputOrWork");}work+=n as int64;
+        if(n>total-emitted||n as int64>maxWork-work){return RasterBad("LzwOutputOrWork");}work+=n as int64;
         for i in 0..n{
-            const idx=stack[n-1-i] as int32;if(idx>=entries||row<0||row>=h||col<0||col>=w){return Bad("PaletteIndexOrRow");}
+            const idx=stack[n-1-i] as int32;if(idx>=entries||row<0||row>=h||col<0||col>=w){return RasterBad("PaletteIndexOrRow");}
             const src=palette+idx*3;const dest=(row*w+col)*4;
             out[dest]=data[src];out[dest+1]=data[src+1];out[dest+2]=data[src+2];out[dest+3]=255;if(idx==transparent){out[dest+3]=0;}
             emitted+=1;col+=1;
@@ -89,5 +99,61 @@ pub fn DecodeGif(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->
         if(prior>=0&&next<4096){prefix[next*2]=prior%256;prefix[next*2+1]=prior/256;suffix[next]=first;next+=1;if(bits<12&&next==Pow2(bits)){bits+=1;}}
         prior=code;priorFirst=first;
     }
-    return Bad("LzwTruncated");
+    return RasterBad("LzwTruncated");
+}
+
+// Bounded owner-local animation cursor. Loop count is metadata only; a
+// caller explicitly schedules/reopens loops. No cumulative frame storage.
+pub class GifAnimationFrame{Ok:bool;Done:bool;Error:string;Data:bytes;Width:int32;Height:int32;Index:int32;DelayCs:int32;StartCs:int64;LoopCount:int32;}
+fn FrameBad(code:string,done:bool)->GifAnimationFrame{return new GifAnimationFrame{Ok:done,Done:done,Error:code,Data:Bytes.New(0),Width:0,Height:0,Index:0,DelayCs:0,StartCs:0,LoopCount:-1};}
+pub class GifAnimation{
+    private Source:bytes;private Canvas:bytes;private Saved:bytes;private At:int32;private W:int32;private H:int32;private Palette:int32;private Entries:int32;private Background:bytes;private Version89:bool;
+    private State:int32;private Work:int64;private FrameLimit:int32;private Index:int32;private TimeCs:int64;private Loop:int32;private PrevDisposal:int32;private PrevX:int32;private PrevY:int32;private PrevW:int32;private PrevH:int32;
+    pub fn Ready()->bool{return self.State==1;}
+    pub fn Close(){self.State=3;self.Source=Bytes.New(0);self.Canvas=Bytes.New(0);self.Saved=Bytes.New(0);}
+    fn Failure(code:string)->GifAnimationFrame{self.Close();return FrameBad(code,false);}
+    pub fn Next()->GifAnimationFrame{
+        if(self.State==2){return FrameBad("",true);}if(self.State!=1){return FrameBad("ClosedOrInvalid",false);}
+        var at=self.At;var transparent:int32= -1;var delay:int32=0;var disposal:int32=0;var gce=false;var ext:int32=0;var loops=self.Loop;
+        while(at<self.Source.Len()&&self.Source[at]==33){
+            if(!self.Version89||at>self.Source.Len()-2||ext>=64){return self.Failure("ExtensionLimit");}ext+=1;const label=self.Source[at+1] as int32;at+=2;
+            if(label==249){if(gce||at>self.Source.Len()-6||self.Source[at]!=4||self.Source[at+5]!=0){return self.Failure("GraphicControl");}const f=self.Source[at+1] as int32;disposal=f/4%8;if(f>=32||disposal>3||f/2%2!=0){return self.Failure("UnsupportedDisposalOrUserInput");}delay=U16(self.Source,at+2);if(f%2==1){transparent=self.Source[at+4] as int32;}gce=true;at+=6;}
+            else if(label==254){at=EndBlocks(self.Source,at);if(at<0){return self.Failure("ExtensionExtent");}}
+            else if(label==255){
+                // Only exact NETSCAPE2.0 loop metadata, once before first image.
+                if(self.Index!=0||loops!= -1||gce||at>self.Source.Len()-17||self.Source[at]!=11||self.Source[at+12]!=3||self.Source[at+13]!=1||self.Source[at+16]!=0){return self.Failure("ApplicationExtension");}
+                if(Crypto.HexEncode(self.Source.Slice(at+1,at+12))!="4e45545343415045322e30"){return self.Failure("ApplicationExtension");}loops=U16(self.Source,at+14);at+=17;
+            }else{return self.Failure("UnsupportedExtension");}
+        }
+        if(at==self.Source.Len()-1&&self.Source[at]==59){if(gce||self.Index==0){return self.Failure("TrailerWithoutImage");}self.Close();self.State=2;return FrameBad("",true);}
+        if(self.Index>=self.FrameLimit||at>self.Source.Len()-10||self.Source[at]!=44){return self.Failure("FrameLimitOrDescriptor");}
+        const x=U16(self.Source,at+1);const y=U16(self.Source,at+3);const w=U16(self.Source,at+5);const h=U16(self.Source,at+7);if(w<1||h<1||w>self.W||h>self.H||x>self.W-w||y>self.H-h){return self.Failure("FrameRectangle");}
+        const flags=self.Source[at+9] as int32;if(flags/8%4!=0){return self.Failure("ImageReservedFlags");}at+=10;const interlace=flags/64%2==1;var palette=self.Palette;var entries=self.Entries;
+        if(flags>=128){entries=Pow2(flags%8+1);palette=at;if(entries*3>self.Source.Len()-at){return self.Failure("PaletteExtent");}at+=entries*3;}
+        if(entries==0||transparent>=entries||at>=self.Source.Len()){return self.Failure("PaletteOrImageExtent");}const min=self.Source[at] as int32;at+=1;if(min<2||min>8){return self.Failure("LzwMinimum");}
+        const end=EndBlocks(self.Source,at);if(end<0||end>=self.Source.Len()){return self.Failure("FrameExtent");}
+        // Preflight all composition/copy work and exact frame raster before
+        // applying previous disposal or modifying published canvas state.
+        const pixels=(w as int64)*(h as int64);var compose=(self.W as int64)*(self.H as int64)+pixels;if(disposal==3){compose+=pixels;}if(self.PrevDisposal==2||self.PrevDisposal==3){compose+=(self.PrevW as int64)*(self.PrevH as int64);}
+        if(compose>=self.Work){return self.Failure("AnimationWorkLimit");}
+        const spec=new GifRasterSpec{W:w,H:h,At:at,End:end,Palette:palette,Entries:entries,Transparent:transparent,Min:min,Interlace:interlace};const raster=DecodeRaster(self.Source,spec,self.Work-compose);if(!raster.Ok){return self.Failure(raster.Error);}
+        if(self.PrevDisposal==2||self.PrevDisposal==3){for yy in 0..self.PrevH{for xx in 0..self.PrevW{const dst=((self.PrevY+yy)*self.W+self.PrevX+xx)*4;const src=(yy*self.PrevW+xx)*4;for c in 0..4{if(self.PrevDisposal==2){self.Canvas[dst+c]=self.Background[c];}else{self.Canvas[dst+c]=self.Saved[src+c];}}}}}
+        self.Saved=Bytes.New(0);if(disposal==3){const backup=Bytes.New(w*h*4);for yy in 0..h{for xx in 0..w{const src=((y+yy)*self.W+x+xx)*4;const dst=(yy*w+xx)*4;for c in 0..4{backup[dst+c]=self.Canvas[src+c];}}}self.Saved=backup;}
+        for yy in 0..h{for xx in 0..w{const src=(yy*w+xx)*4;if(raster.Data[src+3]!=0){const dst=((y+yy)*self.W+x+xx)*4;for c in 0..4{self.Canvas[dst+c]=raster.Data[src+c];}}}}
+        const result=self.Canvas.Slice(0,self.Canvas.Len());const index=self.Index;const start=self.TimeCs;
+        self.Work-=compose+raster.Work;self.At=end;self.Index+=1;self.TimeCs+=delay as int64;self.Loop=loops;self.PrevDisposal=disposal;self.PrevX=x;self.PrevY=y;self.PrevW=w;self.PrevH=h;
+        return new GifAnimationFrame{Ok:true,Done:false,Error:"",Data:result,Width:self.W,Height:self.H,Index:index,DelayCs:delay,StartCs:start,LoopCount:loops};
+    }
+}
+// BackgroundMode 0 = transparent black; 1 = explicit opaque global palette
+// background. No automatic guess from a later per-frame GCE.
+pub fn NewGifAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,maxFrames:int32,backgroundMode:int32)->GifAnimation{
+    const a=new GifAnimation{Source:Bytes.New(0),Canvas:Bytes.New(0),Saved:Bytes.New(0),At:0,W:0,H:0,Palette:0,Entries:0,Background:Bytes.New(4),Version89:false,State:0,Work:0,FrameLimit:0,Index:0,TimeCs:0,Loop:-1,PrevDisposal:0,PrevX:0,PrevY:0,PrevW:0,PrevH:0};
+    if(maxPixels<1||maxPixels>4194304||maxInputBytes<14||maxInputBytes>16777216||maxWork<1||maxWork>100000000||maxFrames<1||maxFrames>4096||backgroundMode<0||backgroundMode>1||data.Len()<14||data.Len()>maxInputBytes){return a;}
+    if(data[0]!=71||data[1]!=73||data[2]!=70||data[3]!=56||(data[4]!=55&&data[4]!=57)||data[5]!=97||data[12]!=0){return a;}
+    const w=U16(data,6);const h=U16(data,8);const pixels=(w as int64)*(h as int64);if(w<1||w>16384||h<1||h>16384||pixels>maxPixels||pixels+data.Len() as int64>=maxWork){return a;}
+    var at:int32=13;var palette:int32=0;var entries:int32=0;const flags=data[10] as int32;
+    if(flags>=128){entries=Pow2(flags%8+1);palette=at;if(entries*3>data.Len()-at||data[11] as int32>=entries){return a;}at+=entries*3;}
+    if(backgroundMode==1){if(entries==0){return a;}const src=palette+(data[11] as int32)*3;for c in 0..3{a.Background[c]=data[src+c];}a.Background[3]=255;}
+    a.Source=data.Slice(0,data.Len());a.Canvas=Bytes.New(w*h*4);if(backgroundMode==1){for i in 0..w*h{for c in 0..4{a.Canvas[i*4+c]=a.Background[c];}}}a.At=at;a.W=w;a.H=h;a.Palette=palette;a.Entries=entries;a.Version89=data[4]==57;a.State=1;a.Work=maxWork-pixels-(data.Len() as int64);a.FrameLimit=maxFrames;return a;
 }

@@ -115,6 +115,7 @@ pub fn EncodeTgaRgba32(rgba:bytes,width:int32,height:int32,topDown:bool,rightToL
 
 // Bounded single full-canvas GIF87a/89a; rejects animated timelines.
 pub fn DecodeGif(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->Gif.GifDecoded{return Gif.DecodeGif(data,maxPixels,maxInputBytes,maxWork);}
+pub fn NewGifAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,maxFrames:int32,backgroundMode:int32)->Gif.GifAnimation{return Gif.NewGifAnimation(data,maxPixels,maxInputBytes,maxWork,maxFrames,backgroundMode);}
 
 // Bounded sequential JFIF gray and YCbCr 4:4:4/4:2:2/4:2:0 decode.
 pub fn DecodeJpeg(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)->JpegDecode.JpegDecoded{return JpegDecode.DecodeJpeg(data,maxPixels,maxInputBytes,maxMcus);}
