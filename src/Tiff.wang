@@ -44,7 +44,8 @@ fn WriteRow(var out:bytes,data:bytes,at:int32,dst:int32,width:int32,samples:int3
 // The accepted physical strip order is ascending and nonoverlapping. TIFF
 // permits arbitrary physical strip order, which this bounded profile refuses.
 pub fn DecodeTiff(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32)->TiffDecoded{return Decode(data,maxPixels,maxInputBytes,maxStrips,false,0,0);}
-// Explicit TIFF compression8 zlib strips, Predictor1 only, with independent
+// Explicit TIFF compression8 zlib strips, Predictor1 or horizontal 8-bit
+// Predictor2, with independent
 // per-strip decode budget and conservative aggregate work reservation.
 pub fn DecodeTiffDeflate(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,maxStripWork:int64,maxTotalWork:int64)->TiffDecoded{
     if(maxStripWork<1||maxStripWork>500000000||maxTotalWork<1||maxTotalWork>2000000000){return Bad("DeflateWorkLimit");}
@@ -57,7 +58,7 @@ fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,deflate
     const ifd=offset as int32;const entries=U16(data,ifd,little);if(entries<1||entries>64||entries>(data.Len()-ifd-6)/12){return Bad("IfdExtent");}const ifdEnd=ifd+2+entries*12+4;
     if(U32(data,ifdEnd-4,little)!=0){return Bad("UnsupportedMultipleIfd");}
     const rangeStarts:List<int64> = List.New();const rangeEnds:List<int64> = List.New();rangeStarts.Push(0);rangeEnds.Push(8);rangeStarts.Push(offset);rangeEnds.Push(ifdEnd as int64);
-    var width:int64=0;var height:int64=0;var compression:int64=1;var photo:int64= -1;var samples:int64=1;var rows:int64=4294967295;var orientation:int64=1;var orientationPresent=false;var extra:int64= -1;
+    var width:int64=0;var height:int64=0;var compression:int64=1;var predictor:int64=1;var photo:int64= -1;var samples:int64=1;var rows:int64=4294967295;var orientation:int64=1;var orientationPresent=false;var extra:int64= -1;
     var bitsAt:int32=0;var bitsCount:int32=0;var offAt:int32=0;var offCount:int32=0;var offType:int32=0;var countAt:int32=0;var countCount:int32=0;var countType:int32=0;var sampleAt:int32=0;var sampleCount:int32=0;var previous:int32=0;
     for i in 0..entries{
         const e=ifd+2+i*12;const tag=U16(data,e,little);const kind=U16(data,e+2,little);const n=U32(data,e+4,little);const unit=Unit(kind);
@@ -69,7 +70,7 @@ fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,deflate
         else if(tag==259||tag==262||tag==266||tag==274||tag==277||tag==284||tag==296||tag==317||tag==338){
             if(kind!=3||n!=1){return Bad("ScalarTagType");}const v=U16(data,at,little) as int64;
             if(tag==259){compression=v;}else if(tag==262){photo=v;}else if(tag==274){orientation=v;orientationPresent=true;}else if(tag==277){samples=v;}else if(tag==338){extra=v;}
-            else if(tag==296){if(v<1||v>3){return Bad("ResolutionUnit");}}else if(v!=1){return Bad("UnsupportedLayout");}
+            else if(tag==296){if(v<1||v>3){return Bad("ResolutionUnit");}}else if(tag==317){if(v!=1&&(!deflate||v!=2)){return Bad("UnsupportedLayout");}predictor=v;}else if(v!=1){return Bad("UnsupportedLayout");}
         }
         else if(tag==339){if(kind!=3||n>4){return Bad("SampleFormat");}sampleAt=at;sampleCount=n as int32;}
         else if(tag==254){if(kind!=4||n!=1||U32(data,at,little)!=0){return Bad("UnsupportedSubfile");}}
@@ -88,7 +89,7 @@ fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,deflate
     // Verify every strip before allocating the final pixels, including all
     // metadata/table overlap and exact final short-strip byte extent.
     for i in 0..strips as int32{const p=Number(data,offAt+i*offUnit,offType,little);const n=Number(data,countAt+i*countUnit,countType,little);var count=rows;if(count>height-row0){count=height-row0;}const exact=width*samples*count;
-        if(p<8||n<1||(compression==1&&n!=exact)||p>data.Len() as int64-n||p<priorEnd){return Bad("StripExtentOrOrder");}for j in 0..rangeStarts.Len(){if(Overlap(p,p+n,rangeStarts.Get(j),rangeEnds.Get(j))){return Bad("StripMetadataOverlap");}}if(deflate){const cost=maxStripWork+exact+width*count+n;if(cost>maxTotalWork-work){return Bad("DeflateWorkLimit");}work+=cost;}priorEnd=p+n;row0+=count;
+        if(p<8||n<1||(compression==1&&n!=exact)||p>data.Len() as int64-n||p<priorEnd){return Bad("StripExtentOrOrder");}for j in 0..rangeStarts.Len(){if(Overlap(p,p+n,rangeStarts.Get(j),rangeEnds.Get(j))){return Bad("StripMetadataOverlap");}}if(deflate){var cost=maxStripWork+exact+width*count+n;if(predictor==2){cost+=exact;}if(cost>maxTotalWork-work){return Bad("DeflateWorkLimit");}work+=cost;}priorEnd=p+n;row0+=count;
     }
     const rowBytes=(width*samples) as int32;const reader=NewPackBits(0,0);
     if(compression==32773){row0=0;for i in 0..strips as int32{
@@ -96,12 +97,20 @@ fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,deflate
         var count=rows;if(count>height-row0){count=height-row0;}reader.Reset(p,n);if(!reader.CheckRows(data,rowBytes,count as int32)){return Bad("PackBitsRowExtent");}row0+=count;
     }}
     var out=Bytes.New((width*height*4) as int32);row0=0;
-    const packed=compression==32773;var scratch=Bytes.New(0);if(packed){scratch=Bytes.New(rowBytes);}
+    const packed=compression==32773;var scratch=Bytes.New(0);if(packed||predictor==2){scratch=Bytes.New(rowBytes);}
     for i in 0..strips as int32{const p=Number(data,offAt+i*offUnit,offType,little) as int32;const n=Number(data,countAt+i*countUnit,countType,little) as int32;var count=rows;if(count>height-row0){count=height-row0;}
         if(deflate){
             const exact=(width*samples*count) as int32;const decoded=Zlib.decode_window(data,p,n,n,exact,maxStripWork);
             if(!decoded.ok||decoded.data.Len()!=exact){return Bad("DeflateStripExtent");}
-            for yy in 0..count as int32{const dst=((row0+yy as int64)*width*4) as int32;WriteRow(out,decoded.data,yy*rowBytes,dst,width as int32,samples as int32,photo as int32);}
+            for yy in 0..count as int32{const dst=((row0+yy as int64)*width*4) as int32;
+                if(predictor==2){
+                    // Horizontal differencing resets at every row. Each 8-bit
+                    // channel accumulates from the preceding pixel modulo256.
+                    const channels=samples as int32;const start=yy*rowBytes;
+                    for k in 0..rowBytes{var v=decoded.data[start+k] as int32;if(k>=channels){v=(v+(scratch[k-channels] as int32))%256;}scratch[k]=v;}
+                    WriteRow(out,scratch,0,dst,width as int32,channels,photo as int32);
+                }else{WriteRow(out,decoded.data,yy*rowBytes,dst,width as int32,samples as int32,photo as int32);}
+            }
             row0+=count;continue;
         }
         if(packed){reader.Reset(p,n);}

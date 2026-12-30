@@ -175,3 +175,8 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## TIFF compression8 Deflate 条带（开发源码）
 
 `Image.DecodeTiffDeflate` 明确支持Classic单IFD顺序条带、8位灰/RGB/明确非预乘RGBA的compression8与Predictor1，旧`DecodeTiff`仍为原压缩1/32773。共享目录检查、行颜色转换与唯一stock `Zlib.decode_window`，每条带精确有界zlib流及样本长度；拒绝拼接、字典、多余输入输出。分配前检查所有目录/范围/不重叠与保守工作预算，逐条带解码验证后写入私有输出，失败无部分图像。单个当前解码条带，像素4,194,304/输入32MiB/4096条带、每条带抽象工作500m及合计2e9。无Predictor2/LZW/32946/瓦片/调色板/预乘Alpha/BigTIFF/ICC或通用TIFF、吞吐/其他平台承诺。实际Wang1.0.11 Mac ARM64 CWANG=0 strict369/22零诊断，新13+旧28各Source/WBC/native共123无失败/跳过/不支持。独立zlib合成333/432/485字节大小端灰/RGB/RGBA三例7×5完整RGBA对维护者FFmpeg逐字节一致；后续条带Adler损坏、截断/多余/拼接/字典/输出过短过长、其他压缩、重叠、预算与旧API拒绝测试。无运行时外部依赖，稳定v0.5.0不变。
+
+
+## TIFF8 水平 Predictor2（开发源码）
+
+明确的`Image.DecodeTiffDeflate`仅新增8位chunky compression8条带的水平差分Predictor2，原Predictor1不变；旧`DecodeTiff`仍拒绝Predictor2。每行首像素重置，各分量从同一行上一像素对应通道模256恢复，覆盖单像素行及最后短条带。复用最多65,536字节单行缓冲与原唯一行颜色转换；分配前精确额外样本工作预算。无其他预测器/32946/LZW/16位/瓦片/平面/预乘Alpha/通用TIFF与吞吐承诺。实际Wang1.0.11 Mac ARM64 CWANG=0 strict369/22零诊断，新5+旧TIFF41各Source/WBC/native共138无失败/跳过/不支持。独立221/248/268/222字节合成大小端灰/RGB/RGBA及1×3单像素行RGBA四份完整RGBA与维护者FFmpeg逐字节一致；精确工作量界限、原API拒绝、Predictor1和非法预测器验证。无运行时外部工具，稳定v0.5.0不变。
