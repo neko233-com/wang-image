@@ -1,6 +1,6 @@
 ---
 name: wang-image
-description: "Probe PNG/JPEG/GIF/BMP container headers and dimensions."
+description: "Use bounded Wang-native image codecs, scoped animation cursors and RGBA transforms."
 ---
 
 <!-- wang-library-agent-skill:v1 -->
@@ -8,12 +8,12 @@ description: "Probe PNG/JPEG/GIF/BMP container headers and dimensions."
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.3.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.5.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
 - Read `wang.toml`, `src/Image.wang`, and `README.md` before implementing a consumer; exact signatures and limitations live there. Relative imports are case-sensitive.
-- For a new consumer, the named-ref descriptor is `Image = { git = "https://github.com/neko233-com/wang-image", branch = "main" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import Image;`. Do not silently update an existing lock.
+- For a new consumer, the published immutable-tag descriptor for this release is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.5.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
 
 ## Choose the API
 
@@ -100,3 +100,5 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
 - Current explicit SOF2 `DecodeJpegProgressive` adds bounded ordered Ah/Al successive approximation through full Al0 using the same coefficient/entropy/IDCT authority. Preserve DC signed low bit, AC existing magnitude/new sign/ZRL/EOBRUN/restart, complete coverage and exact independent default/hand cases; no partial preview, general JPEG, arithmetic/12-bit/ICC or external runtime. Current 10+12+16 ×3 actual scope.
 
 - Current TIFF classic `DecodeTiff` also admits compression32773 PackBits on the same bounded profile. Shared per-row preflight/decode parser, literal/repeat/no-op exact row/strip consumption and sole row color conversion; no LZW/Deflate/tiles/other TIFF claim. Retain new9 + prior19 ×3 and independent all3 complete compressed RGBA, no external runtime.
+
+- v0.5.0 exact aggregate: official Wang1.0.11 Mac ARM64 CWANG=0 strict350/19, all23 files132 ×3 (396) no failed/skipped/unsupported, receipt SHA256 `1e450c5a87c1652d05aac9625bd879d4781e4d6a8061761a95eb9f5d3345c17c`. Independent installed tag consumer required for release record. Scope remains explicit and bounded; no external runtime.
