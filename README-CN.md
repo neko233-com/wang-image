@@ -170,3 +170,8 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 `Image.NewWebpAnimation` 明确受限RFC9649 VP8X/ANIM/ANMF，每帧仅一个无损VP8L块，复用唯一现有VP8L解码器；完整RIFF/块长度填充/标志/顺序/偶数偏移/矩形及帧数与保守工作预算预检，逐帧解码尺寸及实际Alpha确认后合成。单独源/画布/当前帧及独立返回快照，不累计全部历史帧。共享FrameCanvas及精确sRGB表，原APNG合成及图像缩放政策保留。SOURCE精确保留隐藏RGB，OVER色彩空间0码值就近舍入、1线性sRGB Q16；双透明OVER归零，APNG保持原目标隐藏色。显式ANIM BGRA作为初始及清除背景（查看器选择政策），其余不清除；毫秒起点/时长/循环数仅元数据。像素4,194,304/输入32MiB/256帧/每帧抽象工作500m/总2e9。无有损VP8/ALPH/ICC/未知块、编码、完整通用WebP、播放调度/其他平台/吞吐承诺。
 
 实际Wang1.0.11 Mac ARM64 CWANG=0 strict366函数22模块零诊断，新9公开WebP游标+3共享合成+旧APNG13及图像变换3各Source/WBC/native共84无失败/跳过/不支持。维护者cwebp/webpmux真实334字节5×3四帧合成动画，独立码值/线性/显式非透明背景共12张完整RGBA参考。Pillow/libwebp在第1号帧混合红蓝各低1（127/126对128/127），双透明保留07132b而非归零，清除两像素用透明黑而非显式ANIM 11223340；这些外部不同政策的全部精确输出单独固定，保留初次外部相等比较失败，未改变产品或Wang期望。无外部运行时，稳定v0.5.0不变。
+
+
+## TIFF compression8 Deflate 条带（开发源码）
+
+`Image.DecodeTiffDeflate` 明确支持Classic单IFD顺序条带、8位灰/RGB/明确非预乘RGBA的compression8与Predictor1，旧`DecodeTiff`仍为原压缩1/32773。共享目录检查、行颜色转换与唯一stock `Zlib.decode_window`，每条带精确有界zlib流及样本长度；拒绝拼接、字典、多余输入输出。分配前检查所有目录/范围/不重叠与保守工作预算，逐条带解码验证后写入私有输出，失败无部分图像。单个当前解码条带，像素4,194,304/输入32MiB/4096条带、每条带抽象工作500m及合计2e9。无Predictor2/LZW/32946/瓦片/调色板/预乘Alpha/BigTIFF/ICC或通用TIFF、吞吐/其他平台承诺。实际Wang1.0.11 Mac ARM64 CWANG=0 strict369/22零诊断，新13+旧28各Source/WBC/native共123无失败/跳过/不支持。独立zlib合成333/432/485字节大小端灰/RGB/RGBA三例7×5完整RGBA对维护者FFmpeg逐字节一致；后续条带Adler损坏、截断/多余/拼接/字典/输出过短过长、其他压缩、重叠、预算与旧API拒绝测试。无运行时外部依赖，稳定v0.5.0不变。

@@ -142,3 +142,6 @@ pub fn NewApngAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxFrames
 
 // Bounded lossless WebP animation cursor; explicit compositing color space.
 pub fn NewWebpAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxFrames:int32,maxFrameWork:int64,maxTotalWork:int64,colorSpace:int32)->WebpAnimation.WebpAnimation{return WebpAnimation.NewWebpAnimation(data,maxPixels,maxInputBytes,maxFrames,maxFrameWork,maxTotalWork,colorSpace);}
+
+// Explicit bounded classic TIFF compression8, single exact stock Zlib stream per strip.
+pub fn DecodeTiffDeflate(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,maxStripWork:int64,maxTotalWork:int64)->Tiff.TiffDecoded{return Tiff.DecodeTiffDeflate(data,maxPixels,maxInputBytes,maxStrips,maxStripWork,maxTotalWork);}
