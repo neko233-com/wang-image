@@ -8,12 +8,12 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.8.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.9.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
 - Read `wang.toml`, `src/Image.wang`, and `README.md` before implementing a consumer; exact signatures and limitations live there. Relative imports are case-sensitive.
-- For a new consumer, the immutable-tag descriptor for this release, after qualification, is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.8.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
+- For a new consumer, the immutable-tag descriptor for this release, after qualification, is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.9.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
 
 ## Choose the API
 
@@ -123,5 +123,7 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
 
 - v0.8.0 exact aggregate qualification: official Wang1.0.11 Mac ARM64 stock0, Git-only PATH/transport disabled, strict417/22 zero,31 files176 each Source/WBC/native (528), zero failed/skipped/unsupported; receipt SHA256 `83443531c345d44cdb936314724e53bb16b16dea18db3886fa3ce2e5140d1acd`. New full-canvas lossless animated WebP and explicit binary-transparent indexed GIF only; no implicit quantization/partial alpha/other profile/throughput or external runtime. Separate exact installed consumer required before stable release, prior v0.7.0 immutable.
 
-## Opt-in GIF palette (development)
+## Opt-in GIF palette
 Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshold,matte,maxSamples,maxWork)`, sample selected RGBA8 frames through Add, then Build once. 2–256 power of two, cumulative ≤4M pixels, fixed RGB5 histogram + weighted median boxes, deterministic stable ties/means. Explicit threshold0 opaque matte; threshold1..255 reserves canonical transparent black index0, alpha<threshold transparent, other pixels matte. Map each frame via `Image.MapGifPalette` same explicit policy, exact nearest RGB squared distance/lower-index ties, caller work cap, detached indices and retained composited RGB error counts. Pass palette+indices to existing indexed writer; no hidden automatic quantization, alpha fidelity, dither, arbitrary quality, raw frame retention or external runtime. Actual official1.0.11 strict zero, 20×3 affected; stable0.8 unchanged.
+
+- v0.9.0 exact aggregate: official Wang1.0.11 Mac ARM64 stock0/Git-only PATH and transport disabled, strict435/23 zero;32 files180 each Source/WBC/native (540 actual), no failed/skipped/unsupported; receipt `e94f201c42fa5af0fa74c43286c132907fa1d98822a2d90f8a5019952047e79a`. Explicit opt-in GIF global palette/index mapping, bounded lossy code-value/alpha policy and tiny reference errors only. Prior0.8 immutable and independent tag-installed consumer required.
