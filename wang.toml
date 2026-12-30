@@ -1,8 +1,8 @@
 [package]
 name = "wang-image"
-version = "0.10.0"
+version = "0.11.0"
 entry = "src/Image.wang"
-description = "Bounded Wang image codecs: PNG/APNG decode, stored and opt-in fixed-Huffman compressed writer, BMP/TGA, GIF cursor and opaque/binary-transparent indexed writer and opt-in global palette quantization, JPEG, lossless WebP still/animation decode and writer, TIFF Deflate/PackBits, RGBA transforms"
+description = "Bounded Wang image codecs: PNG/APNG decode, stored and opt-in fixed-Huffman compressed writer and sequential PNG row chunks, BMP/TGA, GIF cursor and opaque/binary-transparent indexed writer and opt-in global palette quantization, JPEG, lossless WebP still/animation decode and writer, TIFF Deflate/PackBits, RGBA transforms"
 authors = ["Neko"]
 
 [dependencies]

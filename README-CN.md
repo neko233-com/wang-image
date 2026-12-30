@@ -249,3 +249,7 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 纯数学上限 landscape 7680×4320、33,177,600像素，160MiB逻辑输出、8e9抽象工作；4K worst37,365,887B/单chunk17,301B/工作1,583,033,793；8K worst149,381,327B/单chunk34,581B/工作6,044,224,353。仅虚拟计算，无实际4K/8K大图/磁盘/硬件。原整图 PNG 4M/32MiB限制与 old stored/compressed PNG/APNG 字节不变。官方 Wang1.0.11 文件系统 held writer 仅 Linux x64 且预先知道精确总长度，Mac/Win Unsupported；旧 atomic-new 整 bytes 8MiB。本 API 不声称桌面一次性高分辨率文件提交或采集。可重放双遍/独立未知长度事务 sink 另行验证。
 
 官方 Wang1.0.11 Apple ARM64 CWANG=0严格490/25零诊断，4新+30旧各3模式102实际全过，回执 `733ced4b1b87c2c92fb6ff702f4b75ea2240de54158347832dfa708f15d94e79`。独立 Python zlib/Pillow 确认完整合成 RGBA incl 隐藏 alpha；8×3三行完整153B，cap−1末行拒绝后重试121B，单行76B；序号、独立输出、预算、Cancel/Finish及虚拟边界。参考 `bd97a4595f23061e29e460e5cd1b204e64db4635e0171158fc24fdf8642e5e68`。无外部 runtime，v0.10.0稳定版本不变。
+
+### v0.11.0 资格验证
+
+新增显式顺序 intrinsic RGBA8 PNG 行流与纯虚拟最高8K landscape plan；共享 fixed compressor/filter/checksum/header，空 stored 仅对齐，受限前一行/工作空间、独立 chunks/预算/序号/Finish，调用方完整 IEND 后另行事务提交，无文件或采集动作。4K/8K仅抽象数学，无大图/磁盘/真机；官方1.0.11 Linux held writer 要求预知精确总长度，Mac/Win unsupported，旧整图限制/字节及 v0.10.0范围保留。官方 Wang1.0.11 Apple ARM64 CWANG=0 Git-only PATH 禁止传输，严格490/25零诊断，35测试文件源/WBC/原生各195（585次实际全过，无失败、跳过或不支持）。64源码测试闭包及 manifest/toolchain/lock前后一致，原始回执 `feff7fbd9fb9331d98ae43a94a75f8e543a1d1dfed7ee9db5ff59949158263a4`。独立 zlib/Pillow 合成完整 RGBA，小样本153/121/76字节，无通用压缩比、性能、设备、其他平台或外部运行时声明。独立不可变tag安装消费后才 stable，原 v0.10.0不变。

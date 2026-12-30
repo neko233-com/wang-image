@@ -8,12 +8,12 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.10.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.11.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
 - Read `wang.toml`, `src/Image.wang`, and `README.md` before implementing a consumer; exact signatures and limitations live there. Relative imports are case-sensitive.
-- For a new consumer, the immutable-tag descriptor for this release, after qualification, is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.10.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
+- For a new consumer, the immutable-tag descriptor for this release, after qualification, is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.11.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
 
 ## Choose the API
 
@@ -136,5 +136,7 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 
 - v0.10.0 exact aggregate official Wang1.0.11 Mac ARM64 stock0, Git-only PATH and transport disabled, strict465/24 zero;34 files191 each Source/WBC/native (573 actual), no failed/skipped/unsupported, receipt `1bb535756c83f63c83c95b674a308778b80264a8740bf6e150dab28901d6813e`. Explicit fixed compressed PNG/APNG, old stored and prior scopes preserved, exact tiny byte/alpha and timing results only; no hidden fallback/runtime/throughput. Prior0.9 immutable, independent tag-installed gate required.
 
-## Sequential PNG rows (development)
+## Sequential PNG rows
 `Image.PlanPngRows` pure virtual up-to-8K landscape arithmetic, `Image.NewPngRowWriter` sequential Header/Append(rowIndex,tight RGBA8)/Finish owned incomplete-until-IEND chunks. Previous row only, shared fixed compressor/filter/CRC/rolling Adler; independent rows and empty stored alignment only, no pixel stored fallback. ≤33,177,600 logical pixels/160MiB logical output/8b abstract work; cap/future min/strict sequence/retry/cancel. No full raw/output accumulation or one-shot file/capture claim; stable1.0.11 Linux held writer requires exact total, Mac/Win unsupported. Caller commits transaction only after complete. Actual34×3 and tiny wire/full RGBA/virtual4K8K only, no large test or throughput/device. Stable0.10 unchanged.
+
+- v0.11.0 exact aggregate official Wang1.0.11 Mac ARM64 stock0, Git-only PATH/transport disabled, strict490/25 zero;35 files195 each Source/WBC/native (585 actual), no skipped/fail/unsupported; receipt `feff7fbd9fb9331d98ae43a94a75f8e543a1d1dfed7ee9db5ff59949158263a4`. Sequential row chunks and virtual landscape4K/8K arithmetic only, no whole output/file/capture/throughput, previous0.10 unchanged; exact independent tag-installed gate required.
