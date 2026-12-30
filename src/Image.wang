@@ -185,3 +185,7 @@ pub fn EncodeJpeg420Rgb24(rgba:bytes,width:int32,height:int32,quality:int32,matt
 
 // Explicit opaque baseline JFIF 4:2:2 from RGBA8 over caller matte.
 pub fn EncodeJpeg422Rgb24(rgba:bytes,width:int32,height:int32,quality:int32,matteRgb:int64,maxOutputBytes:int32,maxMcus:int32)->Jpeg.JpegEncoded{return Jpeg.EncodeJpeg422Rgb24(rgba,width,height,quality,matteRgb,maxOutputBytes,maxMcus);}
+
+// Exact known-total top-down V4 BMP, detached sequential header/rows.
+pub fn PlanBmpRows(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64)->Bmp.BmpRowPlan{return Bmp.PlanBmpRows(w,h,maxPixels,maxOutputBytes);}
+pub fn NewBmpRowWriter(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64)->Bmp.BmpRowWriter{return Bmp.NewBmpRowWriter(w,h,maxPixels,maxOutputBytes);}

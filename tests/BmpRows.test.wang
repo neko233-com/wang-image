@@ -1,0 +1,24 @@
+import "../src/Image.wang" as Image;
+import Binary;
+fn Raw()->bytes{return Crypto.HexDecodeBytes("1122330044668840aabbccff10203080010203fffe807f00");}
+@Test fn ExactThreeByTwoDetached(){
+    const p=Image.NewBmpRowWriter(3,2,6,146);Assert(p.Ready());Assert(!p.Append(0,Bytes.New(12)).Ok);Assert(!p.Finish().Ok);
+    const head=p.Header();Assert(head.Ok&&!head.Complete);AssertEq(head.Row,-1);AssertEq(head.TotalBytes,122);AssertEq(Crypto.HexEncode(head.Data),"424d92000000000000007a0000006c00000003000000feffffff010020000300000018000000000000000000000000000000000000000000ff0000ff0000ff000000000000ff42475273000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");Assert(!p.Header().Ok);
+    const raw=Raw();const first=raw.Slice(0,12);const a=p.Append(0,first);Assert(a.Ok&&!a.Complete);AssertEq(a.Row,0);AssertEq(a.TotalBytes,134);AssertEq(Crypto.HexEncode(a.Data),"3322110088664440ccbbaaff");first[0]=255;
+    Assert(!p.Append(0,first).Ok);Assert(!p.Append(2,first).Ok);Assert(!p.Append(1,Bytes.New(11)).Ok);AssertEq(p.RowsAccepted(),1);AssertEq(p.TotalBytes(),134);Assert(!p.Finish().Ok);
+    const b=p.Append(1,raw.Slice(12,24));Assert(b.Ok&&!b.Complete);AssertEq(b.Row,1);AssertEq(b.TotalBytes,146);AssertEq(Crypto.HexEncode(b.Data),"30201080030201ff7f80fe00");Assert(!p.Append(2,first).Ok);
+    const end=p.Finish();Assert(end.Ok&&end.Complete&&!p.Ready());AssertEq(end.Data.Len(),0);AssertEq(end.TotalBytes,146);AssertEq(p.TotalBytes(),146);Assert(!p.Finish().Ok);
+    const wire=Bytes.New(146);Assert(Binary.copy(wire,0,head.Data,0,122));Assert(Binary.copy(wire,122,a.Data,0,12));Assert(Binary.copy(wire,134,b.Data,0,12));AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(wire)),"01519d4660718df68f496f3ffe55f4872cd47f10dc3d4e95b0e5a2df3d6d7e26");
+    const d=Image.DecodeBmp(wire,6);Assert(d.Ok&&d.HasAlpha&&d.TopDown);AssertEq(Crypto.HexEncode(d.Data),"1122330044668840aabbccff10203080010203fffe807f00");const old=Image.EncodeBmpRgba32(Raw(),3,2,true,6,146);Assert(old.Ok);AssertEq(Crypto.HexEncode(old.Data),Crypto.HexEncode(wire));p.Cancel();AssertEq(Crypto.HexEncode(a.Data),"3322110088664440ccbbaaff");
+}
+@Test fn ExactSingleRowAndCancel(){
+    const p=Image.NewBmpRowWriter(1,1,1,126);Assert(p.Ready());const head=p.Header();Assert(head.Ok);AssertEq(Crypto.HexEncode(head.Data),"424d7e000000000000007a0000006c00000001000000ffffffff010020000300000004000000000000000000000000000000000000000000ff0000ff0000ff000000000000ff42475273000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+    const row=p.Append(0,Crypto.HexDecodeBytes("deadbe00"));Assert(row.Ok);AssertEq(Crypto.HexEncode(row.Data),"beadde00");const end=p.Finish();Assert(end.Ok&&end.Complete);AssertEq(end.TotalBytes,126);
+    const c=Image.NewBmpRowWriter(3,2,6,146);Assert(c.Ready());Assert(c.Header().Ok);const r=c.Append(0,Raw().Slice(0,12));Assert(r.Ok);c.Cancel();Assert(!c.Ready());AssertEq(c.Error(),"Cancelled");Assert(!c.Append(1,Bytes.New(12)).Ok);Assert(!c.Finish().Ok);AssertEq(Crypto.HexEncode(r.Data),"3322110088664440ccbbaaff");
+}
+@Test fn Virtual4K8KArithmeticOnly(){
+    const a=Image.PlanBmpRows(3840,2160,8294400,33177722);Assert(a.Ok);AssertEq(a.Pixels,8294400);AssertEq(a.RowBytes,15360);AssertEq(a.FileBytes,33177722);AssertEq(a.MaxChunkBytes,15360);
+    const b=Image.PlanBmpRows(7680,4320,33177600,132710522);Assert(b.Ok);AssertEq(b.Pixels,33177600);AssertEq(b.RowBytes,30720);AssertEq(b.FileBytes,132710522);AssertEq(b.MaxChunkBytes,30720);
+    AssertEq(Image.PlanBmpRows(7680,4320,33177600,132710521).Error,"OutputLimit");AssertEq(Image.PlanBmpRows(7680,4320,33177599,132710522).Error,"PixelLimit");Assert(!Image.PlanBmpRows(7681,4320,33177600,132710522).Ok);Assert(!Image.PlanBmpRows(7680,4321,33177600,132710522).Ok);Assert(!Image.PlanBmpRows(1,1,33177601,132710522).Ok);Assert(!Image.PlanBmpRows(1,1,1,132710523).Ok);Assert(!Image.PlanBmpRows(0,1,1,126).Ok);
+    const low=Image.NewBmpRowWriter(3,2,6,145);Assert(!low.Ready());AssertEq(low.Error(),"OutputLimit");Assert(!low.Header().Ok);AssertEq(low.TotalBytes(),0);const p=Image.PlanBmpRows(1,1,1,126);Assert(p.Ok);AssertEq(p.MaxChunkBytes,122);
+}
