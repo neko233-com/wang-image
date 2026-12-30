@@ -59,3 +59,10 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
   Png/PngCompressed; don't duplicate zlib/filter logic or promise
   palette/gray/RGB/interlace/APNG. Actual Mac CWANG0 strict and 2×3
   PNG tests plus independent 7×5 RGBA oracle; FFmpeg is test-only.
+
+- For TGA use explicit `Image.DecodeTga`, `EncodeTgaRgb24` (matte) or
+  `EncodeTgaRgba32` (8 alpha bits), caller pixel/output budgets,
+  explicit topDown/rightToLeft/rle. Only truecolor type2/10, complete
+  extent and canonical optional footer; no guessed alpha or arbitrary
+  metadata. Actual Mac strict and 3×3, four exact FFmpeg/Python fixtures
+  test-only. Don't infer arbitrary format from TGA without magic.

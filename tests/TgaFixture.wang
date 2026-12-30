@@ -1,0 +1,11 @@
+import "../src/Image.wang" as Image;
+fn Rgba()->bytes{return Crypto.HexDecodeBytes("32546b0032546b0032546b00683c8cff85439900a24aa640bf51b3803c546b803c546b803c546b807361a3009068b040ad6fbd80ca76caff46546b0046546b0046546b007e86ba409b8dc780b894d4ffd59be10050546b8050546b8050546b8089abd180a6b2deffc3b9eb00e0c0f8405a546b005a546b005a546b0094d0e8ffb1d7f500cede0240ebe50f80");}
+fn main(){
+    const rgba=Rgba();
+    const a=Image.EncodeTgaRgba32(rgba,7,5,true,false,false,35,4096);
+    const b=Image.EncodeTgaRgba32(rgba,7,5,false,true,true,35,4096);
+    const c=Image.EncodeTgaRgb24(rgba,7,5,0x204060,true,true,true,35,4096);
+    const d=Image.EncodeTgaRgb24(rgba,7,5,0x204060,false,false,false,35,4096);
+    Assert(a.Ok&&b.Ok&&c.Ok&&d.Ok);
+    Io.Println(Crypto.HexEncode(a.Data));Io.Println(Crypto.HexEncode(b.Data));Io.Println(Crypto.HexEncode(c.Data));Io.Println(Crypto.HexEncode(d.Data));
+}

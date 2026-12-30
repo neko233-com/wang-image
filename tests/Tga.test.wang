@@ -1,0 +1,26 @@
+import "../src/Image.wang" as Image;
+fn Rgba()->bytes{return Crypto.HexDecodeBytes("32546b0032546b0032546b00683c8cff85439900a24aa640bf51b3803c546b803c546b803c546b807361a3009068b040ad6fbd80ca76caff46546b0046546b0046546b007e86ba409b8dc780b894d4ffd59be10050546b8050546b8050546b8089abd180a6b2deffc3b9eb00e0c0f8405a546b005a546b005a546b0094d0e8ffb1d7f500cede0240ebe50f80");}
+fn Matte()->bytes{return Crypto.HexDecodeBytes("204060ff204060ff204060ff683c8cff204060ff414372ff70498aff2e4a66ff2e4a66ff2e4a66ff204060ff3c4a74ff67588fffca76caff204060ff204060ff204060ff385277ff5e6794ffb894d4ff204060ff384a66ff384a66ff384a66ff557699ffa6b2deff204060ff506086ff204060ff204060ff204060ff94d0e8ff204060ff4c6848ff869337ff");}
+fn RgbaTop()->bytes{return Crypto.HexDecodeBytes("0000020000000000000000000700050020286b5432006b5432006b5432008c3c68ff99438500a64aa240b351bf806b543c806b543c806b543c80a3617300b0689040bd6fad80ca76caff6b5446006b5446006b544600ba867e40c78d9b80d494b8ffe19bd5006b5450806b5450806b545080d1ab8980deb2a6ffebb9c300f8c0e0406b545a006b545a006b545a00e8d094fff5d7b10002dece400fe5eb80000000000000000054525545564953494f4e2d5846494c452e00");}
+fn RgbaBottomRight()->bytes{return Crypto.HexDecodeBytes("00000a000000000000000000070005002018030fe5eb8002dece40f5d7b100e8d094ff826b545a0003f8c0e040ebb9c300deb2a6ffd1ab8980826b54508003e19bd500d494b8ffc78d9b80ba867e40826b54460003ca76caffbd6fad80b0689040a3617300826b543c8003b351bf80a64aa240994385008c3c68ff826b543200000000000000000054525545564953494f4e2d5846494c452e00");}
+fn RgbTopRight()->bytes{return Crypto.HexDecodeBytes("00000a000000000000000000070005001830038a49707243416040208c3c688260402003ca76ca8f5867744a3c60402082664a2e03604020d494b894675e7752388260402003866050604020deb2a699765582664a380337938648684c604020e8d09482604020000000000000000054525545564953494f4e2d5846494c452e00");}
+fn RgbBottom()->bytes{return Crypto.HexDecodeBytes("000002000000000000000000070005001800604020604020604020e8d09460402048684c379386664a38664a38664a38997655deb2a660402086605060402060402060402077523894675ed494b8604020664a2e664a2e664a2e604020744a3c8f5867ca76ca6040206040206040208c3c686040207243418a4970000000000000000054525545564953494f4e2d5846494c452e00");}
+@Test fn TruecolorRgbaRawAndRleDirections(){
+    const rgba=Rgba();const a=Image.EncodeTgaRgba32(rgba,7,5,true,false,false,35,4096);const b=Image.EncodeTgaRgba32(rgba,7,5,false,true,true,35,4096);Assert(a.Ok&&b.Ok);AssertEq(Crypto.HexEncode(a.Data),Crypto.HexEncode(RgbaTop()));AssertEq(Crypto.HexEncode(b.Data),Crypto.HexEncode(RgbaBottomRight()));
+    const x=Image.DecodeTga(a.Data,35);const y=Image.DecodeTga(b.Data,35);Assert(x.Ok&&y.Ok&&x.HasAlpha&&y.HasAlpha&&x.TopDown&&!y.TopDown&&y.RightToLeft&&y.Rle);AssertEq(Crypto.HexEncode(x.Data),Crypto.HexEncode(rgba));AssertEq(Crypto.HexEncode(y.Data),Crypto.HexEncode(rgba));
+    const raw=RgbaTop();const legacy=Image.DecodeTga(raw.Slice(0,raw.Len()-26),35);Assert(legacy.Ok);AssertEq(Crypto.HexEncode(legacy.Data),Crypto.HexEncode(rgba));
+}
+@Test fn TruecolorRgbMatteAndOrientations(){
+    const rgba=Rgba();const a=Image.EncodeTgaRgb24(rgba,7,5,0x204060,true,true,true,35,4096);const b=Image.EncodeTgaRgb24(rgba,7,5,0x204060,false,false,false,35,4096);Assert(a.Ok&&b.Ok);AssertEq(Crypto.HexEncode(a.Data),Crypto.HexEncode(RgbTopRight()));AssertEq(Crypto.HexEncode(b.Data),Crypto.HexEncode(RgbBottom()));
+    const d=Image.DecodeTga(a.Data,35);Assert(d.Ok&&!d.HasAlpha&&d.TopDown&&d.RightToLeft&&d.Rle);AssertEq(Crypto.HexEncode(d.Data),Crypto.HexEncode(Matte()));AssertEq(Crypto.HexEncode(Image.DecodeTga(b.Data,35).Data),Crypto.HexEncode(Matte()));
+    Assert(!Image.EncodeTgaRgb24(rgba,7,5,-1,true,true,true,35,4096).Ok);Assert(!Image.EncodeTgaRgba32(rgba,7,5,true,false,false,35,RgbaTop().Len()-1).Ok);
+}
+@Test fn StrictPacketHeaderAndBudget(){
+    const good=RgbaBottomRight();Assert(!Image.DecodeTga(good,34).Ok);Assert(!Image.DecodeTga(good.Slice(0,good.Len()-1),35).Ok);Assert(!Image.DecodeTga(Bytes.New(17),35).Ok);
+    const packet=RgbaBottomRight();packet[18]=255;Assert(!Image.DecodeTga(packet,35).Ok);
+    const ambiguous=RgbaTop();ambiguous[17]=32;Assert(!Image.DecodeTga(ambiguous,35).Ok);const interleave=RgbaTop();interleave[17]=104;Assert(!Image.DecodeTga(interleave,35).Ok);
+    const color=RgbaTop();color[1]=1;Assert(!Image.DecodeTga(color,35).Ok);const id=RgbaTop();id[0]=1;Assert(!Image.DecodeTga(id,35).Ok);
+    const footer=RgbaTop();footer[footer.Len()-26]=1;Assert(!Image.DecodeTga(footer,35).Ok);
+    Assert(!Image.EncodeTgaRgba32(Rgba(),16384,16384,true,false,true,4194304,17825900).Ok);
+    Assert(!Image.EncodeTgaRgba32(Bytes.New(139),7,5,true,false,false,35,4096).Ok);
+}

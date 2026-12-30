@@ -70,3 +70,17 @@ PNG 块 CRC 和全部五种扫描行滤波。范围仅非隔行、本身为 RGBA
 PNG 两项在 VM/WBC/Native 各2/2。213字节 stored 和151字节独立压缩
 7×5样本，经独立 zlib/CRC/滤波和维护者 FFmpeg 实际解码 RGBA 完全一致；
 FFmpeg 绝非运行时依赖。不宣称其他平台或吞吐率。
+
+## TGA 真彩色 raw/RLE
+
+显式 `Image.DecodeTga`、`Image.EncodeTgaRgb24` 和
+`Image.EncodeTgaRgba32` 支持类型2原始及类型10 RLE、24位显式底色
+和32位恰好8个透明属性位。四种行/列方向均转换为连续自顶向下、
+独立拥有的 RGBA8；保留 alpha=0 的隐藏 RGB。确定性 RLE 每包最多128像素、
+不跨行；解码先检查完整包/尺寸后分配。拒绝含义不明的 alpha、索引色、
+图像ID、非零原点、交错、扩展及开发者元数据。最多4,194,304像素、
+17,825,900输入/输出字节，不根据无魔数图像猜测格式。
+官方 Wang 1.0.11 Apple ARM64 CWANG=0 包/测试/样本严格检查无诊断；
+TGA 三项在 VM/WBC/Native 各3/3。四个7×5样本覆盖全部方向、raw/RLE、
+底色及透明度，独立 Python 与维护者 FFmpeg 实际解码 RGBA 完全一致。
+无运行时外部依赖；不宣称其他平台或吞吐率。

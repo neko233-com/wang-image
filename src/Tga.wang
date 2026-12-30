@@ -1,0 +1,91 @@
+// Pure bounded TGA truecolor type2 raw / type10 RLE. No palette, interleave,
+// arbitrary extension/ID or ambiguous 32-bit alpha. In-memory top-down RGBA8.
+pub class TgaDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;HasAlpha:bool;TopDown:bool;RightToLeft:bool;Rle:bool;}
+pub class TgaEncoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;HasAlpha:bool;TopDown:bool;RightToLeft:bool;Rle:bool;}
+fn BadDecode(code:string)->TgaDecoded{return new TgaDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,HasAlpha:false,TopDown:false,RightToLeft:false,Rle:false};}
+fn BadEncode(code:string)->TgaEncoded{return new TgaEncoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,HasAlpha:false,TopDown:false,RightToLeft:false,Rle:false};}
+fn U16(b:bytes,at:int32)->int32{return b[at]+b[at+1]*256;}
+fn Limits(w:int32,h:int32,maxPixels:int64)->bool{return w>=1&&w<=16384&&h>=1&&h<=16384&&maxPixels>=1&&maxPixels<=4194304&&(w as int64)*(h as int64)<=maxPixels;}
+// Exact no-extension V2 footer. Legacy files may end exactly after pixels.
+fn Footer(data:bytes,at:int32)->bool{
+    if(at==data.Len()){return true;}if(data.Len()-at!=26){return false;}
+    for i in 0..8{if(data[at+i]!=0){return false;}}
+    const sign=b"TRUEVISION-XFILE.\u{0}";for i in 0..18{if(data[at+8+i]!=sign[i]){return false;}}return true;
+}
+// File pixel ordinal -> top-down/left-right RGBA destination byte offset.
+fn PixelOffset(i:int32,w:int32,h:int32,topDown:bool,rightToLeft:bool)->int32{
+    var y=i/w;var x=i%w;if(!topDown){y=h-1-y;}if(rightToLeft){x=w-1-x;}return (y*w+x)*4;
+}
+// Two-pass RLE validation before allocation. Packet count cannot exceed
+// the remaining declared pixels; each source read stays inside the file.
+fn EndPixels(data:bytes,count:int32,step:int32,rle:bool)->int32{
+    if(!rle){const n=count*step;if(n>data.Len()-18){return -1;}return 18+n;}
+    var at:int32=18;var done:int32=0;
+    while(done<count){
+        if(at>=data.Len()){return -1;}const head=data[at] as int32;at+=1;const run=head%128+1;if(run>count-done){return -1;}
+        var n=run*step;if(head>=128){n=step;}if(n>data.Len()-at){return -1;}at+=n;done+=run;
+    }
+    return at;
+}
+pub fn DecodeTga(data:bytes,maxPixels:int64)->TgaDecoded{
+    if(data.Len()<18||data.Len()>17825900||data[0]!=0||data[1]!=0){return BadDecode("InvalidTgaHeader");}
+    const kind=data[2] as int32;const rle=kind==10;if(kind!=2&&!rle){return BadDecode("UnsupportedTgaType");}
+    for i in 3..12{if(data[i]!=0){return BadDecode("UnsupportedTgaOriginOrPalette");}}
+    const w=U16(data,12);const h=U16(data,14);if(!Limits(w,h,maxPixels)){return BadDecode("PixelLimit");}
+    const depth=data[16] as int32;const desc=data[17] as int32;const alpha=depth==32;
+    if(desc>=64||(!alpha&&depth!=24)||(alpha&&desc%16!=8)||(!alpha&&desc%16!=0)){return BadDecode("UnsupportedTgaPixelLayout");}
+    const top=desc/32%2==1;const right=desc/16%2==1;const count=w*h;const step=depth/8;
+    const end=EndPixels(data,count,step,rle);if(end<0||!Footer(data,end)){return BadDecode("TgaExtentOrMetadata");}
+    const out=Bytes.New(count*4);var at:int32=18;var done:int32=0;
+    while(done<count){
+        var run:int32=1;var repeated=false;if(rle){const head=data[at] as int32;at+=1;run=head%128+1;repeated=head>=128;}
+        for j in 0..run{const dst=PixelOffset(done,w,h,top,right);var src=at;if(!repeated){src+=j*step;}
+            out[dst]=data[src+2];out[dst+1]=data[src+1];out[dst+2]=data[src];out[dst+3]=255;if(alpha){out[dst+3]=data[src+3];}done+=1;}
+        if(repeated){at+=step;}else{at+=run*step;}
+    }
+    return new TgaDecoded{Ok:true,Error:"",Data:out,Width:w,Height:h,HasAlpha:alpha,TopDown:top,RightToLeft:right,Rle:rle};
+}
+fn Matte(c:int32,a:int32,m:int32)->int32{return (c*a+m*(255-a)+127)/255;}
+// Packed disk BGR(A) bytes as nonnegative int64. RGB24 comparisons use
+// composited colours, including different hidden RGB at alpha zero.
+fn Word(rgba:bytes,i:int32,w:int32,h:int32,top:bool,right:bool,alpha:bool,matte:int64)->int64{
+    const at=PixelOffset(i,w,h,top,right);var r=rgba[at] as int32;var g=rgba[at+1] as int32;var b=rgba[at+2] as int32;const a=rgba[at+3] as int32;
+    if(!alpha){r=Matte(r,a,(matte/65536%256) as int32);g=Matte(g,a,(matte/256%256) as int32);b=Matte(b,a,(matte%256) as int32);return (r as int64)*65536+(g as int64)*256+b as int64;}
+    return (a as int64)*16777216+(r as int64)*65536+(g as int64)*256+b as int64;
+}
+// Encoder avoids crossing scanlines and greedily chooses repeated packets
+// of ≥2 equal words. Otherwise raw packet stops before a repeat or at 128.
+// Signed packet: positive repeat length, negative raw length. All input
+// remains borrowed for the call; no retained class or copied full image.
+fn Packet(rgba:bytes,i:int32,w:int32,h:int32,top:bool,right:bool,alpha:bool,matte:int64)->int32{
+    var limit=w-i%w;if(limit>128){limit=128;}
+    const first=Word(rgba,i,w,h,top,right,alpha,matte);var n:int32=1;
+    while(n<limit&&Word(rgba,i+n,w,h,top,right,alpha,matte)==first){n+=1;}
+    if(n>=2){return n;}n=1;
+    while(n<limit){if(n+1<limit&&Word(rgba,i+n,w,h,top,right,alpha,matte)==Word(rgba,i+n+1,w,h,top,right,alpha,matte)){break;}n+=1;}
+    return 0-n;
+}
+fn Encode(rgba:bytes,w:int32,h:int32,alpha:bool,top:bool,right:bool,rle:bool,matte:int64,maxPixels:int64,maxOutputBytes:int32)->TgaEncoded{
+    if(!Limits(w,h,maxPixels)){return BadEncode("PixelLimit");}const count=w*h;if(rgba.Len()!=count*4){return BadEncode("InvalidRgbaExtent");}
+    if(!alpha&&(matte<0||matte>16777215)){return BadEncode("InvalidMatte");}
+    if(maxOutputBytes<18||maxOutputBytes>17825900){return BadEncode("OutputLimit");}
+    var step:int32=3;if(alpha){step=4;}
+    var total:int64=18+26;var i:int32=0;
+    if(rle){while(i<count){const packet=Packet(rgba,i,w,h,top,right,alpha,matte);if(packet>0){total+=1+step;i+=packet;}else{total+=1+(0-packet)*step;i-=packet;}if(total>maxOutputBytes as int64){return BadEncode("OutputLimit");}}}
+    else{total+=(count as int64)*step as int64;}
+    if(total>maxOutputBytes as int64||total>17825900){return BadEncode("OutputLimit");}
+    const out=Bytes.New(total as int32);out[2]=2;if(rle){out[2]=10;}out[12]=w%256;out[13]=w/256;out[14]=h%256;out[15]=h/256;out[16]=step*8;
+    var desc:int32=0;if(alpha){desc+=8;}if(top){desc+=32;}if(right){desc+=16;}out[17]=desc;
+    var at:int32=18;i=0;
+    while(i<count){
+        var n:int32=1;var repeated=false;if(rle){const packet=Packet(rgba,i,w,h,top,right,alpha,matte);if(packet>0){n=packet;repeated=true;out[at]=128+n-1;}else{n=0-packet;out[at]=n-1;}at+=1;}
+        var words=n;if(repeated){words=1;}for j in 0..words{var word=Word(rgba,i+j,w,h,top,right,alpha,matte);for k in 0..step{out[at]=(word%256) as int32;word/=256;at+=1;}}
+        i+=n;
+    }
+    // Canonical no-extension TGA2 footer.
+    const sign=b"TRUEVISION-XFILE.\u{0}";for j in 0..18{out[at+8+j]=sign[j];}at+=26;
+    if(at!=out.Len()){return BadEncode("InternalExtent");}
+    return new TgaEncoded{Ok:true,Error:"",Data:out,Width:w,Height:h,HasAlpha:alpha,TopDown:top,RightToLeft:right,Rle:rle};
+}
+pub fn EncodeTgaRgb24(rgba:bytes,w:int32,h:int32,matteRgb:int64,topDown:bool,rightToLeft:bool,rle:bool,maxPixels:int64,maxOutputBytes:int32)->TgaEncoded{return Encode(rgba,w,h,false,topDown,rightToLeft,rle,matteRgb,maxPixels,maxOutputBytes);}
+pub fn EncodeTgaRgba32(rgba:bytes,w:int32,h:int32,topDown:bool,rightToLeft:bool,rle:bool,maxPixels:int64,maxOutputBytes:int32)->TgaEncoded{return Encode(rgba,w,h,true,topDown,rightToLeft,rle,0,maxPixels,maxOutputBytes);}

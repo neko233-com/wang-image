@@ -127,3 +127,30 @@ decode both 7×5 samples byte-exact: 213-byte stock stored PNG (filter0) and
 VM/native fixture stdout SHA256
 `c2e800d45ad3808368476442b5c7a61dcd627f0715eb8ed0a6f51d36f7f0b513`.
 No other-platform or throughput claim.
+
+## TGA truecolor raw/RLE
+
+`Image.DecodeTga(data,maxPixels)`, `Image.EncodeTgaRgb24(rgba,width,height,matteRgb,topDown,rightToLeft,rle,maxPixels,maxOutputBytes)`
+and `Image.EncodeTgaRgba32(rgba,width,height,topDown,rightToLeft,rle,maxPixels,maxOutputBytes)`
+admit type2 raw/type10 RLE, RGB24 with explicit matte or 32-bit with exactly
+8 alpha attribute bits. All four top/bottom and left/right disk orientations
+convert to contiguous owned top-down straight RGBA8; alpha-zero RGB is
+preserved. Deterministic greedy RLE encoder uses row-bounded packets up
+to 128 pixels. Decoder preflights complete packet extent before allocation,
+refuses arbitrary image ID/palette/origin/interleave/extension/developer
+metadata and ambiguous alpha. Legacy exact pixel end or canonical TGA2
+footer with zero extension/developer offsets only; cap4,194,304 pixels and
+17,825,900 input/output bytes. Explicit API rather than speculative sniff.
+
+Actual official Wang 1.0.11 Apple ARM64 CWANG=0 strict ownership package,
+TGA test and fixture graphs 0 diagnostics; three public TGA tests pass
+each VM/WBC/native. Four asymmetric 7×5 files (184/154/129/149 bytes)
+cover all four orientations, raw/RLE and alpha/matte. Independent Python
+standard-library TGA parser and actual test-only FFmpeg decode both
+byte-exact RGBA: RGBA32 SHA256
+`be97326df828825b3b5d37885f19f92b7d2cdbbc6e66fd61f535cf9a4ecdc24b`,
+opaque matte RGB24
+`bda52d614b2ab6bf26fb47fc4d657e8711f2b618a68b6acacc6caa407ebc6a3a`.
+VM/native fixture stdout SHA256
+`b0fdd3dcfe0a0188aa2dc744333d9cc7a73284154aead2e8fee200033b408593`.
+No runtime dependency, palette/gray/other-platform/throughput claim.

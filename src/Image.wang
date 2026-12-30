@@ -6,6 +6,7 @@ import "./Jpeg.wang" as Jpeg;
 import "./Webp.wang" as Webp;
 import "./Bmp.wang" as Bmp;
 import "./PngCodec.wang" as PngCodec;
+import "./Tga.wang" as Tga;
 
 pub class ImageInfo {
     Ok: bool;
@@ -102,3 +103,8 @@ pub fn EncodeBmpRgba32(rgba:bytes,width:int32,height:int32,topDown:bool,maxPixel
 // Stock stored encoder and compressed noninterlaced intrinsic RGBA8 decoder.
 pub fn EncodePngRgba8(rgba:bytes,width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32)->PngCodec.PngEncoded{return PngCodec.EncodePngRgba8(rgba,width,height,maxPixels,maxOutputBytes);}
 pub fn DecodePngRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->PngCodec.PngDecoded{return PngCodec.DecodePngRgba8(data,maxPixels,maxInputBytes,maxWork);}
+
+// Explicit TGA truecolor raw/RLE interfaces; no speculative format sniff.
+pub fn DecodeTga(data:bytes,maxPixels:int64)->Tga.TgaDecoded{return Tga.DecodeTga(data,maxPixels);}
+pub fn EncodeTgaRgb24(rgba:bytes,width:int32,height:int32,matteRgb:int64,topDown:bool,rightToLeft:bool,rle:bool,maxPixels:int64,maxOutputBytes:int32)->Tga.TgaEncoded{return Tga.EncodeTgaRgb24(rgba,width,height,matteRgb,topDown,rightToLeft,rle,maxPixels,maxOutputBytes);}
+pub fn EncodeTgaRgba32(rgba:bytes,width:int32,height:int32,topDown:bool,rightToLeft:bool,rle:bool,maxPixels:int64,maxOutputBytes:int32)->Tga.TgaEncoded{return Tga.EncodeTgaRgba32(rgba,width,height,topDown,rightToLeft,rle,maxPixels,maxOutputBytes);}
