@@ -8,12 +8,12 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.7.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.8.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
 - Read `wang.toml`, `src/Image.wang`, and `README.md` before implementing a consumer; exact signatures and limitations live there. Relative imports are case-sensitive.
-- For a new consumer, the immutable-tag descriptor for this release, after qualification, is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.7.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
+- For a new consumer, the immutable-tag descriptor for this release, after qualification, is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.8.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
 
 ## Choose the API
 
@@ -120,3 +120,5 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
 - Development `Image.NewWebpAnimationWriter` full SOURCE/no disposal lossless RGBA8, known1–256 frames, explicit 24-bit ms delay/16-bit loop and ANIM BGRA metadata, OR actual frame alpha. Shared sole literal VP8L still encoder/encoded length, checked nested chunk and exact bounded RIFF32MiB/4M pixels/2e9 abstract work before allocation, current encoded still and detached final Slice only. Actual3+old10 ×3, independent686B full wire &202B still frames Pillow/webpmux/FFmpeg exact full RGBA, opaque metadata/max delay control. No arbitrary partial/OVER/lossy/bitrate/zero-copy/playback/file I/O/runtime external. Stable v0.7.0 immutable.
 
 - Development `Image.NewGifTransparentIndexedWriter` exact binary transparency only: one explicit canonical RGB000000 global index, same background index and full-canvas disposal2, same LZW/writer as opaque path. Cursor backgroundMode0 canonical transparent black each prior clear; mode1 explicit opaque distinct. Actual3+prior13 ×3 and independent118B full wire, Pillow full RGBA exact, FFmpeg visible/alpha exact with33 hidden component differences. No implicit quantization/partial alpha/other disposal/OVER or runtime external; old opaque wire and stable v0.7.0 unchanged.
+
+- v0.8.0 exact aggregate qualification: official Wang1.0.11 Mac ARM64 stock0, Git-only PATH/transport disabled, strict417/22 zero,31 files176 each Source/WBC/native (528), zero failed/skipped/unsupported; receipt SHA256 `83443531c345d44cdb936314724e53bb16b16dea18db3886fa3ce2e5140d1acd`. New full-canvas lossless animated WebP and explicit binary-transparent indexed GIF only; no implicit quantization/partial alpha/other profile/throughput or external runtime. Separate exact installed consumer required before stable release, prior v0.7.0 immutable.
