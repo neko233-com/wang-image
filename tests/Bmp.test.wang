@@ -1,0 +1,34 @@
+import "../src/Image.wang" as Image;
+fn Rgba()->bytes{return Crypto.HexDecodeBytes("112765002e2e72404b357f80683c8cff85439900a24aa640bf51b3801c4c7c4039538980565a96ff7361a3009068b040ad6fbd80ca76caff277193804478a0ff617fad007e86ba409b8dc780b894d4ffd59be1003296aaff4f9db7006ca4c44089abd180a6b2deffc3b9eb00e0c0f8403dbbc1005ac2ce4077c9db8094d0e8ffb1d7f500cede0240ebe50f80");}
+fn Matte()->bytes{return Crypto.HexDecodeBytes("204060ff243b65ff363a70ff683c8cff204060ff414372ff70498aff1f4367ff2d4a75ff565a96ff204060ff3c4a74ff67588fffca76caff24597aff4478a0ff204060ff385277ff5e6794ffb894d4ff204060ff3296aaff204060ff335979ff557699ffa6b2deff204060ff506086ff204060ff2f617cff4c859eff94d0e8ff204060ff4c6848ff869337ff");}
+fn RgbBottom()->bytes{return Crypto.HexDecodeBytes("424dae0000000000000036000000280000000700000005000000010018000000000078000000000000000000000000000000000000006040207c612f9e854ce8d09460402048684c379386000000aa9632604020795933997655deb2a66040208660500000007a5924a0784460402077523894675ed494b860402000000067431f754a2d965a56604020744a3c8f5867ca76ca000000604020653b24703a368c3c686040207243418a4970000000");}
+fn RgbTop()->bytes{return Crypto.HexDecodeBytes("424dae00000000000000360000002800000007000000fbffffff01001800000000007800000000000000000000000000000000000000604020653b24703a368c3c686040207243418a497000000067431f754a2d965a56604020744a3c8f5867ca76ca0000007a5924a0784460402077523894675ed494b8604020000000aa9632604020795933997655deb2a66040208660500000006040207c612f9e854ce8d09460402048684c379386000000");}
+fn RgbaBottom()->bytes{return Crypto.HexDecodeBytes("424d06010000000000007a0000006c000000070000000500000001002000030000008c000000000000000000000000000000000000000000ff0000ff0000ff000000000000ff42475273000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c1bb3d00cec25a40dbc97780e8d094fff5d7b10002dece400fe5eb80aa9632ffb79d4f00c4a46c40d1ab8980deb2a6ffebb9c300f8c0e04093712780a07844ffad7f6100ba867e40c78d9b80d494b8ffe19bd5007c4c1c4089533980965a56ffa3617300b0689040bd6fad80ca76caff65271100722e2e407f354b808c3c68ff99438500a64aa240b351bf80");}
+fn RgbaTop()->bytes{return Crypto.HexDecodeBytes("424d06010000000000007a0000006c00000007000000fbffffff01002000030000008c000000000000000000000000000000000000000000ff0000ff0000ff000000000000ff4247527300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000065271100722e2e407f354b808c3c68ff99438500a64aa240b351bf807c4c1c4089533980965a56ffa3617300b0689040bd6fad80ca76caff93712780a07844ffad7f6100ba867e40c78d9b80d494b8ffe19bd500aa9632ffb79d4f00c4a46c40d1ab8980deb2a6ffebb9c300f8c0e040c1bb3d00cec25a40dbc97780e8d094fff5d7b10002dece400fe5eb80");}
+@Test fn ExactRgb24DirectionsAndPadding(){
+    const rgba=Rgba();const a=Image.EncodeBmpRgb24(rgba,7,5,0x204060,false,35,174);const b=Image.EncodeBmpRgb24(rgba,7,5,0x204060,true,35,174);
+    Assert(a.Ok&&b.Ok&&!a.HasAlpha&&!b.HasAlpha);AssertEq(a.Data.Len(),174);AssertEq(Crypto.HexEncode(a.Data),Crypto.HexEncode(RgbBottom()));AssertEq(Crypto.HexEncode(b.Data),Crypto.HexEncode(RgbTop()));
+    const x=Image.DecodeBmp(RgbBottom(),35);const y=Image.DecodeBmp(RgbTop(),35);Assert(x.Ok&&y.Ok&&!x.TopDown&&y.TopDown&&!x.HasAlpha);AssertEq(x.Width,7);AssertEq(x.Height,5);
+    AssertEq(Crypto.HexEncode(x.Data),Crypto.HexEncode(Matte()));AssertEq(Crypto.HexEncode(y.Data),Crypto.HexEncode(Matte()));
+    const arbitrary=RgbBottom();arbitrary[77]=199;AssertEq(Crypto.HexEncode(Image.DecodeBmp(arbitrary,35).Data),Crypto.HexEncode(Matte()));
+    Assert(!Image.EncodeBmpRgb24(rgba,7,5,0x204060,false,35,173).Ok);Assert(!Image.EncodeBmpRgb24(rgba,7,5,-1,false,35,174).Ok);
+}
+@Test fn ExactV4RgbaAndOwnedCopy(){
+    const rgba=Rgba();const a=Image.EncodeBmpRgba32(rgba,7,5,false,35,262);const b=Image.EncodeBmpRgba32(rgba,7,5,true,35,262);
+    Assert(a.Ok&&b.Ok&&a.HasAlpha&&b.HasAlpha);const info=Image.Inspect(Crypto.HexEncode(b.Data));Assert(info.Ok&&info.HasAlpha);AssertEq(info.BitDepth,32);Assert(!Image.Inspect(Crypto.HexEncode(RgbBottom())).HasAlpha);AssertEq(Crypto.HexEncode(a.Data),Crypto.HexEncode(RgbaBottom()));AssertEq(Crypto.HexEncode(b.Data),Crypto.HexEncode(RgbaTop()));
+    const src=RgbaTop();const x=Image.DecodeBmp(src,35);const y=Image.DecodeBmp(RgbaBottom(),35);Assert(x.Ok&&y.Ok&&x.HasAlpha&&x.TopDown&&!y.TopDown);
+    AssertEq(Crypto.HexEncode(x.Data),Crypto.HexEncode(rgba));AssertEq(Crypto.HexEncode(y.Data),Crypto.HexEncode(rgba));src[122]=255;AssertEq(Crypto.HexEncode(x.Data),Crypto.HexEncode(rgba));
+    AssertEq(x.Data[3],0);AssertEq(x.Data[0],17);Assert(!Image.EncodeBmpRgba32(rgba,7,5,true,35,261).Ok);
+}
+@Test fn ExactHeaderAndBudgetRefusals(){
+    const good=RgbaTop();Assert(!Image.DecodeBmp(good,34).Ok);Assert(!Image.DecodeBmp(good,4194305).Ok);
+    Assert(!Image.DecodeBmp(good.Slice(0,good.Len()-1),35).Ok);Assert(!Image.DecodeBmp(Bytes.New(53),35).Ok);
+    const bad=RgbaTop();bad[30]=0;Assert(!Image.DecodeBmp(bad,35).Ok);const mask=RgbaTop();mask[54]=1;Assert(!Image.DecodeBmp(mask,35).Ok);
+    const profile=RgbaTop();profile[74]=1;Assert(!Image.DecodeBmp(profile,35).Ok);const color=RgbaTop();color[70]=0;Assert(!Image.DecodeBmp(color,35).Ok);
+    const size=RgbBottom();size[2]=0;Assert(!Image.DecodeBmp(size,35).Ok);const off=RgbBottom();off[10]=55;Assert(!Image.DecodeBmp(off,35).Ok);
+    const reserved=RgbBottom();reserved[6]=1;Assert(!Image.DecodeBmp(reserved,35).Ok);const zero=RgbBottom();zero[26]=0;Assert(!Image.DecodeBmp(zero,35).Ok);
+    const huge=RgbBottom();huge[18]=255;huge[19]=255;huge[20]=255;huge[21]=127;Assert(!Image.DecodeBmp(huge,35).Ok);
+    const signed=RgbBottom();signed[22]=0;signed[23]=0;signed[24]=0;signed[25]=128;Assert(!Image.DecodeBmp(signed,35).Ok);
+    Assert(!Image.EncodeBmpRgba32(Rgba(),16384,16384,true,4194304,16777338).Ok);Assert(!Image.EncodeBmpRgba32(Bytes.New(139),7,5,true,35,262).Ok);
+    AssertEq(Image.DecodeBmp(mask,35).Data.Len(),0);
+}

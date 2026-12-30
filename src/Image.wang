@@ -4,6 +4,7 @@ import ByteCodec;
 import Checksum;
 import "./Jpeg.wang" as Jpeg;
 import "./Webp.wang" as Webp;
+import "./Bmp.wang" as Bmp;
 
 pub class ImageInfo {
     Ok: bool;
@@ -46,7 +47,10 @@ pub fn Inspect(hex:string)->ImageInfo{
         const pixelOffset=U32LE(h,10);const fileSize=U32LE(h,2);if(pixelOffset<14+dib||fileSize<pixelOffset){return Bad("bmp");}
         const w=Signed32(U32LE(h,18));var height=Signed32(U32LE(h,22));const depth=U16LE(h,28);
         if(w<=0||height==0||height== -2147483648||U16LE(h,26)!=1||!(depth==1||depth==4||depth==8||depth==16||depth==24||depth==32)){return Bad("bmp");}
-        if(height<0){height= -height;}return new ImageInfo{Ok:true,Format:"bmp",Width:w,Height:height,BitDepth:depth,HasAlpha:false};
+        // Header-only metadata: alpha is explicit only for the admitted
+        // V4 RGBA masks+sRGB cohort, never inferred from ambiguous RGB32.
+        const alpha=dib==108&&depth==32&&U32LE(h,30)==3&&U32LE(h,54)==16711680&&U32LE(h,58)==65280&&U32LE(h,62)==255&&U32LE(h,66)==4278190080&&U32LE(h,70)==1934772034;
+        if(height<0){height= -height;}return new ImageInfo{Ok:true,Format:"bmp",Width:w,Height:height,BitDepth:depth,HasAlpha:alpha};
     }
     if(h.StartsWith("474946383761")||h.StartsWith("474946383961")){
         if(total<13){return Bad("gif");}const w=U16LE(h,6);const height=U16LE(h,8);if(w<=0||height<=0){return Bad("gif");}
@@ -83,4 +87,13 @@ pub fn EncodeJpegRgb24(rgba:bytes,width:int32,height:int32,quality:int32,matteRg
 // Lossless literal-only VP8L, exact top-down RGBA8 including alpha-zero RGB.
 pub fn EncodeWebpLosslessRgba8(rgba:bytes,width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32)->Webp.WebpEncoded {
     return Webp.EncodeWebpLosslessRgba8(rgba,width,height,maxPixels,maxOutputBytes);
+}
+
+// Strict complete BMP24 DIB40 or explicit V4 RGBA32, owned top-down RGBA8.
+pub fn DecodeBmp(data:bytes,maxPixels:int64)->Bmp.BmpDecoded{return Bmp.DecodeBmp(data,maxPixels);}
+pub fn EncodeBmpRgb24(rgba:bytes,width:int32,height:int32,matteRgb:int64,topDown:bool,maxPixels:int64,maxOutputBytes:int32)->Bmp.BmpEncoded{
+    return Bmp.EncodeBmpRgb24(rgba,width,height,matteRgb,topDown,maxPixels,maxOutputBytes);
+}
+pub fn EncodeBmpRgba32(rgba:bytes,width:int32,height:int32,topDown:bool,maxPixels:int64,maxOutputBytes:int32)->Bmp.BmpEncoded{
+    return Bmp.EncodeBmpRgba32(rgba,width,height,topDown,maxPixels,maxOutputBytes);
 }

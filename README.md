@@ -21,7 +21,7 @@ CWANG=0 wang test . --native --strict -j 1
 
 Canonical Pascal entry `src/Image.wang`; previous compiler/source receipts are historical.
 
-Header inspection only: complete PNG IHDR including CRC, legal depth/color/method/nonzero dimensions; bounded JPEG marker segment and SOF component length; GIF87a/GIF89a logical screen; BMP complete supported Windows DIB, signed top-down height, positive width and declared pixel offset. Malformed hex rejects. No complete image decode, JPEG entropy validation, PNG IDAT, GIF frame or BMP pixel validation; alpha flag only intrinsic PNG alpha channels. Tiny current stock0 header tests exercise valid and malformed forms.
+Header inspection only: complete PNG IHDR including CRC, legal depth/color/method/nonzero dimensions; bounded JPEG marker segment and SOF component length; GIF87a/GIF89a logical screen; BMP complete supported Windows DIB, signed top-down height, positive width and declared pixel offset. Malformed hex rejects. This metadata-only `Inspect` does not validate JPEG entropy, PNG IDAT, GIF frames, or BMP pixels. Alpha marks intrinsic PNG channels or exact explicit V4 BMP RGBA masks/sRGB; ambiguous RGB32 is not inferred. Use the separate strict BMP pixel decoder below. Tiny current stock0 header tests exercise valid and malformed forms.
 
 ## JPEG RGB24 encoder
 
@@ -78,3 +78,30 @@ No file I/O or third-party codec at runtime; independent FFmpeg is only an
 optional maintainer test oracle. The source is Wang 1.0.11, CWANG=0.
 
 See [WebP verification](docs/WebpVerification.md).
+
+## BMP RGB24 and explicit V4 RGBA32
+
+`Image.DecodeBmp(data,maxPixels)` returns owned contiguous top-down RGBA8 or
+empty Data on refusal. `Image.EncodeBmpRgb24(rgba,width,height,matteRgb,topDown,maxPixels,maxOutputBytes)`
+uses explicit integer RGB matte in code-value space and opaque RGB24 DIB40
+BI_RGB. `Image.EncodeBmpRgba32(rgba,width,height,topDown,maxPixels,maxOutputBytes)`
+emits DIB108 Windows V4 BI_BITFIELDS, exact standard RGBA masks, sRGB,
+zero endpoint/gamma metadata. It preserves every straight RGBA byte including
+hidden RGB at alpha zero. Both directions support signed BMP height; on-disk
+row orientation is explicit and row padding is 4-byte aligned. Width/height
+1..16384, caller positive maxPixels ≤4,194,304, complete declared file size,
+exact header/pixel offset, compression/masks/metadata and byte budgets checked
+before output. No indexed/RLE/ICC/ambiguous BI_RGB32 or arbitrary BMP profile
+claim. No external program or tool at runtime.
+
+Actual official Wang 1.0.11 Apple ARM64 CWANG=0 strict ownership 0 for package,
+old header, BMP and fixture graphs. Old header2 + BMP3 passed each VM/WBC/native
+(15 total executions). VM/native executable fixture output byte-identical
+SHA256 `cbf07a16470ab9ed4fe958220f960482f8011861fbb18b1a810977ede29516ee`.
+Four asymmetric 7×5 files (RGB24 174 B and V4 RGBA32 262 B, both directions)
+matched independent Python standard-library expected bytes and actual FFmpeg
+RGBA decoding byte-for-byte, including alpha0/nonzero, matte, orientation and
+padding. Independent oracle stdout SHA256
+`201e7e808ba0207d4d0688fcdb5cb06781c561cce3b5882362ae84844eccd9a5`.
+FFmpeg is optional maintainer-only test verification, not a runtime dependency.
+No other-platform or throughput claim.

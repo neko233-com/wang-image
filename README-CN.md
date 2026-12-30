@@ -44,3 +44,16 @@ Source、Native 各 5/5 个包测试通过。5 个独立小图 JPEG 流的 Sourc
 LZ 回溯、动画或有损模式，不宣称高压缩率或性能。非法尺寸、长度或预算先拒绝，
 Data 为空。运行时纯 Wang，无外部编解码器或文件读写；FFmpeg 仅作为维护者独立验证。
 见 [验证记录](docs/WebpVerification.md)。
+
+## BMP RGB24 / 显式 V4 RGBA32 编解码
+
+`Image.DecodeBmp(data,maxPixels)` 返回独立拥有、连续自顶向下 RGBA8；失败 Data 为空。
+`EncodeBmpRgb24` 需显式 RGB 底色（整数编码值合成），生成 DIB40 BI_RGB；
+`EncodeBmpRgba32` 生成 DIB108 V4 BI_BITFIELDS、标准 RGBA 掩码和 sRGB，
+完整保留透明度及 alpha=0 的隐藏 RGB。支持显式正/负高度、四字节行对齐。
+宽高1..16384，最多4,194,304像素，严格检查文件长度、偏移、行跨度、掩码、
+元数据及输出预算后才分配。拒绝索引色、RLE、ICC 和含义不明确的 BI_RGB32。
+官方 Wang 1.0.11 Apple ARM64 CWANG=0 实际严格检查无诊断；旧头部2项 + BMP3项，
+VM/WBC/Native 各5/5。4个7×5合成样本两种方向的完整字节与独立 Python 参考一致，
+FFmpeg 实际解码出完全相同 RGBA；FFmpeg 仅维护者可选测试工具，绝非运行时依赖。
+不宣称其他平台或吞吐率证据。

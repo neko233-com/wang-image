@@ -23,7 +23,7 @@ Use the exact package API, not a guessed standard-library equivalent.
 
 ## Boundaries
 
-- `Inspect` is metadata only; `EncodeJpegRgb24` encodes an explicit matte. No full decode, rendering, alpha-preserving JPEG or decompression-bomb defense.
+- `Inspect` is metadata only; `EncodeJpegRgb24` encodes an explicit matte. No generic full decode, rendering, alpha-preserving JPEG or general decompression-bomb defense; the separate exact BMP cohort has bounded pixel/file limits.
 
 ## Local validation
 
@@ -33,7 +33,7 @@ Use the exact package API, not a guessed standard-library equivalent.
 
 Canonical Pascal entry `src/Image.wang`; older compiler receipts are historical.
 
-Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exact signatures and signed BMP DIB bounds. No full image/pixel decode claim. Historical header-only source/native 2/2; current package evidence below.
+Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exact signatures and signed BMP DIB bounds. No pixel decode claim from Inspect. Historical header-only source/native 2/2; current package evidence below.
 
 ## Bounded JPEG baseline
 - `Image.EncodeJpegRgb24` accepts exact contiguous top-down straight RGBA8, width/height,
@@ -51,3 +51,5 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
   local validation or unverified publication.
 
 - `Image.EncodeWebpLosslessRgba8(rgba,width,height,maxPixels,maxOutputBytes)` produces a real literal-only VP8L lossless WebP, preserving all RGBA bytes including hidden RGB at alpha0. Dimensions1..16384, exact byte count and explicit caps before output; no transform/cache/backrefs/animation/lossy claims. Inspect `src/Webp.wang` and `docs/WebpVerification.md`, use targeted strict, VM/WBC/native controls and optional independent pinned FFmpeg oracle. Never add C/user codec runtime dependency.
+
+- `Image.DecodeBmp` / `EncodeBmpRgb24` / `EncodeBmpRgba32` use top-down RGBA8, exact DIB40 RGB24 matte or V4 explicit RGBA BITFIELDS/sRGB, complete file/stride/mask/extent validation and ≤4,194,304 pixels. Do not infer alpha from RGB32 or claim other BMP layouts. Use `tests/Bmp.test.wang` and old header tests in strict VM/WBC/native; `tests/BmpFixture.wang` output through `scripts/VerifyBmp.py` (optional exact existing `--ffmpeg` path) for independent actual tiny pixels. Runtime never invokes external tools.
