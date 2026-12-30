@@ -145,3 +145,9 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## JPEG SOF2 频谱选择（开发源码）
 
 `DecodeJpegProgressive` 是明确有界Ah=Al=0 Huffman渐进频谱选择，8位灰度或JFIF 444/422/420；旧`DecodeJpeg` baseline接口不改变。共享唯一标记/Huffman/量化/IDCT/居中色度重建；完整不重叠频带、DC先于AC、交错DC及单分量AC、EOB run/全一填充/EOI、单预扫描DRI循环重启和DC重置检查。系数最多32MiB、调用方扫描工作最多67,108,864、标记128，不宣称逐次逼近、完整渐进、预览、超出JPEG配置、ICC或吞吐。实际官方Wang1.0.11 Mac ARM64 CWANG=0 strict330/18零诊断，新12及旧JPEG16各VM/WBC/native共84无跳过。真实cjpeg 3.2.2三个299/626/528字节频谱样例灰/444/420重启，Wang baseline/渐进逐字节相同；独立djpeg与FFmpeg各自baseline/渐进完全相同。Wang对居中djpeg RGB MAE0.0131/0.0566/0.0937、最大误差1/2/2；初始高频420对FFmpeg MAE14.0131/最大76，FFmpeg内部两种流一致，独立djpeg近似重建对应原有居中色度政策，未修改产品或放宽适配的界限。独立手工EOB及无效/边界/旧回归；维护者工具非运行时依赖，v0.4.0不变。
+
+## APNG 默认图像入动画的RGBA8游标（开发源码）
+
+`NewApngAnimation` 仅支持默认IDAT为完整首帧、固有RGBA8非交错、有界连续acTL/fcTL/fdAT顺序/CRC/尺寸/帧数及精确IEND；不支持排除默认图像、其他色彩/附加元数据或ICC。单源/画布/可选PREVIOUS矩形备份、逐帧重建最小PNG并调用唯一PngCodec/stock Zlib，不重复实现解码，不累计全部帧。完整结构与保守抽象工作量预检，逐帧解压验证后再修改画布；失败终止且无部分新帧，旧返回独立数据保留。SOURCE逐通道替换，OVER明确码值直通Alpha，透明源保持目标；NONE/BACKGROUND透明黑/PREVIOUS（首帧PREVIOUS按BACKGROUND）；延时保持整数分数（分母0按100）、循环数元数据，不宣称播放调度、色彩管理、编码或完整APNG。像素4,194,304、输入32MiB、256帧/4096块及总工作2e9上限。实际官方Wang1.0.11 Mac ARM64 CWANG=0 strict146/8零诊断，独立11项各VM/WBC/native共33；独立合成412字节3×2四帧的完整RGBA包括透明隐藏色与维护者FFmpeg完全逐字节一致。仅调整无效帧数用例预算到达IEND预期拒绝，旧工作拒绝保留。无运行时外部依赖、其他平台、物理或吞吐承诺；v0.4.0不变。
+
+实际公开入口 `Image.NewApngAnimation` 包strict341函数19模块零诊断，两项公开时间线/帧数用例各Source/WBC/native共6，无跳过或不支持。

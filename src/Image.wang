@@ -12,6 +12,7 @@ import "./PngCodec.wang" as PngCodec;
 import "./Tga.wang" as Tga;
 import "./Gif.wang" as Gif;
 import "./Tiff.wang" as Tiff;
+import "./Apng.wang" as Apng;
 
 pub class ImageInfo {
     Ok: bool;
@@ -134,3 +135,6 @@ pub fn DecodeTiff(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32
 
 // Explicit bounded SOF2 spectral-only profile. No successive approximation.
 pub fn DecodeJpegProgressive(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32,maxCoefficientBytes:int32,maxScanWork:int64)->JpegDecode.JpegDecoded{return JpegDecode.DecodeJpegProgressive(data,maxPixels,maxInputBytes,maxMcus,maxCoefficientBytes,maxScanWork);}
+
+// Explicit bounded default-included RGBA8 APNG cursor; no external codec.
+pub fn NewApngAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxFrames:int32,maxFrameWork:int64,maxTotalWork:int64)->Apng.ApngAnimation{return Apng.NewApngAnimation(data,maxPixels,maxInputBytes,maxFrames,maxFrameWork,maxTotalWork);}

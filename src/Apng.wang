@@ -1,0 +1,110 @@
+// Original bounded APNG RGBA8 animation cursor. PNG raster authority stays
+// in the existing stock PngCodec; only container and composition are new.
+import Binary;
+import Checksum;
+import "./PngCodec.wang" as PngCodec;
+pub class ApngFrame{
+    Ok:bool;Done:bool;Error:string;Data:bytes;Width:int32;Height:int32;
+    Index:int32;DelayNumerator:int32;DelayDenominator:int32;LoopCount:int64;
+}
+fn FrameResult(code:string,done:bool)->ApngFrame{return new ApngFrame{Ok:done,Done:done,Error:code,Data:Bytes.New(0),Width:0,Height:0,Index:0,DelayNumerator:0,DelayDenominator:0,LoopCount:0};}
+pub class ApngAnimation{
+    private Source:bytes;private Plans:List<int64>;private Canvas:bytes;private Saved:bytes;
+    private W:int32;private H:int32;private Count:int32;private Index:int32;private Loop:int64;private FrameWork:int64;private State:int32;private Reason:string;
+    private PrevDispose:int32;private PrevX:int32;private PrevY:int32;private PrevW:int32;private PrevH:int32;
+    pub fn Ready()->bool{return self.State==1;}
+    pub fn Error()->string{return self.Reason.AsBytes().AsString();}
+    pub fn Close(){self.State=3;self.Source=Bytes.New(0);self.Plans=List.New();self.Canvas=Bytes.New(0);self.Saved=Bytes.New(0);}
+    fn Failure(code:string)->ApngFrame{self.Close();self.Reason=code.AsBytes().AsString();return FrameResult(code,false);}
+    // Minimal detached frame PNG. The whole APNG was preflighted, including
+    // exact source chunk CRCs; each standalone chunk receives stock CRC32.
+    fn FramePng(start:int32,end:int32,compressed:int32,w:int32,h:int32,first:bool)->bytes{
+        const out=Bytes.New(57+compressed);Binary.write_be(out,0,4,0x89504e47);Binary.write_be(out,4,4,0x0d0a1a0a);
+        Binary.write_be(out,8,4,13);Binary.write_be(out,12,4,0x49484452);Binary.write_be(out,16,4,w);Binary.write_be(out,20,4,h);out[24]=8;out[25]=6;
+        const crc=Checksum.new_crc32();crc.write_window(out,12,17);Binary.write_be(out,29,4,crc.sum());
+        Binary.write_be(out,33,4,compressed);Binary.write_be(out,37,4,0x49444154);var at=start;var dst:int32=41;
+        while(at<end){const n=Binary.read_be(self.Source,at,4) as int32;var p=at+8;var size=n;if(!first){p+=4;size-=4;}Binary.copy(out,dst,self.Source,p,size);dst+=size;at+=12+n;}
+        crc.reset();crc.write_window(out,37,4+compressed);Binary.write_be(out,41+compressed,4,crc.sum());
+        const last=45+compressed;Binary.write_be(out,last+4,4,0x49454e44);crc.reset();crc.write_window(out,last+4,4);Binary.write_be(out,last+8,4,crc.sum());
+        return out;
+    }
+    // Explicit code-value straight-alpha OVER. Source alpha0 leaves the
+    // destination bytes unchanged, SOURCE copies all four bytes exactly.
+    fn PaintPixel(raw:bytes,src:int32,dst:int32,blend:int32){
+        const sa=raw[src+3] as int32;const da=self.Canvas[dst+3] as int32;
+        if(blend==0||sa==255||da==0&&sa>0){for c in 0..4{self.Canvas[dst+c]=raw[src+c];}return;}
+        if(sa==0){return;}
+        const den=sa*255+da*(255-sa);
+        for c in 0..3{const v=(raw[src+c] as int32)*sa*255+(self.Canvas[dst+c] as int32)*da*(255-sa);self.Canvas[dst+c]=(v+den/2)/den;}
+        self.Canvas[dst+3]=(den+127)/255;
+    }
+    pub fn Next()->ApngFrame{
+        if(self.State==2){return FrameResult("",true);}if(self.State!=1){return FrameResult("ClosedOrInvalid",false);}
+        if(self.Index==self.Count){self.Close();self.State=2;return FrameResult("",true);}
+        const p=self.Index*11;const x=self.Plans.Get(p) as int32;const y=self.Plans.Get(p+1) as int32;const w=self.Plans.Get(p+2) as int32;const h=self.Plans.Get(p+3) as int32;
+        const num=self.Plans.Get(p+4) as int32;const den=self.Plans.Get(p+5) as int32;const disposal=self.Plans.Get(p+6) as int32;const blend=self.Plans.Get(p+7) as int32;
+        const start=self.Plans.Get(p+8) as int32;const end=self.Plans.Get(p+9) as int32;const compressed=self.Plans.Get(p+10) as int32;
+        const png=self.FramePng(start,end,compressed,w,h,self.Index==0);const raster=PngCodec.DecodePngRgba8(png,(w as int64)*(h as int64),png.Len(),self.FrameWork);
+        if(!raster.Ok||raster.Width!=w||raster.Height!=h||raster.Data.Len()!=w*h*4){return self.Failure("FramePngDecode");}
+        // No disposal or canvas changes before the current raster succeeds.
+        if(self.PrevDispose==1||self.PrevDispose==2){
+            for yy in 0..self.PrevH{for xx in 0..self.PrevW{const dst=((self.PrevY+yy)*self.W+self.PrevX+xx)*4;const src=(yy*self.PrevW+xx)*4;for c in 0..4{if(self.PrevDispose==1){self.Canvas[dst+c]=0;}else{self.Canvas[dst+c]=self.Saved[src+c];}}}}
+        }
+        self.Saved=Bytes.New(0);
+        if(disposal==2){const previous=Bytes.New(w*h*4);for yy in 0..h{for xx in 0..w{const src=((y+yy)*self.W+x+xx)*4;const dst=(yy*w+xx)*4;for c in 0..4{previous[dst+c]=self.Canvas[src+c];}}}self.Saved=previous;}
+        for yy in 0..h{for xx in 0..w{const src=(yy*w+xx)*4;const dst=((y+yy)*self.W+x+xx)*4;self.PaintPixel(raster.Data,src,dst,blend);}}
+        const result=self.Canvas.Slice(0,self.Canvas.Len());const index=self.Index;self.Index+=1;self.PrevDispose=disposal;self.PrevX=x;self.PrevY=y;self.PrevW=w;self.PrevH=h;
+        return new ApngFrame{Ok:true,Done:false,Error:"",Data:result,Width:self.W,Height:self.H,Index:index,DelayNumerator:num,DelayDenominator:den,LoopCount:self.Loop};
+    }
+}
+fn BadAnimation(code:string)->ApngAnimation{return new ApngAnimation{Source:Bytes.New(0),Plans:List.New(),Canvas:Bytes.New(0),Saved:Bytes.New(0),W:0,H:0,Count:0,Index:0,Loop:0,FrameWork:0,State:0,Reason:code.AsBytes().AsString(),PrevDispose:0,PrevX:0,PrevY:0,PrevW:0,PrevH:0};}
+// Limits and work are abstract not timing/RSS. Reserve caller frame decoder
+// work every declared frame, plus exact copy/composition/source byte bounds.
+pub fn NewApngAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxFrames:int32,maxFrameWork:int64,maxTotalWork:int64)->ApngAnimation{
+    if(maxPixels<1||maxPixels>4194304||maxInputBytes<63||maxInputBytes>33554432||maxFrames<1||maxFrames>256||maxFrameWork<1||maxFrameWork>2000000000||maxTotalWork<1||maxTotalWork>2000000000||data.Len()<63||data.Len()>maxInputBytes){return BadAnimation("InvalidLimit");}
+    if(Binary.read_be(data,0,4)!=0x89504e47||Binary.read_be(data,4,4)!=0x0d0a1a0a||Binary.read_be(data,8,4)!=13||Binary.read_be(data,12,4)!=0x49484452){return BadAnimation("PngHeader");}
+    if(data[24]!=8||data[25]!=6||data[26]!=0||data[27]!=0||data[28]!=0){return BadAnimation("UnsupportedFormat");}
+    const wi=Binary.read_be(data,16,4);const hi=Binary.read_be(data,20,4);if(wi<1||wi>16384||hi<1||hi>16384||wi*hi>maxPixels){return BadAnimation("CanvasLimit");}
+    const canvas=wi*hi;const crc=Checksum.new_crc32();const plans:List<int64> = List.New();
+    var at:int32=8;var chunks:int32=0;var count:int64=0;var loop:int64=0;var sequence:int64=0;var frames:int32=0;var active=false;var complete=false;
+    var x:int64=0;var y:int64=0;var w:int64=0;var h:int64=0;var num:int64=0;var den:int64=0;var dispose:int64=0;var blend:int64=0;var start:int32=0;var compressed:int64=0;
+    var work=(data.Len() as int64)+canvas;
+    while(at<data.Len()){
+        if(chunks>=4096||at>data.Len()-12){return BadAnimation("ChunkExtent");}chunks+=1;
+        const length=Binary.read_be(data,at,4);const tag=Binary.read_be(data,at+4,4);if(length>data.Len() as int64-at as int64-12){return BadAnimation("ChunkExtent");}
+        const n=length as int32;const payload=at+8;const next=at+12+n;
+        crc.reset();crc.write_window(data,at+4,n+4);if(crc.sum()!=Binary.read_be(data,payload+n,4)){return BadAnimation("ChunkCrc");}
+        if(tag==0x49484452){if(at!=8||n!=13){return BadAnimation("IhdrOrder");}}
+        else if(tag==0x6163544c){
+            if(count!=0||active||n!=8){return BadAnimation("ActlOrder");}count=Binary.read_be(data,payload,4);loop=Binary.read_be(data,payload+4,4);
+            if(count<1||count>maxFrames as int64||count>maxTotalWork/maxFrameWork){return BadAnimation("FrameLimitOrWork");}work+=count*maxFrameWork;if(work>maxTotalWork){return BadAnimation("AnimationWorkLimit");}
+        }
+        else if(tag==0x6663544c||tag==0x49454e44){
+            if(active){
+                if(compressed<6||start==0){return BadAnimation("MissingFrameData");}
+                plans.Push(x);plans.Push(y);plans.Push(w);plans.Push(h);plans.Push(num);plans.Push(den);plans.Push(dispose);plans.Push(blend);plans.Push(start as int64);plans.Push(at as int64);plans.Push(compressed);
+                // Detached full canvas, current area, possible restore and backup,
+                // and copied/checksummed compressed bytes are all reserved.
+                work+=canvas+3*w*h+2*compressed+57;if(work>maxTotalWork){return BadAnimation("AnimationWorkLimit");}
+                frames+=1;active=false;
+            }
+            if(tag==0x49454e44){if(n!=0||next!=data.Len()||count==0||frames as int64!=count){return BadAnimation("IendOrFrameCount");}complete=true;at=next;break;}
+            if(count==0||frames as int64>=count||n!=26||Binary.read_be(data,payload,4)!=sequence){return BadAnimation("FrameControl");}sequence+=1;
+            w=Binary.read_be(data,payload+4,4);h=Binary.read_be(data,payload+8,4);x=Binary.read_be(data,payload+12,4);y=Binary.read_be(data,payload+16,4);
+            num=Binary.read_be(data,payload+20,2);den=Binary.read_be(data,payload+22,2);if(den==0){den=100;}dispose=data[payload+24] as int64;blend=data[payload+25] as int64;
+            if(w<1||h<1||w>wi||h>hi||x>wi-w||y>hi-h||dispose>2||blend>1){return BadAnimation("FrameRectangleOrMode");}
+            if(frames==0){if(x!=0||y!=0||w!=wi||h!=hi){return BadAnimation("DefaultImageExcludedOrPartial");}if(dispose==2){dispose=1;}}
+            start=0;compressed=0;active=true;
+        }
+        else if(tag==0x49444154){
+            if(!active||frames!=0){return BadAnimation("IdatOrder");}if(start==0){start=at;}compressed+=length;
+        }
+        else if(tag==0x66644154){
+            if(!active||frames==0||n<4||Binary.read_be(data,payload,4)!=sequence){return BadAnimation("FdatOrderOrSequence");}sequence+=1;if(start==0){start=at;}compressed+=length-4;
+        }
+        else{return BadAnimation("UnsupportedChunk");}
+        at=next;
+    }
+    if(!complete||frames<1||plans.Len()!=frames*11){return BadAnimation("MissingIend");}
+    return new ApngAnimation{Source:data.Slice(0,data.Len()),Plans:plans,Canvas:Bytes.New((canvas*4) as int32),Saved:Bytes.New(0),W:wi as int32,H:hi as int32,Count:frames,Index:0,Loop:loop,FrameWork:maxFrameWork,State:1,Reason:"",PrevDispose:0,PrevX:0,PrevY:0,PrevW:0,PrevH:0};
+}
