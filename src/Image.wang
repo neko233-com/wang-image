@@ -11,6 +11,7 @@ import "./Bmp.wang" as Bmp;
 import "./PngCodec.wang" as PngCodec;
 import "./Tga.wang" as Tga;
 import "./Gif.wang" as Gif;
+import "./GifPalette.wang" as GifPalette;
 import "./Tiff.wang" as Tiff;
 import "./Apng.wang" as Apng;
 import "./WebpAnimation.wang" as WebpAnimation;
@@ -157,3 +158,7 @@ pub fn NewWebpAnimationWriter(w:int32,h:int32,frames:int32,loop:int32,background
 
 // Explicit binary-transparent indexed GIF89a, canonical transparent black.
 pub fn NewGifTransparentIndexedWriter(w:int32,h:int32,frames:int32,loop:int32,palette:bytes,transparentIndex:int32,maxOutputBytes:int32,maxWork:int64)->Gif.GifIndexedWriter{return Gif.NewGifTransparentIndexedWriter(w,h,frames,loop,palette,transparentIndex,maxOutputBytes,maxWork);}
+
+// Explicit lossy global GIF palette builder and exact index mapping.
+pub fn NewGifPaletteBuilder(entries:int32,threshold:int32,matte:bytes,maxSamples:int64,maxWork:int64)->GifPalette.GifPaletteBuilder{return GifPalette.NewGifPaletteBuilder(entries,threshold,matte,maxSamples,maxWork);}
+pub fn MapGifPalette(rgba:bytes,w:int32,h:int32,palette:bytes,threshold:int32,matte:bytes,maxPixels:int64,maxWork:int64)->GifPalette.IndexResult{return GifPalette.MapGifPalette(rgba,w,h,palette,threshold,matte,maxPixels,maxWork);}

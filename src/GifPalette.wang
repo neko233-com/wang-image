@@ -1,0 +1,133 @@
+// Explicit lossy code-value RGBA8 -> global GIF palette/index mapping.
+// Histogram retains no source pixels. Threshold0 is opaque matte; otherwise
+// alpha<threshold is canonical transparent index0, retained alpha is matted.
+import Binary;
+fn Matte(v:int32,a:int32,m:int32)->int32{return (v*a+m*(255-a)+127)/255;}
+fn Geometry(w:int32,h:int32,maxPixels:int64)->bool{return w>=1&&w<=16384&&h>=1&&h<=16384&&maxPixels>=1&&maxPixels<=4194304&&(w as int64)*(h as int64)<=maxPixels;}
+fn Entries(n:int32)->bool{return n==2||n==4||n==8||n==16||n==32||n==64||n==128||n==256;}
+fn Abs(v:int64)->int64{if(v<0){return -v;}return v;}
+pub class PaletteResult{Ok:bool;Error:string;Palette:bytes;TransparentIndex:int32;UsedColors:int32;Samples:int64;TransparentSamples:int64;}
+fn BadPalette(e:string)->PaletteResult{return new PaletteResult{Ok:false,Error:e,Palette:Bytes.New(0),TransparentIndex:-1,UsedColors:0,Samples:0,TransparentSamples:0};}
+pub class IndexResult{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;OpaqueSamples:int64;TransparentSamples:int64;SquaredError:int64;AbsoluteError:int64;MaxChannelError:int32;}
+fn BadIndex(e:string)->IndexResult{return new IndexResult{Ok:false,Error:e,Data:Bytes.New(0),Width:0,Height:0,OpaqueSamples:0,TransparentSamples:0,SquaredError:0,AbsoluteError:0,MaxChannelError:0};}
+pub class GifPaletteBuilder{
+    private Hist:bytes;private Boxes:bytes;private AxisCounts:bytes;private MatteRgb:bytes;
+    private Limit:int64;private Work:int64;private Total:int64;private Hidden:int64;private Size:int32;private Threshold:int32;private State:int32;
+    pub fn Ready()->bool{return self.State==1;}
+    pub fn Samples()->int64{return self.Total;}
+    pub fn Cancel(){self.State=3;self.Hist=Bytes.New(0);self.Boxes=Bytes.New(0);self.AxisCounts=Bytes.New(0);}
+    pub fn Add(rgba:bytes,w:int32,h:int32)->bool{
+        const n=(w as int64)*(h as int64);
+        if(!self.Ready()||!Geometry(w,h,self.Limit)||n>self.Limit-self.Total||rgba.Len() as int64!=4*n||n>self.Work){return false;}
+        const mr=self.MatteRgb[0] as int32;const mg=self.MatteRgb[1] as int32;const mb=self.MatteRgb[2] as int32;
+        for i in 0..(n as int32){
+            const p=i*4;const a=rgba[p+3] as int32;
+            if(a<self.Threshold){self.Hidden+=1;}
+            else{
+                const r=Matte(rgba[p] as int32,a,mr);const g=Matte(rgba[p+1] as int32,a,mg);const b=Matte(rgba[p+2] as int32,a,mb);
+                const at=((r/8)*1024+(g/8)*32+b/8)*16;
+                // Each count <=4,194,304; each channel sum <=1,069,547,520.
+                Binary.write_le(self.Hist,at,4,Binary.read_le(self.Hist,at,4)+1);
+                Binary.write_le(self.Hist,at+4,4,Binary.read_le(self.Hist,at+4,4)+r as int64);
+                Binary.write_le(self.Hist,at+8,4,Binary.read_le(self.Hist,at+8,4)+g as int64);
+                Binary.write_le(self.Hist,at+12,4,Binary.read_le(self.Hist,at+12,4)+b as int64);
+            }
+        }
+        self.Total+=n;self.Work-=n;return true;
+    }
+    // Box 24B: minRGB, maxRGB, 2 reserved, uint32 count and sumsRGB.
+    fn Tighten(id:int32){
+        const q=id*24;const r0=self.Boxes[q] as int32;const g0=self.Boxes[q+1] as int32;const b0=self.Boxes[q+2] as int32;
+        const r1=self.Boxes[q+3] as int32;const g1=self.Boxes[q+4] as int32;const b1=self.Boxes[q+5] as int32;
+        var loR:int32=32;var loG:int32=32;var loB:int32=32;var hiR:int32=0;var hiG:int32=0;var hiB:int32=0;
+        var count:int64=0;var rs:int64=0;var gs:int64=0;var bs:int64=0;
+        for r in r0..r1+1{for g in g0..g1+1{for b in b0..b1+1{
+            const p=(r*1024+g*32+b)*16;const n=Binary.read_le(self.Hist,p,4);
+            if(n>0){if(r<loR){loR=r;}if(g<loG){loG=g;}if(b<loB){loB=b;}if(r>hiR){hiR=r;}if(g>hiG){hiG=g;}if(b>hiB){hiB=b;}
+                count+=n;rs+=Binary.read_le(self.Hist,p+4,4);gs+=Binary.read_le(self.Hist,p+8,4);bs+=Binary.read_le(self.Hist,p+12,4);}
+        }}}
+        if(count>0){self.Boxes[q]=loR;self.Boxes[q+1]=loG;self.Boxes[q+2]=loB;self.Boxes[q+3]=hiR;self.Boxes[q+4]=hiG;self.Boxes[q+5]=hiB;}
+        Binary.write_le(self.Boxes,q+8,4,count);Binary.write_le(self.Boxes,q+12,4,rs);Binary.write_le(self.Boxes,q+16,4,gs);Binary.write_le(self.Boxes,q+20,4,bs);
+    }
+    fn Axis(id:int32)->int32{
+        const q=id*24;var axis:int32=0;var span=(self.Boxes[q+3] as int32)-(self.Boxes[q] as int32);
+        for i in 1..3{const d=(self.Boxes[q+3+i] as int32)-(self.Boxes[q+i] as int32);if(d>span){axis=i;span=d;}}
+        return axis;
+    }
+    fn Split(id:int32,child:int32,axis:int32){
+        const q=id*24;const dst=child*24;for i in 0..128{self.AxisCounts[i]=0;}
+        const r0=self.Boxes[q] as int32;const g0=self.Boxes[q+1] as int32;const b0=self.Boxes[q+2] as int32;
+        const r1=self.Boxes[q+3] as int32;const g1=self.Boxes[q+4] as int32;const b1=self.Boxes[q+5] as int32;
+        for r in r0..r1+1{for g in g0..g1+1{for b in b0..b1+1{
+            var x=r;if(axis==1){x=g;}else if(axis==2){x=b;}
+            const n=Binary.read_le(self.Hist,(r*1024+g*32+b)*16,4);
+            if(n>0){Binary.write_le(self.AxisCounts,x*4,4,Binary.read_le(self.AxisCounts,x*4,4)+n);}
+        }}}
+        const total=Binary.read_le(self.Boxes,q+8,4);var left:int64=0;var best:int64=total+1;var cut=self.Boxes[q+axis] as int32;
+        for i in (self.Boxes[q+axis] as int32)..(self.Boxes[q+axis+3] as int32){
+            left+=Binary.read_le(self.AxisCounts,i*4,4);if(left>0&&left<total){const d=Abs(total-2*left);if(d<best){best=d;cut=i;}}
+        }
+        for i in 0..6{self.Boxes[dst+i]=self.Boxes[q+i];}
+        self.Boxes[q+axis+3]=cut;self.Boxes[dst+axis]=cut+1;
+        self.Tighten(id);self.Tighten(child);
+    }
+    pub fn Build()->PaletteResult{
+        if(!self.Ready()||self.Total==0){return BadPalette("ClosedOrEmpty");}
+        var reserve:int32=0;if(self.Threshold>0){reserve=1;}
+        const target=self.Size-reserve;
+        // One initial scan; each split visits at most the box twice
+        // (axis histogram + disjoint tightened children), plus 256 choices.
+        const cost=32768+((target-1) as int64)*(65536+256+160)+self.Size as int64;
+        if(cost>self.Work){return BadPalette("WorkLimit");}
+        const palette=Bytes.New(self.Size*3);
+        var used:int32=0;
+        if(self.Total>self.Hidden){
+            self.Boxes[3]=31;self.Boxes[4]=31;self.Boxes[5]=31;self.Tighten(0);used=1;
+            while(used<target){
+                var best:int64=0;var pick:int32=0;var axis:int32=0;
+                for i in 0..used{
+                    const q=i*24;const a=self.Axis(i);const range=(self.Boxes[q+a+3] as int32)-(self.Boxes[q+a] as int32);
+                    const score=Binary.read_le(self.Boxes,q+8,4)*(range as int64);
+                    if(score>best){best=score;pick=i;axis=a;}
+                }
+                if(best==0){break;}self.Split(pick,used,axis);used+=1;
+            }
+            for i in 0..used{
+                const q=i*24;const n=Binary.read_le(self.Boxes,q+8,4);if(n<=0){return BadPalette("InternalEmptyBox");}
+                for c in 0..3{palette[(i+reserve)*3+c]=((Binary.read_le(self.Boxes,q+12+c*4,4)+n/2)/n) as int32;}
+            }
+            // Unused power-of-two entries repeat the last nontransparent color.
+            for i in (used+reserve)..self.Size{for c in 0..3{palette[i*3+c]=palette[(used+reserve-1)*3+c];}}
+        }
+        self.State=2;self.Hist=Bytes.New(0);self.Boxes=Bytes.New(0);self.AxisCounts=Bytes.New(0);
+        return new PaletteResult{Ok:true,Error:"",Palette:palette,TransparentIndex:reserve-1,UsedColors:used,Samples:self.Total,TransparentSamples:self.Hidden};
+    }
+}
+pub fn NewGifPaletteBuilder(entries:int32,threshold:int32,matte:bytes,maxSamples:int64,maxWork:int64)->GifPaletteBuilder{
+    const a=new GifPaletteBuilder{Hist:Bytes.New(0),Boxes:Bytes.New(0),AxisCounts:Bytes.New(0),MatteRgb:Bytes.New(0),Limit:0,Work:0,Total:0,Hidden:0,Size:0,Threshold:0,State:0};
+    if(!Entries(entries)||threshold<0||threshold>255||matte.Len()!=3||maxSamples<1||maxSamples>4194304||maxWork<1||maxWork>2000000000){return a;}
+    a.Hist=Bytes.New(524288);a.Boxes=Bytes.New(6144);a.AxisCounts=Bytes.New(128);a.MatteRgb=matte.Slice(0,3);a.Limit=maxSamples;a.Work=maxWork;a.Size=entries;a.Threshold=threshold;a.State=1;return a;
+}
+// Exact squared RGB code-value distance, lowest index on ties. Error totals
+// compare retained composited RGB only; transparent pixels counted separately.
+pub fn MapGifPalette(rgba:bytes,w:int32,h:int32,palette:bytes,threshold:int32,matte:bytes,maxPixels:int64,maxWork:int64)->IndexResult{
+    if(!Geometry(w,h,maxPixels)||rgba.Len()!=w*h*4||palette.Len()%3!=0||!Entries(palette.Len()/3)||threshold<0||threshold>255||matte.Len()!=3||maxWork<1||maxWork>2000000000){return BadIndex("InvalidLimitOrExtent");}
+    var start:int32=0;if(threshold>0){if(palette[0]!=0||palette[1]!=0||palette[2]!=0){return BadIndex("TransparentColor");}start=1;}
+    const entries=palette.Len()/3;const n=w*h;if((n as int64)*((entries-start+1) as int64)>maxWork){return BadIndex("WorkLimit");}
+    const out=Bytes.New(n);var hidden:int64=0;var sse:int64=0;var sae:int64=0;var maxError:int32=0;
+    for i in 0..n{
+        const p=i*4;const a=rgba[p+3] as int32;
+        if(a<threshold){hidden+=1;}
+        else{
+            const r=Matte(rgba[p] as int32,a,matte[0] as int32);const g=Matte(rgba[p+1] as int32,a,matte[1] as int32);const b=Matte(rgba[p+2] as int32,a,matte[2] as int32);
+            var best:int32=195076;var idx=start;
+            for j in start..entries{
+                const dr=r-(palette[j*3] as int32);const dg=g-(palette[j*3+1] as int32);const db=b-(palette[j*3+2] as int32);const d=dr*dr+dg*dg+db*db;
+                if(d<best){best=d;idx=j;}
+            }
+            out[i]=idx;sse+=best as int64;
+            for c in 0..3{var v=r;if(c==1){v=g;}else if(c==2){v=b;}const d=Abs((v as int64)-(palette[idx*3+c] as int64));sae+=d;if(d>maxError as int64){maxError=d as int32;}}
+        }
+    }
+    return new IndexResult{Ok:true,Error:"",Data:out,Width:w,Height:h,OpaqueSamples:(n as int64)-hidden,TransparentSamples:hidden,SquaredError:sse,AbsoluteError:sae,MaxChannelError:maxError};
+}
