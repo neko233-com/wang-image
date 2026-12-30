@@ -1,0 +1,16 @@
+import "../src/Webp.wang" as Webp;
+@Test
+fn RejectsMalformedAndBounds(){
+    const one=Crypto.HexDecodeBytes("81234500");
+    const good=Webp.EncodeWebpLosslessRgba8(one,1,1,1,182);
+    Assert(good.Ok);Assert(good.HasAlpha);AssertEq(good.Data.Len(),182);
+    const opaque=Webp.EncodeWebpLosslessRgba8(Crypto.HexDecodeBytes("812345ff"),1,1,1,182);
+    Assert(opaque.Ok);Assert(!opaque.HasAlpha);
+    Assert(!Webp.EncodeWebpLosslessRgba8(one,0,1,1,182).Ok);
+    Assert(!Webp.EncodeWebpLosslessRgba8(one,16385,1,1,182).Ok);
+    Assert(!Webp.EncodeWebpLosslessRgba8(one,16384,16384,35,182).Ok);
+    Assert(!Webp.EncodeWebpLosslessRgba8(one,16384,16384,268435456,182).Ok);
+    Assert(!Webp.EncodeWebpLosslessRgba8(one,2,1,2,186).Ok);
+    Assert(!Webp.EncodeWebpLosslessRgba8(one,1,1,0,182).Ok);
+    const small=Webp.EncodeWebpLosslessRgba8(one,1,1,1,181);Assert(!small.Ok);AssertEq(small.Data.Len(),0);
+}

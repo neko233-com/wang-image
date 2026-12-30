@@ -3,6 +3,7 @@
 import ByteCodec;
 import Checksum;
 import "./Jpeg.wang" as Jpeg;
+import "./Webp.wang" as Webp;
 
 pub class ImageInfo {
     Ok: bool;
@@ -77,4 +78,9 @@ pub fn Height(hex: string) -> int64 { return Inspect(hex).Height; }
 // Bounded opaque baseline JFIF encoding from contiguous top-down RGBA8.
 pub fn EncodeJpegRgb24(rgba:bytes,width:int32,height:int32,quality:int32,matteRgb:int64,maxOutputBytes:int32,maxMcus:int32)->Jpeg.JpegEncoded{
     return Jpeg.EncodeJpegRgb24(rgba,width,height,quality,matteRgb,maxOutputBytes,maxMcus);
+}
+
+// Lossless literal-only VP8L, exact top-down RGBA8 including alpha-zero RGB.
+pub fn EncodeWebpLosslessRgba8(rgba:bytes,width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32)->Webp.WebpEncoded {
+    return Webp.EncodeWebpLosslessRgba8(rgba,width,height,maxPixels,maxOutputBytes);
 }

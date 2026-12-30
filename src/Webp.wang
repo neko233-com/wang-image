@@ -1,0 +1,106 @@
+// Genuine VP8L literal-only lossless WebP (RFC 9649, section 3).
+
+pub class WebpEncoded {
+    Ok: bool;
+    Error: string;
+    Data: bytes;
+    Width: int32;
+    Height: int32;
+    HasAlpha: bool;
+}
+fn Reject(code:string)->WebpEncoded {
+    return new WebpEncoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,HasAlpha:false};
+}
+// Exact four-byte little-endian writes through the same exclusive owner.
+fn WriteLe32(var out:bytes,offset:int32,value:int64){
+    var remaining=value;
+    for i in 0..4{
+        out[offset+i]=(remaining%256) as int32;
+        remaining/=256;
+    }
+}
+// Bit index relative to stream byte25. Only used for fixed 1223-bit header.
+fn PutBits(var out:bytes,at:int32,value:int32,count:int32)->int32 {
+    var pos=at;var n=value;
+    for i in 0..count{
+        var scale:int32=1;
+        for j in 0..(pos%8){scale*=2;}
+        const offset=25+pos/8;
+        out[offset]=(out[offset] as int32)+(n%2)*scale;
+        n/=2;pos+=1;
+    }
+    return pos;
+}
+fn LiteralTree(var out:bytes,at:int32,green:bool)->int32 {
+    // Normal code length tree: only symbols 0 and 8 have length1.
+    // kCodeLengthCodeOrder[2]=0 and [11]=8, canonical codes 0 and 1.
+    var pos=PutBits(out,at,0,1);pos=PutBits(out,pos,8,4); // 4+8 lengths
+    for i in 0..12{
+        var length:int32=0;if(i==2||i==11){length=1;}
+        pos=PutBits(out,pos,length,3);
+    }
+    pos=PutBits(out,pos,0,1); // full alphabet, no shortened max_symbol
+    // 256 leaves of length8 are a complete canonical tree. No lengths
+    // for the remaining green LZ77 symbols. No color-cache symbols exist.
+    for i in 0..256{pos=PutBits(out,pos,1,1);}
+    if(green){for i in 0..24{pos=PutBits(out,pos,0,1);}}
+    return pos;
+}
+fn ReverseByte(value:int32)->int32 {
+    var n=value;var result:int32=0;
+    for i in 0..8{result=result*2+n%2;n/=2;}
+    return result;
+}
+// The immutable header ends at bit7 of byte177. All literal codes have
+// depth8, so each new code spans exactly that high bit and the next byte.
+fn WriteLiteral(var out:bytes,at:int32,reversed:int32)->void {
+    out[at]=(out[at] as int32)+(reversed%2)*128;
+    out[at+1]=reversed/2;
+}
+
+// Input: exact top-down straight RGBA8 including hidden RGB at alpha0.
+// Explicit caller work/pixel and output limits, checked before any scan or
+// output allocation. Literal-only O(pixels) time and one output allocation.
+pub fn EncodeWebpLosslessRgba8(rgba:bytes,width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32)->WebpEncoded {
+    if(width<1||height<1||width>16384||height>16384){return Reject("InvalidDimensions");}
+    const pixels:int64=(width as int64)*(height as int64);
+    if(maxPixels<1||pixels>maxPixels){return Reject("PixelLimit");}
+    const rgbaBytes:int64=pixels*4;
+    if(rgba.Len() as int64!=rgbaBytes){return Reject("InvalidRgbaLength");}
+    // VP8L payload: signature/header5 + ceil((1223 + 32*pixels)/8)
+    // = 158 + 4*pixels, always even. Minimal RIFF overhead20.
+    const total:int64=178+rgbaBytes;
+    if(maxOutputBytes<1||total>maxOutputBytes as int64){return Reject("OutputLimit");}
+    var hasAlpha=false;
+    for i in 0..(pixels as int32){if(rgba[4*i+3]!=255){hasAlpha=true;}}
+    var out=Bytes.New(total as int32);
+    WriteLe32(out,0,0x46464952); // RIFF
+    WriteLe32(out,4,total-8);
+    WriteLe32(out,8,0x50424557); // WEBP
+    WriteLe32(out,12,0x4C385056); // VP8L
+    WriteLe32(out,16,total-20);
+    out[20]=47;
+    var sizeBits:int64=(width as int64)-1+((height as int64)-1)*16384;
+    if(hasAlpha){sizeBits+=268435456;}
+    WriteLe32(out,21,sizeBits); // alpha bit28, version0
+    // no transforms, no cache, one prefix group: three zero bits.
+    var pos:int32=3;
+    pos=LiteralTree(out,pos,true); // G
+    pos=LiteralTree(out,pos,false); // R
+    pos=LiteralTree(out,pos,false); // B
+    pos=LiteralTree(out,pos,false); // A
+    // Simple single-symbol distance tree (symbol0), never referenced.
+    pos=PutBits(out,pos,1,1);pos=PutBits(out,pos,0,3);
+    if(pos!=1223){return Reject("InternalLayout");}
+    const reverse=Bytes.New(256);
+    for i in 0..256{reverse[i]=ReverseByte(i);}
+    for i in 0..(pixels as int32){
+        const src=4*i;const dst=177+src;
+        // VP8L literal order G,R,B,A, but input stays RGBA.
+        WriteLiteral(out,dst,reverse[rgba[src+1] as int32] as int32);
+        WriteLiteral(out,dst+1,reverse[rgba[src] as int32] as int32);
+        WriteLiteral(out,dst+2,reverse[rgba[src+2] as int32] as int32);
+        WriteLiteral(out,dst+3,reverse[rgba[src+3] as int32] as int32);
+    }
+    return new WebpEncoded{Ok:true,Error:"",Data:out,Width:width,Height:height,HasAlpha:hasAlpha};
+}

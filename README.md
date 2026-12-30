@@ -62,3 +62,19 @@ or `--structural-only-metadata`, for `scripts/verify-jpeg-fixture.py`.
 The exact locked ByteCodec source was installed via the official resolver and
 verified without update; runtime checks used Git-only metadata PATH with all
 Git transports disabled (no C toolchain).
+
+## Lossless WebP (literal-only VP8L)
+
+`Image.EncodeWebpLosslessRgba8(rgba,width,height,maxPixels,maxOutputBytes)`
+accepts exact top-down straight RGBA8, dimensions 1..16384 each, an explicit
+positive pixel/work cap and output cap. Returns `WebpEncoded` (Ok/Error,
+Data, Width, Height, HasAlpha). Every RGBA byte, including hidden RGB where
+alpha=0, is preserved. It emits real RIFF/WEBP VP8L with complete canonical
+literal prefix trees; output size exactly 178 + 4*pixels bytes.
+No transforms, color cache, LZ backreferences, animation, lossy WebP or
+high-compression/performance claim. Invalid dimensions, length or budget
+reject before scanning/allocating a full output, with empty Data.
+No file I/O or third-party codec at runtime; independent FFmpeg is only an
+optional maintainer test oracle. The source is Wang 1.0.11, CWANG=0.
+
+See [WebP verification](docs/WebpVerification.md).

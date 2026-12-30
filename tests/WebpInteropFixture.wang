@@ -1,0 +1,14 @@
+import "../src/Image.wang" as Image;
+fn main(){
+    const rgba=Bytes.New(140);
+    for y in 0..5{for x in 0..7{
+        const i=(y*7+x)*4;
+        rgba[i]=(x*29+y*71+11)%256;
+        rgba[i+1]=(x*97+y*13+23)%256;
+        rgba[i+2]=(x*53+y*47+37)%256;
+        rgba[i+3]=((x+y)%4)*85;
+    }}
+    const result=Image.EncodeWebpLosslessRgba8(rgba,7,5,35,318);
+    Assert(result.Ok);Assert(result.HasAlpha);AssertEq(result.Data.Len(),318);
+    Io.Println(Crypto.HexEncode(result.Data));
+}

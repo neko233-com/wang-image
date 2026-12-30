@@ -34,3 +34,13 @@ Source、Native 各 5/5 个包测试通过。5 个独立小图 JPEG 流的 Sourc
 独立结构/Huffman 检查与 FFmpeg RGB 解码全部通过，10 个破损结构拒绝通过；质量100用例单通道
 最大误差3，平均误差不超过0.67。此处未运行 ffprobe，元数据由独立结构检查验证。
 不宣称 WBC、其他平台、大图吞吐/压缩率或全生产场景通过；FFmpeg/ffprobe 仅是维护者测试工具。
+
+## 无损 WebP（仅字面量 VP8L）
+
+`Image.EncodeWebpLosslessRgba8(rgba,width,height,maxPixels,maxOutputBytes)`
+接受自顶向下、连续的直通 RGBA8，宽高各 1..16384，显式像素/工作量及输出预算。
+返回 Ok/Error/Data/Width/Height/HasAlpha，保留 alpha=0 时的隐藏 RGB。
+生成真实 RIFF/WEBP VP8L，固定输出大小 178 + 4×像素数。不含变换、色彩缓存、
+LZ 回溯、动画或有损模式，不宣称高压缩率或性能。非法尺寸、长度或预算先拒绝，
+Data 为空。运行时纯 Wang，无外部编解码器或文件读写；FFmpeg 仅作为维护者独立验证。
+见 [验证记录](docs/WebpVerification.md)。

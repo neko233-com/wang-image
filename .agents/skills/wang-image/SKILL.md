@@ -49,3 +49,5 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
   fixtures byte-identical Source/Native and independently decoded plus ten malformed
   checks. No WBC/other-platform/performance claim; use bounded fixture and avoid routine
   local validation or unverified publication.
+
+- `Image.EncodeWebpLosslessRgba8(rgba,width,height,maxPixels,maxOutputBytes)` produces a real literal-only VP8L lossless WebP, preserving all RGBA bytes including hidden RGB at alpha0. Dimensions1..16384, exact byte count and explicit caps before output; no transform/cache/backrefs/animation/lossy claims. Inspect `src/Webp.wang` and `docs/WebpVerification.md`, use targeted strict, VM/WBC/native controls and optional independent pinned FFmpeg oracle. Never add C/user codec runtime dependency.
