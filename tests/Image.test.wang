@@ -2,7 +2,7 @@ import "../src/Image.wang" as Image;
 
 @Test
 fn probes_png_jpeg_gif_bmp_headers(){
-    const png = "89504e470d0a1a0a0000000d49484452000000020000000308060000000000000000";
+    const png = "89504e470d0a1a0a0000000d4948445200000002000000030806000000b9eade81";
     const a = Image.Inspect(png);
     Assert(a.Ok); AssertEq(a.Format, "png"); AssertEq(a.Width, 2); AssertEq(a.Height, 3); AssertEq(a.BitDepth, 8); Assert(a.HasAlpha);
 
@@ -10,14 +10,22 @@ fn probes_png_jpeg_gif_bmp_headers(){
     const b = Image.Inspect(jpg);
     Assert(b.Ok); AssertEq(b.Format, "jpeg"); AssertEq(b.Width, 3); AssertEq(b.Height, 2);
 
-    const gif = "47494638390005000700000000";
+    const gif = "47494638396105000700000000";
     const c = Image.Inspect(gif);
     Assert(c.Ok); AssertEq(c.Format, "gif"); AssertEq(c.Width, 5); AssertEq(c.Height, 7);
 
-    const bmp = "424d00000000000000003600000028000000400000003000000001002000";
+    const bmp = "424d36000000000000003600000028000000400000003000000001002000000000000000000000000000000000000000000000000000";
     const d = Image.Inspect(bmp);
     Assert(d.Ok); AssertEq(d.Format, "bmp"); AssertEq(d.Width, 64); AssertEq(d.Height, 48); AssertEq(d.BitDepth, 32);
 
     Assert(!Image.Inspect("00000000").Ok);
     AssertEq(Image.FormatOf("0000"), "unknown");
+}
+
+@Test
+fn RejectsMalformedStructuralHeaders(){
+    Assert(!Image.Inspect("89504e470d0a1a0a0000000d4948445200000002000000030806000000b9eade").Ok);Assert(!Image.Inspect("89504e470d0a1a0a0000000d4948445200000002000000030806000000b9eade00").Ok);
+    Assert(!Image.Inspect("89504e470d0a1a0a0000000d4948445200000000000000030806000000bd1f0ebc").Ok);Assert(!Image.Inspect("89504e470d0a1a0a0000000d49484452000000020000000304060000007c1a3380").Ok);Assert(!Image.Inspect("89504e470d0a1a0a0000000d494844520000000200000003080600000257e4bfad").Ok);
+    Assert(!Image.Inspect("89504e470d0a1a0a0000000d4948445200000002000000030806000000b9eade81gg").Ok);Assert(!Image.Inspect("ffd8ffe0ffff0000ffc00011080002000303000000000000000000").Ok);Assert(!Image.Inspect("ffd8ffc00008080002000303").Ok);Assert(!Image.Inspect("47494638396100000700000000").Ok);
+    const top=Image.Inspect("424d3600000000000000360000002800000040000000d0ffffff01002000000000000000000000000000000000000000000000000000");Assert(top.Ok);AssertEq(top.Height,48);Assert(!Image.Inspect("424d36000000000000003600000028000000ffffffff3000000001002000000000000000000000000000000000000000000000000000").Ok);Assert(!Image.Inspect("424d00000000000000003600000028000000400000003000000001002000").Ok);
 }

@@ -32,3 +32,5 @@ Use the exact package API, not a guessed standard-library equivalent.
 - If the checked compiler or dependency rejects older syntax, migrate intentionally with tests; never disable ownership to hide a diagnostic. Do not claim TLS, live service, platform or production acceptance beyond actual evidence.
 
 Canonical Pascal entry `src/Image.wang`, current strict stock0 compiler 19f2689062bb ownership0 and focused VM/native 1/1 each. Prior source pins/receipts historical.
+
+Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exact signatures and signed BMP DIB bounds. No full image/pixel decode claim. Current affected VM/native2/2 strict primary.

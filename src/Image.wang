@@ -1,6 +1,7 @@
 // wang-image — header inspection for PNG, JPEG, GIF and BMP byte streams (hex input).
 
 import ByteCodec;
+import Checksum;
 
 pub class ImageInfo {
     Ok: bool;
@@ -22,50 +23,48 @@ fn Bad(fmt: string) -> ImageInfo {
     return new ImageInfo { Ok: false, Format: fmt, Width: 0, Height: 0, BitDepth: 0, HasAlpha: false };
 }
 
-pub fn Inspect(hex: string) -> ImageInfo {
-    const h: string = hex.ToLower();
-    if (h.Len() < 16) { return Bad("unknown"); }
-    // PNG
-    if (h.StartsWith("89504e470d0a1a0a")) {
-        if (h.Len() < 52) { return Bad("png"); }
-        const info = new ImageInfo { Ok: true, Format: "png", Width: U32BE(h, 16), Height: U32BE(h, 20), BitDepth: ByteAt(h, 24), HasAlpha: false };
-        const ct: int64 = ByteAt(h, 25);
-        if (ct == 4 || ct == 6) { info.HasAlpha = true; }
-        return info;
+fn ValidPngDepth(color:int64,depth:int64)->bool{
+    if(color==0){return depth==1||depth==2||depth==4||depth==8||depth==16;}
+    if(color==3){return depth==1||depth==2||depth==4||depth==8;}
+    if(color==2||color==4||color==6){return depth==8||depth==16;}return false;
+}
+fn Signed32(raw:int64)->int64{if(raw>2147483647){return raw-4294967296;}return raw;}
+fn IsSof(marker:int64)->bool{return marker==192||marker==193||marker==194||marker==195||marker==197||marker==198||marker==199||marker==201||marker==202||marker==203||marker==205||marker==206||marker==207;}
+pub fn Inspect(hex:string)->ImageInfo{
+    if(!ByteCodec.IsHex(hex)){return Bad("unknown");}const h=hex.ToLower();const total:int64=h.Len()/2;
+    if(h.StartsWith("89504e470d0a1a0a")){
+        if(total<33||U32BE(h,8)!=13||ByteCodec.SliceBytes(h,12,4)!="49484452"){return Bad("png");}
+        const w=U32BE(h,16);const height=U32BE(h,20);const depth=ByteAt(h,24);const color=ByteAt(h,25);
+        if(w<=0||w>2147483647||height<=0||height>2147483647||!ValidPngDepth(color,depth)||ByteAt(h,26)!=0||ByteAt(h,27)!=0||ByteAt(h,28)>1){return Bad("png");}
+        const chunk=Crypto.HexDecodeBytes(ByteCodec.SliceBytes(h,12,17));if(Checksum.crc32(chunk)!=U32BE(h,29)){return Bad("png");}
+        return new ImageInfo{Ok:true,Format:"png",Width:w,Height:height,BitDepth:depth,HasAlpha:color==4||color==6};
     }
-    // BMP
-    if (h.StartsWith("424d")) {
-        if (h.Len() < 60) { return Bad("bmp"); }
-        var hh: int64 = U32LE(h, 22);
-        if (hh > 2147483647) { hh = 4294967296 - hh; }
-        if (hh < 0) { hh = -hh; }
-        return new ImageInfo { Ok: true, Format: "bmp", Width: U32LE(h, 18), Height: hh, BitDepth: U16LE(h, 28), HasAlpha: false };
+    if(h.StartsWith("424d")){
+        if(total<54){return Bad("bmp");}const dib=U32LE(h,14);if(dib<40||dib>total-14){return Bad("bmp");}
+        const pixelOffset=U32LE(h,10);const fileSize=U32LE(h,2);if(pixelOffset<14+dib||fileSize<pixelOffset){return Bad("bmp");}
+        const w=Signed32(U32LE(h,18));var height=Signed32(U32LE(h,22));const depth=U16LE(h,28);
+        if(w<=0||height==0||height== -2147483648||U16LE(h,26)!=1||!(depth==1||depth==4||depth==8||depth==16||depth==24||depth==32)){return Bad("bmp");}
+        if(height<0){height= -height;}return new ImageInfo{Ok:true,Format:"bmp",Width:w,Height:height,BitDepth:depth,HasAlpha:false};
     }
-    // GIF
-    if (h.StartsWith("47494638")) {
-        if (h.Len() < 20) { return Bad("gif"); }
-        return new ImageInfo { Ok: true, Format: "gif", Width: U16LE(h, 6), Height: U16LE(h, 8), BitDepth: 8, HasAlpha: false };
+    if(h.StartsWith("474946383761")||h.StartsWith("474946383961")){
+        if(total<13){return Bad("gif");}const w=U16LE(h,6);const height=U16LE(h,8);if(w<=0||height<=0){return Bad("gif");}
+        return new ImageInfo{Ok:true,Format:"gif",Width:w,Height:height,BitDepth:8,HasAlpha:false};
     }
-    // JPEG
-    if (h.StartsWith("ffd8")) {
-        var pos: int64 = 2;
-        const totalBytes: int64 = h.Len() / 2;
-        while (pos + 4 <= totalBytes) {
-            if (ByteAt(h, pos) != 255) { pos += 1; continue; }
-            var marker: int64 = ByteAt(h, pos + 1);
-            while (marker == 255 && pos + 2 < totalBytes) { pos += 1; marker = ByteAt(h, pos + 1); }
-            if (marker == 216 || marker == 217 || marker == 1) { pos += 2; continue; }
-            if (marker == 192 || marker == 193 || marker == 194) {
-                if (pos + 9 > totalBytes) { return Bad("jpeg"); }
-                const height: int64 = U16BE(h, pos + 5);
-                const width: int64 = U16BE(h, pos + 7);
-                return new ImageInfo { Ok: true, Format: "jpeg", Width: width, Height: height, BitDepth: ByteAt(h, pos + 4), HasAlpha: false };
+    if(h.StartsWith("ffd8")){
+        var pos:int64=2;
+        while(pos<total){
+            if(total-pos<2||ByteAt(h,pos)!=255){return Bad("jpeg");}
+            while(pos+1<total&&ByteAt(h,pos+1)==255){pos+=1;}
+            if(total-pos<2){return Bad("jpeg");}const marker=ByteAt(h,pos+1);pos+=2;
+            if(marker==1){continue;}if(marker==0||marker==216||marker==217||marker==218||(marker>=208&&marker<=215)){return Bad("jpeg");}
+            if(total-pos<2){return Bad("jpeg");}const length=U16BE(h,pos);if(length<2||length>total-pos){return Bad("jpeg");}
+            if(IsSof(marker)){
+                if(length<8){return Bad("jpeg");}const depth=ByteAt(h,pos+2);const height=U16BE(h,pos+3);const w=U16BE(h,pos+5);const components=ByteAt(h,pos+7);
+                if(w<=0||height<=0||depth<=0||components<=0||length!=8+components*3){return Bad("jpeg");}
+                return new ImageInfo{Ok:true,Format:"jpeg",Width:w,Height:height,BitDepth:depth,HasAlpha:false};
             }
-            const segLen: int64 = U16BE(h, pos + 2);
-            if (segLen < 2) { break; }
-            pos += 2 + segLen;
-        }
-        return Bad("jpeg");
+            pos+=length;
+        }return Bad("jpeg");
     }
     return Bad("unknown");
 }
