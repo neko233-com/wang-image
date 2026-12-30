@@ -105,3 +105,9 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 `Image.DecodeJpeg(data,maxPixels,maxInputBytes,maxMcus)` 返回独立拥有、自顶向下、不透明 RGBA8。支持有界 Baseline 8位灰度及 JFIF YCbCr 4:4:4、4:2:2、4:2:0 单交错扫描，校验 DQT/DHT、熵字节填充、完整 EOI，中心双线性色度重建。拒绝非 JFIF 彩色、渐进、重启标记、多扫描、EXIF/ICC/Adobe/CMYK 等未支持格式；仅忽略有界注释。最多4,194,304像素及显式输入/MCU工作预算，无外部运行时程序。
 
 官方 Wang1.0.11 Apple ARM64 CWANG=0 严格零诊断，既有三项编码和新增五项解码在 VM/WBC/native 全部通过。四个人工数学参考样本逐像素一致。另两张实际 libjpeg-turbo 3.2.2 编码的 17×9 JFIF 样本在 Wang VM/native 完全一致；与独立 FFmpeg 比较 RGB MAE分别0.01961、2.77560，最大差2、9，透明度皆255、尺寸一致，不宣称不同色度内核逐位相同。维护者验证工具不是运行时依赖，不宣称完整 JPEG 或其他平台支持，旧 v0.3.0 不改动。
+
+## VP8L 无损熵解码（开发阶段）
+
+`Image.DecodeWebpLossless(data,maxPixels,maxInputBytes,maxWork)` 返回独立拥有的连续自顶向下 RGBA8、尺寸和实际透明标识。严格单 RIFF VP8L 块、单空间组、无变换；支持简单/规范 Huffman、字面像素、LZ77 重叠回指及1–11位颜色缓存。RFC9649允许的重复简单码符号作为单有效叶处理。上限4,194,304像素、32MiB压缩输入、500,000,000工作单位和固定有界表，不返回部分结果，保留透明像素隐藏RGB。暂拒绝 VP8 有损、VP8X/动画、变换、多空间组，不宣称完整格式及性能，无外部运行时程序。
+
+官方 Wang1.0.11 Apple ARM64 CWANG=0 严格零诊断（273函数16模块），既有码器1、新解码4在 VM/WBC/native 各全部通过。独立4×2 LZ/缓存样本68/70字节在 Wang VM/native 和维护者 FFmpeg 逐RGBA字节一致，包括隐藏RGB；RFC允许的重复简单码单像素实际 FFmpeg 也精确为 `00010000`。发布前已修正早期草稿对此合法码的拒绝，旧tag不变。

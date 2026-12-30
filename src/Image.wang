@@ -5,6 +5,7 @@ import Checksum;
 import "./Jpeg.wang" as Jpeg;
 import "./JpegDecode.wang" as JpegDecode;
 import "./Webp.wang" as Webp;
+import "./WebpDecode.wang" as WebpDecode;
 import "./Bmp.wang" as Bmp;
 import "./PngCodec.wang" as PngCodec;
 import "./Tga.wang" as Tga;
@@ -116,3 +117,6 @@ pub fn DecodeGif(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->
 
 // Bounded sequential JFIF gray and YCbCr 4:4:4/4:2:2/4:2:0 decode.
 pub fn DecodeJpeg(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)->JpegDecode.JpegDecoded{return JpegDecode.DecodeJpeg(data,maxPixels,maxInputBytes,maxMcus);}
+
+// Strict no-transform VP8L entropy/LZ/cache profile.
+pub fn DecodeWebpLossless(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->WebpDecode.WebpDecoded{return WebpDecode.DecodeWebpLossless(data,maxPixels,maxInputBytes,maxWork);}
