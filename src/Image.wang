@@ -145,3 +145,6 @@ pub fn NewWebpAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxFrames
 
 // Explicit bounded classic TIFF compression8, single exact stock Zlib stream per strip.
 pub fn DecodeTiffDeflate(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,maxStripWork:int64,maxTotalWork:int64)->Tiff.TiffDecoded{return Tiff.DecodeTiffDeflate(data,maxPixels,maxInputBytes,maxStrips,maxStripWork,maxTotalWork);}
+
+// Bounded native APNG writer, known full-canvas RGBA8 frame count.
+pub fn NewApngWriter(w:int32,h:int32,frames:int32,loop:int64,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->Apng.ApngWriter{return Apng.NewApngWriter(w,h,frames,loop,maxPixels,maxOutputBytes,maxWork);}

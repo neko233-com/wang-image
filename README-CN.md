@@ -185,3 +185,8 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## v0.6.0 源码资格
 
 保留v0.5.0已验证配置，新增有界无损动画WebP与共享画布/sRGB表（旧APNG及变换政策保持）、明确TIFF compression8 Predictor1及8位水平Predictor2。实际官方Wang1.0.11 Apple ARM64 CWANG=0 strict369函数22模块零诊断，最终版本关联27个测试文件，各Source/WBC/native严格模式162，共486实际执行无失败/跳过/不支持。原始聚合凭据SHA256 `b2ab2f7a88eab5182a86560219c8250fdb5fb8f9c6707e019369fb44e7a4d281`。独立维护者WebP真实编码与精确政策参考（外部舍入/隐藏色及背景区别明确披露），TIFF zlib/Deflate/Predictor2完整像素独立验证。无外部运行时、其他平台、硬件、完整通用编解码或吞吐承诺。仅源码稳定发布记录需独立精确标签安装及消费者验证，稳定v0.5.0保持不变。
+
+
+## 原生全画布 APNG 写入器（开发源码）
+
+`Image.NewApngWriter(width,height,frames,loop,maxPixels,maxOutputBytes,maxWork)` 预先声明1–256帧数，`Append(rgba,delayNumerator,delayDenominator)`逐帧传紧密全画布RGBA8，延时分子0–65535、分母1–65535。仅SOURCE/NONE及默认图像为首帧；acTL/fcTL/IDAT/fdAT/IEND顺序与stock CRC，逐帧复用唯一stock PNG stored-DEFLATE编码及检查IDAT容器，不重复图像算法。分配前精确输出及保守抽象工作预算，像素4,194,304/输出32MiB/工作2e9。一个精确大小私有编码缓冲、当前stock PNG，Finish时完整独立Slice临时副本，不积累所有原始帧、不宣称零拷贝。无效帧/延时无副作用可重试，未完成Finish不暴露部分数据，取消关闭，完成后返回独立输出且不能重复Finish。无文件I/O、任意部分帧/OVER/其他处置编码、码率压缩比、播放/GIF/通用动画或硬件承诺。实际Wang1.0.11 Mac ARM64 CWANG=0 strict382/22零诊断，新4+旧APNG13及PNG2，各Source/WBC/native共57无失败/跳过/不支持。独立334字节3×2三帧完整wire各模式逐字节一致，维护者FFmpeg完整RGBA含隐藏透明色完全一致；4228字节1024×1存储块边界(4096+1样本)独立摘要及旧解码回程准确。精确输出/工作边界、非法延时/帧、未完成/取消/独立结果与旧测试保留。无运行时外部工具，稳定v0.6.0不变。
