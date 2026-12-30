@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.14.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.15.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -158,3 +158,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 
 ## Explicit baseline JPEG 4:2:2
 `Image.EncodeJpeg422Rgb24` 16×8 MCU Y2/Cb/Cr, horizontal clipped chroma half-up, common private sampling pairs (1,1)/(2,1)/(2,2), matte/edge/Q14/Huffman sole existing authority. Old444/420 exact bytes/refusals, ≤4M px/32MiB/caller maxMCU, bounded scratch, detached complete output. Actual4+42 each3 and prior oracle byte-identical, tiny 444/422/420 measured size/error and external chroma differences only, no general quality/ratio/throughput or external runtime. Stable0.14 immutable.
+
+- v0.15.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict502/25 zero, 39 files214 each three modes (642 actual), no failure/skip/unsupported, receipt `8d28a57b0aaa6accaa70cf60e2630a1103877e6c381b9c51a6184a3998ef1fd4`. Only explicit baseline JPEG422 matte added, prior444/420 exact and default oracle byte-identical; three tiny exact wire/own decode and policy-specific size/error only. Prior0.14 immutable; independent tag install required.
