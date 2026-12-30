@@ -2,7 +2,7 @@
 
 English | [简体中文](README-CN.md)
 
-Image container and dimension probing, bounded opaque JPEG encoding.
+Bounded Wang-native image codecs and RGBA8 transforms. Source scope is explicit for each format; external codecs are maintainer-only verification tools.
 Requires exact Wang 1.0.11 (`v1.0.11`), declared in `wang-toolchain.toml`.
 
 ## APIs
@@ -225,3 +225,7 @@ Actual official Wang1.0.11 Mac ARM64 CWANG=0 standalone and final public package
 `Image.DecodeJpeg` adds one exact DRI interval, expected cyclic RST0–7 at real MCU boundaries, checked all-one alignment and DC predictor reset. Strict malformed interval/marker/padding/order refusal; no restart recovery, arbitrary repeated marker fill, progressive or multiple scans. It also exposes bounded EXIF IFD0 orientation as `ExifOrientationPresent` and `ExifOrientation` (SHORT count1 1–8; zero if absent). Exact TIFF LE/BE extent, ≤128 entries, duplicate/malformed orientations and unknown APP1 refuse; other entries ignored, never dereferenced. Original decoded dimensions/bytes unchanged, no implicit rotate or ICC/Adobe/CMYK/profile claim. Use explicit `OrientRgba8` if caller chooses.
 
 Actual official Wang1.0.11 Mac ARM64 CWANG=0 package strict310/17 zero; existing encoder3+decoder5, restart4 and EXIF4 tests each Source VM/WBC/native (16×3). Independent analytic DRI fixtures include gray73×9 twenty MCUs with cyclic marker wrap and 17×9 sampling444/420, plus exact LE/BE orientation/no-orientation controls and malformed inputs. Two genuine libjpeg-turbo 3.2.2 `-restart 1B` streams 17×9 JFIF444/420 are 710/689 B; exact decoder source separately run in VM/native, identical RGBA output SHA256 `eab015568b23a82afed4c4571f09a7124843e11117751700cd27245a87c7c8bf`, independent FFmpeg RGB MAE0.01961/max2 and MAE2.77560/max9, alpha255 and exact extent. Developer-only `scripts/JpegRestartReference.py`, `JpegExifReference.py`, `JpegRestartExternalReference.py`; oracle receipt SHA256 `5bce6618f00f74c18ea33b65d78065dafb5286f620bd29b57a50caa1d91a8516`. No external runtime, throughput/general JPEG/metadata or other-target claim; old v0.3.0 immutable.
+
+## v0.4.0 source qualification
+
+Official Wang 1.0.11 Apple ARM64 CWANG=0, strict ownership zero (310 functions/17 modules). All 16 test files, 69/69 each Source VM, WBC and Native (207 actual executions, no skipped/unsupported); exact raw aggregate receipt SHA256 `ee19e819a0ea94c3bce6a476a3a4fad9b39b43335f09ae5228f7c380c933a65a`. Stable source-only scope: explicit BMP24/V4 RGBA32, noninterlaced intrinsic RGBA8 PNG, type2/10 truecolor TGA encode/decode; GIF still and bounded animation decode cursor; baseline gray/JFIF JPEG decode including exact DRI/RST and explicit orientation metadata, RGB24 baseline 444 encode; literal VP8L encode and bounded decode all four inverse transforms with ≤128 spatial groups; tight owned RGBA8 crop/orientation and alpha-correct resampling. Earlier immutable v0.3.0 unaffected. No general JPEG/WebP/GIF standards coverage, progressive JPEG, VP8 lossy/VP8X/animation, GIF encoder, PNG palette/other color variants/APNG/interlace, ICC, large-scale throughput or other hardware/platform qualification. Independent developer-only codec/reference comparisons per section; no external program dependency at runtime. Independent tag-installed consumer is the separate release gate.

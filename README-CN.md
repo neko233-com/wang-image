@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-图像容器与尺寸探测，以及有限预算的不透明 JPEG 编码。
+有界 Wang 原生图像编解码与 RGBA8 变换；各格式支持范围明确，外部编解码器仅维护者验证使用。
 本包要求 Wang 1.0.11（`v1.0.11`），见 `wang-toolchain.toml`。
 
 ## API
@@ -131,3 +131,7 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## Baseline JPEG 重启间隔及 EXIF 方向（当前开发阶段）
 
 `Image.DecodeJpeg` 增加严格单DRI间隔、实际MCU边界循环RST0–7、全一填充检查和DC预测重置；错误/顺序/填充拒绝，不做损坏恢复、任意重复标记填充、渐进或多扫描。新增有界EXIF IFD0方向 `ExifOrientationPresent`/`ExifOrientation`（SHORT count1 1–8，缺失为0），TIFF大小端/范围/最多128项，重复或非法方向、未知APP1拒绝；不解引用其他条目，无隐式旋转、ICC/Adobe/CMYK或色彩配置支持，输出原始宽高及像素。官方Wang1.0.11 Mac ARM64 CWANG=0 包严格310函数17模块零诊断，旧编码3/解码5、重启4、方向4各VM/WBC/Native 16/16，共48。独立灰度73×9二十MCU循环及17×9采样444/420数学参考；实际libjpeg-turbo3.2.2 `-restart 1B` 444/420 710/689字节，独立同源码VM/native逐RGBA一致，FFmpeg独立RGB MAE0.01961/最大2、2.77560/最大9，透明度255。维护者工具非运行时依赖，不宣称完整JPEG、其他元数据/平台或吞吐，旧v0.3.0不变。
+
+## v0.4.0 源码验证
+
+官方 Wang1.0.11 Apple ARM64 CWANG=0，严格310函数17模块零诊断；16个测试文件，VM/WBC/Native 各69/69（实际207项，无跳过或不支持），原始汇总凭据SHA256 `ee19e819a0ea94c3bce6a476a3a4fad9b39b43335f09ae5228f7c380c933a65a`。源码范围：明确BMP24/V4 RGBA32、非隔行本身RGBA8 PNG、真彩TGA type2/10编解码；GIF静态及有界动画游标解码；Baseline JPEG灰度/JFIF解码（精确DRI/RST及显式方向元数据）和RGB24 444编码；VP8L字面编码及有界四种逆变换/最多128空间组解码；自有紧密RGBA8裁剪、方向和alpha正确缩放。旧v0.3.0不改；不宣称完整JPEG/WebP/GIF、渐进JPEG、VP8有损/VP8X/动画、GIF编码、PNG调色板/其他颜色/APNG/隔行、ICC、大图吞吐或其他平台。独立维护者验证见各节，运行时无外部依赖；标签安装独立消费者是单独发布关卡。
