@@ -1,0 +1,66 @@
+// Pure bounded owned straight RGBA8 transforms. Pixel-center resampling;
+// nearest or premultiplied bilinear in code-value or explicit sRGB-linear.
+pub class Transformed{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;}
+fn Bad(code:string)->Transformed{return new Transformed{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0};}
+fn Geometry(w:int32,h:int32,maxPixels:int64)->bool{return w>=1&&w<=16384&&h>=1&&h<=16384&&maxPixels>=1&&maxPixels<=4194304&&(w as int64)*(h as int64)<=maxPixels;}
+fn Input(rgba:bytes,w:int32,h:int32,maxPixels:int64)->bool{return Geometry(w,h,maxPixels)&&rgba.Len() as int64==(w as int64)*(h as int64)*4;}
+fn Output(w:int32,h:int32,maxPixels:int64,maxBytes:int32)->bool{return Geometry(w,h,maxPixels)&&maxBytes>=1&&maxBytes<=16777216&&(w as int64)*(h as int64)*4<=maxBytes as int64;}
+pub fn CropRgba8(rgba:bytes,w:int32,h:int32,left:int32,top:int32,width:int32,height:int32,maxPixels:int64,maxBytes:int32)->Transformed{
+    if(!Input(rgba,w,h,maxPixels)||!Output(width,height,maxPixels,maxBytes)||left<0||top<0||left>w-width||top>h-height){return Bad("CropExtent");}
+    const out=Bytes.New(width*height*4);
+    for y in 0..height{const src=((top+y)*w+left)*4;const dst=y*width*4;for i in 0..width*4{out[dst+i]=rgba[src+i];}}
+    return new Transformed{Ok:true,Error:"",Data:out,Width:width,Height:height};
+}
+// Clockwise quarter turns, then optional destination-space flips.
+pub fn OrientRgba8(rgba:bytes,w:int32,h:int32,turns:int32,flipX:bool,flipY:bool,maxPixels:int64,maxBytes:int32)->Transformed{
+    if(!Input(rgba,w,h,maxPixels)||turns<0||turns>3){return Bad("OrientationExtent");}
+    var dw=w;var dh=h;if(turns%2==1){dw=h;dh=w;}if(!Output(dw,dh,maxPixels,maxBytes)){return Bad("OutputLimit");}
+    const out=Bytes.New(dw*dh*4);
+    for y in 0..dh{for x in 0..dw{
+        var xx=x;var yy=y;if(flipX){xx=dw-1-xx;}if(flipY){yy=dh-1-yy;}var sx=xx;var sy=yy;
+        if(turns==1){sx=yy;sy=h-1-xx;}else if(turns==2){sx=w-1-xx;sy=h-1-yy;}else if(turns==3){sx=w-1-yy;sy=xx;}
+        const src=(sy*w+sx)*4;const dst=(y*dw+x)*4;for c in 0..4{out[dst+c]=rgba[src+c];}
+    }}
+    return new Transformed{Ok:true,Error:"",Data:out,Width:dw,Height:dh};
+}
+fn Coord(i:int32,src:int32,dst:int32)->int64{
+    const q=((2*(i as int64)+1)*(src as int64)*32768)/(dst as int64)-32768;
+    return Math.Imax(0,Math.Imin(q,((src as int64)-1)*65536));
+}
+fn Lookup(t:bytes,i:int32)->int64{return (t[i*2] as int64)+(t[i*2+1] as int64)*256;}
+fn FromLinear(v:int64,t:bytes)->int32{
+    var lo:int32=0;var hi:int32=255;while(lo<hi){const mid=(lo+hi)/2;if(Lookup(t,mid) < v){lo=mid+1;}else{hi=mid;}}
+    if(lo==0){return 0;}if(v-Lookup(t,lo-1) < Lookup(t,lo)-v){return lo-1;}return lo;
+}
+fn Channel(rgba:bytes,at:int32,c:int32,linear:bool,table:bytes)->int64{
+    const value=rgba[at+c] as int32;if(linear){return Lookup(table,value);}return value as int64;
+}
+// mode0 nearest: exact source RGBA (including alpha-zero RGB).
+// mode1 bilinear premultiplied code-value, mode2 bilinear premultiplied
+// sRGB-linear. Filtered quantized alpha-zero sets RGB0; identity returns
+// detached exact original bytes. No implicit ICC/other colour profile.
+pub fn ResizeRgba8(rgba:bytes,w:int32,h:int32,dw:int32,dh:int32,mode:int32,maxPixels:int64,maxBytes:int32)->Transformed{
+    if(!Input(rgba,w,h,maxPixels)||!Output(dw,dh,maxPixels,maxBytes)||mode<0||mode>2){return Bad("ResizeExtentOrMode");}
+    if(w==dw&&h==dh){return new Transformed{Ok:true,Error:"",Data:rgba.Slice(0,rgba.Len()),Width:w,Height:h};}
+    const out=Bytes.New(dw*dh*4);const table=LinearTable();const linear=mode==2;
+    // One bounded precomputed destination x-map, no per-pixel objects.
+    const xs:List<int64> = List.New();for x in 0..dw{xs.Push(Coord(x,w,dw));}
+    for y in 0..dh{const qy=Coord(y,h,dh);const y0=(qy/65536) as int32;const y1=Math.Imin(y0+1,h-1) as int32;const fy=qy%65536;
+        for x in 0..dw{const qx=xs.Get(x);const x0=(qx/65536) as int32;const x1=Math.Imin(x0+1,w-1) as int32;const fx=qx%65536;const dst=(y*dw+x)*4;
+            if(mode==0){const sy=((qy+32768)/65536) as int32;const sx=((qx+32768)/65536) as int32;const src=(sy*w+sx)*4;for c in 0..4{out[dst+c]=rgba[src+c];}}
+            else{
+                const i0=(y0*w+x0)*4;const i1=(y0*w+x1)*4;const i2=(y1*w+x0)*4;const i3=(y1*w+x1)*4;
+                const a0=(rgba[i0+3] as int64)*(65536-fx)*(65536-fy);const a1=(rgba[i1+3] as int64)*fx*(65536-fy);
+                const a2=(rgba[i2+3] as int64)*(65536-fx)*fy;const a3=(rgba[i3+3] as int64)*fx*fy;const sum=a0+a1+a2+a3;
+                const oa=((sum+2147483648)/4294967296) as int32;out[dst+3]=oa;
+                if(oa>0&&sum>0){for c in 0..3{
+                    const v=(Channel(rgba,i0,c,linear,table)*a0+Channel(rgba,i1,c,linear,table)*a1+Channel(rgba,i2,c,linear,table)*a2+Channel(rgba,i3,c,linear,table)*a3+sum/2)/sum;
+                    if(linear){out[dst+c]=FromLinear(v,table);}else{out[dst+c]=v as int32;}
+                }}
+            }
+        }
+    }
+    return new Transformed{Ok:true,Error:"",Data:out,Width:dw,Height:dh};
+}
+// Fixed deterministic sRGB→linear Q16 (0..65535), nearest transfer values.
+fn LinearTable()->bytes{return Crypto.HexDecodeBytes("0000140028003c005000630077008b009f00b300c700db00f10008012001390154016f018c01ab01ca01eb010e02320257027d02a502ce02f902250353038203b303e50318044d048404bc04f60432056f05ad05ed052f067306b806fe0647079107dd072a087a08ca081d097209c809200a790ad50a320b910bf20b550cba0c200d880df20d5e0ecc0e3c0fae0f211097100e11881103128012001381130414891410159a152516b2164117d3176618fb1893192c1ac81a661b061ca71c4c1df21d9a1e441ff11fa02050210422b92270232a24e524a32564262627eb27b1287b29462a142be32bb62c8a2d612e3a2f1530f230d231b43299338034693555364237333825391a3a123b0b3c073d063e073f0a4010411842234330443f45514665477c489549b14acf4bf04c134e394f61508c51b952e9531b5550568757c158fe593d5b7e5cc25d095f52609e61ed623e649165e86640689c69fa6a5b6cbe6d246f8d70f8716673d7744a76c0773979b47a327cb37d377fbd804682d1835f85f08684881b8ab48b508def8e90903592dc9386953297e298949a499c019ebb9f79a139a3fca4c2a68ba856aa25acf6adcaafa1b17bb357b537b719b9ffbae7bcd2bec0c0b1c2a5c49cc695c892ca91cc94ce99d0a1d2add4bbd6ccd8e0daf7dc11df2ee14ee371e597e7c0e9eceb1bee4df082f2baf4f5f633f974fbb8fdffff");}

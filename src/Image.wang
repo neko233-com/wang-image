@@ -6,6 +6,7 @@ import "./Jpeg.wang" as Jpeg;
 import "./JpegDecode.wang" as JpegDecode;
 import "./Webp.wang" as Webp;
 import "./WebpDecode.wang" as WebpDecode;
+import "./ImageTransform.wang" as ImageTransform;
 import "./Bmp.wang" as Bmp;
 import "./PngCodec.wang" as PngCodec;
 import "./Tga.wang" as Tga;
@@ -120,3 +121,8 @@ pub fn DecodeJpeg(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)-
 
 // Strict no-transform VP8L entropy/LZ/cache profile.
 pub fn DecodeWebpLossless(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->WebpDecode.WebpDecoded{return WebpDecode.DecodeWebpLossless(data,maxPixels,maxInputBytes,maxWork);}
+
+// Pure owned RGBA8 geometry and explicitly selected alpha-correct resampling.
+pub fn CropRgba8(rgba:bytes,w:int32,h:int32,left:int32,top:int32,width:int32,height:int32,maxPixels:int64,maxBytes:int32)->ImageTransform.Transformed{return ImageTransform.CropRgba8(rgba,w,h,left,top,width,height,maxPixels,maxBytes);}
+pub fn OrientRgba8(rgba:bytes,w:int32,h:int32,turns:int32,flipX:bool,flipY:bool,maxPixels:int64,maxBytes:int32)->ImageTransform.Transformed{return ImageTransform.OrientRgba8(rgba,w,h,turns,flipX,flipY,maxPixels,maxBytes);}
+pub fn ResizeRgba8(rgba:bytes,w:int32,h:int32,dw:int32,dh:int32,mode:int32,maxPixels:int64,maxBytes:int32)->ImageTransform.Transformed{return ImageTransform.ResizeRgba8(rgba,w,h,dw,dh,mode,maxPixels,maxBytes);}

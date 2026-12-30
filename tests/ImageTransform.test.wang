@@ -1,0 +1,28 @@
+import "../src/Image.wang" as Image;
+fn Alpha()->bytes{return Crypto.HexDecodeBytes("ff0000ff0000ff0000ff0080ffffffff");}
+fn Asym()->bytes{return Crypto.HexDecodeBytes("010203041112131421222324313233344142434451525354");}
+@Test fn CropAndRotateFlipExact(){
+ const crop=Image.CropRgba8(Asym(),3,2,1,0,2,2,6,16);Assert(crop.Ok);AssertEq(Crypto.HexEncode(crop.Data),"11121314212223244142434451525354");
+ const r0=Image.OrientRgba8(Asym(),3,2,0,true,false,6,24);Assert(r0.Ok);AssertEq(r0.Width,3);AssertEq(Crypto.HexEncode(r0.Data),"212223241112131401020304515253544142434431323334");
+ const r1=Image.OrientRgba8(Asym(),3,2,1,true,false,6,24);Assert(r1.Ok);AssertEq(r1.Width,2);AssertEq(Crypto.HexEncode(r1.Data),"010203043132333411121314414243442122232451525354");
+ const r2=Image.OrientRgba8(Asym(),3,2,2,true,false,6,24);Assert(r2.Ok);AssertEq(r2.Width,3);AssertEq(Crypto.HexEncode(r2.Data),"313233344142434451525354010203041112131421222324");
+ const r3=Image.OrientRgba8(Asym(),3,2,3,true,false,6,24);Assert(r3.Ok);AssertEq(r3.Width,2);AssertEq(Crypto.HexEncode(r3.Data),"515253542122232441424344111213143132333401020304");
+}
+@Test fn ExactCenterAndPremultipliedAlpha(){
+ const r0=Image.ResizeRgba8(Alpha(),2,2,3,3,0,9,36);Assert(r0.Ok);AssertEq(Crypto.HexEncode(r0.Data),"ff0000ff0000ff000000ff0000ff0080ffffffffffffffff00ff0080ffffffffffffffff");
+ const r1=Image.ResizeRgba8(Alpha(),2,2,3,3,1,9,36);Assert(r1.Ok);AssertEq(Crypto.HexEncode(r1.Data),"ff0000ffff00008000000000aa5500c0cc9966a0ffffff8000ff0080aaffaac0ffffffff");
+ const r2=Image.ResizeRgba8(Alpha(),2,2,3,3,2,9,36);Assert(r2.Ok);AssertEq(Crypto.HexEncode(r2.Data),"ff0000ffff00008000000000d59c00c0e7cbaaa0ffffff8000ff0080d5ffd5c0ffffffff");
+ const m1=Image.ResizeRgba8(Alpha(),2,2,1,1,1,4,4);Assert(m1.Ok);AssertEq(Crypto.HexEncode(m1.Data),"cc9966a0");
+ const m2=Image.ResizeRgba8(Alpha(),2,2,1,1,2,4,4);Assert(m2.Ok);AssertEq(Crypto.HexEncode(m2.Data),"e7cbaaa0");
+ const raw=Alpha();const identity=Image.ResizeRgba8(raw,2,2,2,2,2,4,16);Assert(identity.Ok);raw[0]=0;AssertEq(Crypto.HexEncode(identity.Data),"ff0000ff0000ff0000ff0080ffffffff");
+ const clear=Image.ResizeRgba8(Crypto.HexDecodeBytes("ff00ff0000ff0000"),2,1,1,1,2,2,4);Assert(clear.Ok);AssertEq(Crypto.HexEncode(clear.Data),"00000000");
+}
+@Test fn ExtentAndBudgetRefusals(){
+ Assert(!Image.CropRgba8(Asym(),3,2,2147483647,0,1,1,6,4).Ok);
+ Assert(!Image.CropRgba8(Asym(),3,2,0,0,4,1,6,16).Ok);
+ Assert(!Image.OrientRgba8(Asym(),3,2,4,false,false,6,24).Ok);
+ Assert(!Image.ResizeRgba8(Alpha(),2,2,3,3,2,8,36).Ok);
+ Assert(!Image.ResizeRgba8(Alpha(),2,2,3,3,2,9,35).Ok);
+ Assert(!Image.ResizeRgba8(Alpha(),2,2,16384,16384,2,4194304,16777216).Ok);
+ Assert(!Image.ResizeRgba8(Bytes.New(15),2,2,1,1,0,4,4).Ok);
+}
