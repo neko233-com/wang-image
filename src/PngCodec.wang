@@ -69,6 +69,19 @@ fn Residual(rgba:bytes,y:int32,x:int32,row:int32,filter:int32)->int32{
     if(x>=4){a=rgba[i-4] as int32;}if(y>0){b=rgba[i-row] as int32;if(x>=4){c=rgba[i-row-4] as int32;}}
     return ((rgba[i] as int32)-Predict(filter,a,b,c)+256)%256;
 }
+// Shared exact conservative cap/work model for the explicit still and
+// animated compressed writer. Invalid geometry/cap refuses before math.
+pub fn CompressedPngBound(width:int32,height:int32,maxOutputBytes:int32)->int32{
+    if(width<1||width>16384||height<1||height>16384||(width as int64)*(height as int64)>4194304||maxOutputBytes<65||maxOutputBytes>33554432){return -1;}
+    const bound=DeflateEncode.EncodedBound((width*4+1)*height);if(bound<0){return -1;}
+    const total=bound+57;if(total<maxOutputBytes){return total;}return maxOutputBytes;
+}
+pub fn CompressedPngWorkBound(width:int32,height:int32,maxOutputBytes:int32)->int64{
+    const bound=CompressedPngBound(width,height,maxOutputBytes);if(bound<0){return -1;}
+    const pixels=(width as int64)*(height as int64)*4;const filterWork=6*pixels+(height as int64);
+    const deflateWork=DeflateEncode.WorkBound((width*4+1)*height);if(deflateWork<0){return -1;}
+    return filterWork+deflateWork+2*((bound-57) as int64)+57;
+}
 // Explicit fixed-Huffman compressed PNG, no implicit stored fallback. Filter
 // score = sum of absolute signed-byte residuals, lower filter wins ties.
 pub fn EncodePngCompressedRgba8(rgba:bytes,width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->PngEncoded{
@@ -76,11 +89,9 @@ pub fn EncodePngCompressedRgba8(rgba:bytes,width:int32,height:int32,maxPixels:in
     const pixels=(width as int64)*(height as int64);if(pixels>maxPixels){return BadEncode("PixelLimit");}if(rgba.Len() as int64!=pixels*4){return BadEncode("InvalidRgbaExtent");}
     if(maxOutputBytes<65||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return BadEncode("InvalidLimit");}
     const row=width*4;const filteredSize=(row+1)*height;
-    const filterWork=6*(rgba.Len() as int64)+(height as int64);
-    const deflateWork=DeflateEncode.WorkBound(filteredSize);const bound=DeflateEncode.EncodedBound(filteredSize);
-    var available=maxOutputBytes-57;if(bound<available){available=bound;}
-    const frameWork=2*(available as int64)+57;
-    if(deflateWork<0||bound<0||filterWork+deflateWork+frameWork>maxWork){return BadEncode("WorkLimit");}
+    const bound=CompressedPngBound(width,height,maxOutputBytes);const work=CompressedPngWorkBound(width,height,maxOutputBytes);
+    if(bound<0||work<0||work>maxWork){return BadEncode("WorkLimit");}
+    const available=bound-57;const deflateWork=DeflateEncode.WorkBound(filteredSize);
     const filtered=Bytes.New(filteredSize);
     for y in 0..height{
         var best:int64=9223372036854775807;var chosen:int32=0;

@@ -130,3 +130,6 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 
 ## Explicit compressed PNG (development)
 `Image.EncodePngCompressedRgba8` separately opts into deterministic per-row filter0–4 and single fixed-Huffman greedy verified LZ77 zlib block; ≤4M pixels/output≤32MiB/abstract work2e9. Existing stored output unchanged; noisy inputs may expand, no hidden fallback/metadata/interlace/dynamic trees. Uses stock checksum and decoder; shared owner-local frame PNG construction with APNG. Exact RGBA including hidden alpha0. Actual strict459/24 zero and 27×3 affected, tiny oracle/wire/size/timing only; no throughput or external runtime. Stable0.9 unchanged.
+
+## Explicit compressed APNG (development)
+`Image.NewApngCompressedWriter` same full SOURCE/NONE owner, 1–256 frames, explicit duration/loop, variable single IDAT/fdAT via sole explicit fixed PNG compressor and stock checked container/CRC. ≤4M pixels/32MiB output, reserve future min frame/IEND, cumulative accepted work and bounded retry/cancel/exact finish, no all-frame raw retention or hidden fallback. Old stored writer unchanged. Actual30×3, exact tiny independent RGBA and wire1500/425/3376 bytes only; no bitrate/throughput/physical/runtime claim. Stable0.9 immutable.

@@ -94,7 +94,7 @@ pub class ApngEncoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;F
 fn BadEncoded(code:string)->ApngEncoded{return new ApngEncoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,FrameCount:0,LoopCount:0};}
 pub class ApngWriter{
     private Buffer:bytes;private W:int32;private H:int32;private Count:int32;private Loop:int64;private Index:int32;
-    private At:int32;private Sequence:int32;private PngSize:int32;private State:int32;private Reason:string;
+    private At:int32;private Sequence:int32;private PngSize:int32;private State:int32;private Reason:string;private Compressed:bool;private Work:int64;
     pub fn Ready()->bool{return self.State==1;}
     pub fn Error()->string{return self.Reason.AsBytes().AsString();}
     pub fn Appended()->int32{return self.Index;}
@@ -109,16 +109,14 @@ pub class ApngWriter{
         Binary.write_be(self.Buffer,16,4,self.W);Binary.write_be(self.Buffer,20,4,self.H);self.Buffer[24]=8;self.Buffer[25]=6;
         self.Chunk(8,0x49484452,13);Binary.write_be(self.Buffer,41,4,self.Count);Binary.write_be(self.Buffer,45,4,self.Loop);self.Chunk(33,0x6163544c,8);
     }
-    // Invalid caller frame/timing refuses before effects and may be retried.
-    // A stock encoder/identity failure closes the owner without publication.
-    pub fn Append(rgba:bytes,num:int32,den:int32)->bool{
-        if(self.State!=1||self.Index>=self.Count||num<0||num>65535||den<1||den>65535||rgba.Len()!=self.W*self.H*4){return false;}
-        const payload=self.PngSize-57;var chunkBytes=16+payload;if(self.Index==0){chunkBytes=12+payload;}
-        if(self.At<53||self.At>self.Buffer.Len()-12-38-chunkBytes){self.Fail("OutputExtent");return false;}
-        const png=PngCodec.EncodePngRgba8(rgba,self.W,self.H,(self.W as int64)*(self.H as int64),self.PngSize);
-        if(!png.Ok||png.Data.Len()!=self.PngSize){self.Fail("PngEncode");return false;}
-        const checked=Png.inspect_rgba8_container(png.Data,0,png.Data.Len(),self.PngSize,(self.W as int64)*(self.H as int64));
+    // Common exact frame commit: both encoders must return one checked
+    // intrinsic RGBA8 PNG, same size/identity/CRC before owner mutation.
+    fn WriteFrame(png:PngCodec.PngEncoded,num:int32,den:int32,payload:int32)->bool{
+        if(!png.Ok||png.Data.Len()!=57+payload){self.Fail("PngEncode");return false;}
+        const checked=Png.inspect_rgba8_container(png.Data,0,png.Data.Len(),png.Data.Len(),(self.W as int64)*(self.H as int64));
         if(!checked.ok||checked.width!=self.W||checked.height!=self.H||checked.idat_bytes!=payload||checked.idat_offset!=41){self.Fail("PngIdentity");return false;}
+        var chunkBytes=16+payload;if(self.Index==0){chunkBytes=12+payload;}
+        if(self.At<53||self.At>self.Buffer.Len()-12-38-chunkBytes){self.Fail("OutputExtent");return false;}
         const p=self.At;Binary.write_be(self.Buffer,p+8,4,self.Sequence);self.Sequence+=1;
         Binary.write_be(self.Buffer,p+12,4,self.W);Binary.write_be(self.Buffer,p+16,4,self.H);
         Binary.write_be(self.Buffer,p+28,2,num);Binary.write_be(self.Buffer,p+30,2,den);self.Chunk(p,0x6663544c,26);self.At+=38;
@@ -126,14 +124,39 @@ pub class ApngWriter{
         else{Binary.write_be(self.Buffer,self.At+8,4,self.Sequence);self.Sequence+=1;Binary.copy(self.Buffer,self.At+12,png.Data,checked.idat_offset,payload);self.Chunk(self.At,0x66644154,payload+4);}
         self.At+=chunkBytes;self.Index+=1;return true;
     }
+    fn AppendCompressed(rgba:bytes,num:int32,den:int32)->bool{
+        // Every future fdAT frame requires fcTL38+fdAT16+at least 8
+        // zlib bytes. Keep those, and final IEND12, before current encode.
+        const future=(self.Count-self.Index-1)*62;var overhead:int32=54;if(self.Index==0){overhead=50;}
+        const room=self.Buffer.Len()-self.At-12-overhead-future;if(room<8){return false;}
+        const cap=PngCodec.CompressedPngBound(self.W,self.H,room+57);if(cap<65){return false;}
+        const pngWork=PngCodec.CompressedPngWorkBound(self.W,self.H,cap);
+        const frameWork=3*((cap-57) as int64)+overhead as int64+57; // verify/copy/CRC
+        const cost=pngWork+frameWork;if(pngWork<0||cost>self.Work){return false;}
+        const png=PngCodec.EncodePngCompressedRgba8(rgba,self.W,self.H,(self.W as int64)*(self.H as int64),cap,pngWork);
+        // A content/output refusal is retryable: no frame/index/bytes
+        // changed. Successful accepted frames consume their reservation.
+        if(!png.Ok){return false;}const payload=png.Data.Len()-57;
+        if(payload<8||payload>room){self.Fail("PngExtent");return false;}
+        if(!self.WriteFrame(png,num,den,payload)){return false;}self.Work-=cost;return true;
+    }
+    // Invalid caller frame/timing refuses before effects and may be retried.
+    pub fn Append(rgba:bytes,num:int32,den:int32)->bool{
+        if(self.State!=1||self.Index>=self.Count||num<0||num>65535||den<1||den>65535||rgba.Len()!=self.W*self.H*4){return false;}
+        if(self.Compressed){return self.AppendCompressed(rgba,num,den);}
+        const payload=self.PngSize-57;var chunkBytes=16+payload;if(self.Index==0){chunkBytes=12+payload;}
+        if(self.At<53||self.At>self.Buffer.Len()-12-38-chunkBytes){self.Fail("OutputExtent");return false;}
+        const png=PngCodec.EncodePngRgba8(rgba,self.W,self.H,(self.W as int64)*(self.H as int64),self.PngSize);
+        return self.WriteFrame(png,num,den,payload);
+    }
     pub fn Finish()->ApngEncoded{
         if(self.State!=1){return BadEncoded("ClosedOrInvalid");}if(self.Index!=self.Count){return BadEncoded("IncompleteFrames");}
-        if(self.At!=self.Buffer.Len()-12){self.Fail("OutputExtent");return BadEncoded("OutputExtent");}
-        self.Chunk(self.At,0x49454e44,0);const data=self.Buffer.Slice(0,self.Buffer.Len());self.Buffer=Bytes.New(0);self.State=2;
+        if(self.At>self.Buffer.Len()-12||(!self.Compressed&&self.At!=self.Buffer.Len()-12)){self.Fail("OutputExtent");return BadEncoded("OutputExtent");}
+        self.Chunk(self.At,0x49454e44,0);const data=self.Buffer.Slice(0,self.At+12);self.Buffer=Bytes.New(0);self.State=2;
         return new ApngEncoded{Ok:true,Error:"",Data:data,Width:self.W,Height:self.H,FrameCount:self.Count,LoopCount:self.Loop};
     }
 }
-fn BadWriter(code:string)->ApngWriter{return new ApngWriter{Buffer:Bytes.New(0),W:0,H:0,Count:0,Loop:0,Index:0,At:0,Sequence:0,PngSize:0,State:0,Reason:code.AsBytes().AsString()};}
+fn BadWriter(code:string)->ApngWriter{return new ApngWriter{Buffer:Bytes.New(0),W:0,H:0,Count:0,Loop:0,Index:0,At:0,Sequence:0,PngSize:0,State:0,Reason:code.AsBytes().AsString(),Compressed:false,Work:0};}
 pub fn NewApngWriter(w:int32,h:int32,frames:int32,loop:int64,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->ApngWriter{
     if(w<1||w>16384||h<1||h>16384||frames<1||frames>256||loop<0||loop>4294967295||maxPixels<1||maxPixels>4194304||maxOutputBytes<1||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return BadWriter("InvalidLimit");}
     const pixels=(w as int64)*(h as int64);if(pixels>maxPixels){return BadWriter("PixelLimit");}
@@ -142,5 +165,17 @@ pub fn NewApngWriter(w:int32,h:int32,frames:int32,loop:int64,maxPixels:int64,max
     // Abstract units: bounded pixel processing, repeated stock container
     // raster/CRC passes and final detached output. Not elapsed time/RSS.
     const cost=(frames as int64)*(pixels*4+3*(size as int64))+total*2;if(cost>maxWork){return BadWriter("WorkLimit");}
-    const writer=new ApngWriter{Buffer:Bytes.New(total as int32),W:w,H:h,Count:frames,Loop:loop,Index:0,At:53,Sequence:0,PngSize:size,State:1,Reason:""};writer.Header();return writer;
+    const writer=new ApngWriter{Buffer:Bytes.New(total as int32),W:w,H:h,Count:frames,Loop:loop,Index:0,At:53,Sequence:0,PngSize:size,State:1,Reason:"",Compressed:false,Work:0};writer.Header();return writer;
+}
+
+// Explicit variable-size compressed full-canvas SOURCE/NONE writer.
+// Same owner/container authority as fixed-size stored path, no fallback.
+pub fn NewApngCompressedWriter(w:int32,h:int32,frames:int32,loop:int64,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->ApngWriter{
+    if(w<1||w>16384||h<1||h>16384||frames<1||frames>256||loop<0||loop>4294967295||maxPixels<1||maxPixels>4194304||maxOutputBytes<1||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return BadWriter("InvalidLimit");}
+    const pixels=(w as int64)*(h as int64);if(pixels>maxPixels){return BadWriter("PixelLimit");}
+    if(61+62*frames>maxOutputBytes){return BadWriter("OutputLimit");}
+    const reserve=2*(maxOutputBytes as int64)+65;
+    const minimum=PngCodec.CompressedPngWorkBound(w,h,65); // optimistic minimum cap
+    if(minimum<0||reserve+(frames as int64)*(minimum+135)-4>maxWork){return BadWriter("WorkLimit");}
+    const writer=new ApngWriter{Buffer:Bytes.New(maxOutputBytes),W:w,H:h,Count:frames,Loop:loop,Index:0,At:53,Sequence:0,PngSize:0,State:1,Reason:"",Compressed:true,Work:maxWork-reserve};writer.Header();return writer;
 }
