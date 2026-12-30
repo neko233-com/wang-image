@@ -135,3 +135,9 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## v0.4.0 源码验证
 
 官方 Wang1.0.11 Apple ARM64 CWANG=0，严格310函数17模块零诊断；16个测试文件，VM/WBC/Native 各69/69（实际207项，无跳过或不支持），原始汇总凭据SHA256 `ee19e819a0ea94c3bce6a476a3a4fad9b39b43335f09ae5228f7c380c933a65a`。源码范围：明确BMP24/V4 RGBA32、非隔行本身RGBA8 PNG、真彩TGA type2/10编解码；GIF静态及有界动画游标解码；Baseline JPEG灰度/JFIF解码（精确DRI/RST及显式方向元数据）和RGB24 444编码；VP8L字面编码及有界四种逆变换/最多128空间组解码；自有紧密RGBA8裁剪、方向和alpha正确缩放。旧v0.3.0不改；不宣称完整JPEG/WebP/GIF、渐进JPEG、VP8有损/VP8X/动画、GIF编码、PNG调色板/其他颜色/APNG/隔行、ICC、大图吞吐或其他平台。独立维护者验证见各节，运行时无外部依赖；标签安装独立消费者是单独发布关卡。
+
+## TIFF6 Classic 无压缩条带（开发源码）
+
+`DecodeTiff(data,maxPixels,maxInputBytes,maxStrips)` 支持单IFD、严格已知标签顺序、大小端、8位 chunky 黑/白灰度、RGB及明确非预乘RGBA、无压缩且物理条带顺序递增不重叠。像素上限4,194,304、输入32MiB、条带4096，输出分配前完整范围/元数据重叠验证。方向1–8仅元数据不隐式旋转；原始顺序RGBA8独立输出保存透明隐藏RGB。拒绝其他压缩、调色板/平面/瓦片、预乘Alpha、BigTIFF/多IFD、ICC/未知标签及任意物理条带顺序，不宣称完整TIFF或自动格式识别。依据TIFF6.0公开规范。实际官方Wang1.0.11 Mac ARM64 CWANG=0 strict零诊断25函数2模块，独立17项各Source/WBC/native共51，独立合成FFmpeg维护者工具5个完整RGBA逐字节一致，无运行时外部依赖、其他平台或吞吐承诺；旧v0.4.0不变。
+
+实际公开入口 `Image.DecodeTiff` 包严格319函数18模块零诊断，两项公开方向/RGBA测试各Source/WBC/native共6，无跳过或不支持。
