@@ -1,5 +1,5 @@
 import "./JpegMath.wang" as JpegMath;
-// Baseline sequential JFIF RGB matte encoder, 4:4:4; pure Wang.
+// Baseline sequential JFIF RGB matte encoder, explicit 4:4:4 or 4:2:0; pure Wang.
 // Standard numeric quantization/Huffman example tables from ITU-T T.81 Annex K.
 // No copied implementation code. Fixed Q14 orthonormal transform and exact bounds.
 pub class JpegEncoded {
@@ -69,11 +69,15 @@ class JpegWriter {
     fn writeHuffman(table:JpegHuffman,id:int32){
         self.raw(id);self.octets(table.counts);self.octets(table.symbols);
     }
-    pub fn fillMcu(rgba:bytes,width:int32,height:int32,left:int32,top:int32,matte:int64){
+    pub fn fillMcu(rgba:bytes,width:int32,height:int32,left:int32,top:int32,matte:int64,sampling:int32){
         const mr=matte/65536;const mg=(matte/256)%256;const mb=matte%256;
-        for y in 0..8{
+        const span=8*sampling;const yBlocks=sampling*sampling;
+        // The subsampled profile accumulates clipped chroma code values
+        // for each 2x2 footprint, including replicated edge pixels.
+        if(sampling==2){for i in 0..128{self.samples.Set(yBlocks*64+i,0);}}
+        for y in 0..span{
             var sy=top+y;if(sy>=height){sy=height-1;}
-            for x in 0..8{
+            for x in 0..span{
                 var sx=left+x;if(sx>=width){sx=width-1;}
                 // Exact full input byte length was checked before narrowing.
                 const at=(sy*width+sx)*4;
@@ -81,15 +85,17 @@ class JpegWriter {
                 const r=channel(rgba[at] as int64,a,mr);
                 const g=channel(rgba[at+1] as int64,a,mg);
                 const b=channel(rgba[at+2] as int64,a,mb);
-                const index=y*8+x;
+                const index=((y/8)*sampling+x/8)*64+(y%8)*8+x%8;
                 const l=(19595*r+38470*g+7471*b+32768)/65536;
                 const u=(-11059*r-21709*g+32768*b+8421376)/65536;
                 const v=(32768*r-27439*g-5329*b+8421376)/65536;
                 self.samples.Set(index,clipped(l)-128);
-                self.samples.Set(64+index,clipped(u)-128);
-                self.samples.Set(128+index,clipped(v)-128);
+                if(sampling==1){self.samples.Set(64+index,clipped(u)-128);self.samples.Set(128+index,clipped(v)-128);}
+                else{const k=(y/2)*8+x/2;const cb=yBlocks*64+k;const cr=(yBlocks+1)*64+k;
+                    self.samples.Set(cb,self.samples.Get(cb)+clipped(u));self.samples.Set(cr,self.samples.Get(cr)+clipped(v));}
             }
         }
+        if(sampling==2){for i in 0..128{const k=yBlocks*64+i;self.samples.Set(k,(self.samples.Get(k)+2)/4-128);}}
     }
     pub fn transform(plane:int32,matrix:[int32],quant:List<int32>){
         const offset=plane*64;
@@ -131,7 +137,7 @@ class JpegWriter {
         if(zeros>0){self.emit(ac,0);}
         return current;
     }
-    pub fn writeHeader(width:int32,height:int32,zz:[int32],qy:List<int32>,qc:List<int32>,
+    pub fn writeHeader(width:int32,height:int32,sampling:int32,zz:[int32],qy:List<int32>,qc:List<int32>,
                    dy:JpegHuffman,ay:JpegHuffman,dc:JpegHuffman,ac:JpegHuffman){
         self.marker(216);self.marker(224);self.word(16);
         self.octets(Crypto.HexDecodeBytes("4a46494600010100000100010000"));
@@ -139,7 +145,7 @@ class JpegWriter {
         for i in 0..64{self.raw(qy.Get(zz.Get(i)));}
         self.raw(1);for i in 0..64{self.raw(qc.Get(zz.Get(i)));}
         self.marker(192);self.word(17);self.raw(8);self.word(height);self.word(width);self.raw(3);
-        self.octets(Crypto.HexDecodeBytes("011100021101031101"));
+        self.raw(1);self.raw(sampling*17);self.raw(0);self.octets(Crypto.HexDecodeBytes("021101031101"));
         self.marker(196);self.word(418);self.writeHuffman(dy,0);self.writeHuffman(ay,16);self.writeHuffman(dc,1);self.writeHuffman(ac,17);
         self.marker(218);self.word(12);self.octets(Crypto.HexDecodeBytes("03010002110311003f00"));
     }
@@ -247,6 +253,16 @@ fn amplitude(value:int64,n:int32)->int32{
 // Scratch/output total is bounded by caller cap and fixed-size working sets;
 // output is a copy of the actual used prefix and the caller owns publication.
 pub fn EncodeJpegRgb24(rgba:bytes,width:int32,height:int32,quality:int32,matteRgb:int64,maxOutputBytes:int32,maxMcus:int32)->JpegEncoded{
+    return EncodeJpeg(rgba,width,height,quality,matteRgb,maxOutputBytes,maxMcus,1);
+}
+// Explicit 4:2:0 only, separate cap; no implicit switch from 4:4:4.
+pub fn EncodeJpeg420Rgb24(rgba:bytes,width:int32,height:int32,quality:int32,matteRgb:int64,maxOutputBytes:int32,maxMcus:int32)->JpegEncoded{
+    if(width<1||height<1||width>65535||height>65535){return rejected("InvalidDimensions");}
+    if((width as int64)*(height as int64)>4194304){return rejected("PixelLimit");}
+    if(maxOutputBytes>33554432){return rejected("OutputLimit");}
+    return EncodeJpeg(rgba,width,height,quality,matteRgb,maxOutputBytes,maxMcus,2);
+}
+fn EncodeJpeg(rgba:bytes,width:int32,height:int32,quality:int32,matteRgb:int64,maxOutputBytes:int32,maxMcus:int32,sampling:int32)->JpegEncoded{
     if(width<1||height<1||width>65535||height>65535){return rejected("InvalidDimensions");}
     if(quality<1||quality>100){return rejected("InvalidQuality");}
     if(matteRgb<0||matteRgb>16777215){return rejected("InvalidMatte");}
@@ -254,30 +270,30 @@ pub fn EncodeJpegRgb24(rgba:bytes,width:int32,height:int32,quality:int32,matteRg
     if(maxOutputBytes<609){return rejected("OutputLimit");}
     const inputSize=(width as int64)*(height as int64)*4;
     if(inputSize>2147483647||inputSize!=(rgba.Len() as int64)){return rejected("InvalidFrameLength");}
-    const columns=(width+7)/8;const rows=(height+7)/8;
+    const span=8*sampling;const yBlocks=sampling*sampling;
+    const columns=(width+span-1)/span;const rows=(height+span-1)/span;
     const mcus=(columns as int64)*(rows as int64);
     if(mcus>(maxMcus as int64)){return rejected("WorkLimit");}
     // Per block <=22 DC bits + 63*26 AC bits + 16 EOB bits.
-    // With three blocks, final bit pad, and worst-case FF byte stuffing,
-    // 1260 bytes per MCU is conservative. Header+EOI=609.
-    const worst=609+mcus*1260;
+    // 420 bytes per block including worst-case FF stuffing; final
+    // pad and fixed header/EOI covered as in the original 4:4:4 bound.
+    const worst=609+mcus*((420*(yBlocks+2)) as int64);
     var reserve=maxOutputBytes;if(worst<(reserve as int64)){reserve=worst as int32;}
-    const writer=new JpegWriter{data:Bytes.New(reserve),at:0,accumulator:0,pending:0,failure:"",samples:zeroBlock(192),work:zeroBlock(64),coeff:zeroBlock(64)};
+    const writer=new JpegWriter{data:Bytes.New(reserve),at:0,accumulator:0,pending:0,failure:"",samples:zeroBlock((yBlocks+2)*64),work:zeroBlock(64),coeff:zeroBlock(64)};
     const dy=dcY();const ay=acY();const dc=dcC();const ac=acC();
     if(!dy.valid||!ay.valid||!dc.valid||!ac.valid){return rejected("InvalidHuffman");}
     const zz=JpegMath.Zigzag();const matrix=JpegMath.Basis();
     const qy=quantization(baseY(),quality);const qc=quantization(baseC(),quality);
-    writer.writeHeader(width,height,zz,qy,qc,dy,ay,dc,ac);
+    writer.writeHeader(width,height,sampling,zz,qy,qc,dy,ay,dc,ac);
     var py:int64=0;var pcb:int64=0;var pcr:int64=0;
     for my in 0..rows{
         for mx in 0..columns{
             if(writer.error()!=""){return rejected(writer.error());}
-            writer.fillMcu(rgba,width,height,mx*8,my*8,matteRgb);
-            writer.transform(0,matrix,qy);py=writer.encodeBlock(zz,py,dy,ay);
+            writer.fillMcu(rgba,width,height,mx*span,my*span,matteRgb,sampling);
+            for y in 0..yBlocks{writer.transform(y,matrix,qy);py=writer.encodeBlock(zz,py,dy,ay);if(writer.error()!=""){return rejected(writer.error());}}
+            writer.transform(yBlocks,matrix,qc);pcb=writer.encodeBlock(zz,pcb,dc,ac);
             if(writer.error()!=""){return rejected(writer.error());}
-            writer.transform(1,matrix,qc);pcb=writer.encodeBlock(zz,pcb,dc,ac);
-            if(writer.error()!=""){return rejected(writer.error());}
-            writer.transform(2,matrix,qc);pcr=writer.encodeBlock(zz,pcr,dc,ac);
+            writer.transform(yBlocks+1,matrix,qc);pcr=writer.encodeBlock(zz,pcr,dc,ac);
         }
     }
     writer.finish();

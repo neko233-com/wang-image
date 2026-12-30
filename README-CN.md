@@ -267,3 +267,6 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 
 ## v0.13.0 源码验证
 新增以上显式固定 Deflate TIFF RGBA8 writer，v0.12.0 所有既有范围不变。官方 Wang1.0.11 Apple ARM64 CWANG=0 strict496/25 零诊断，37文件206用例各 Source/WBC/native（618 次实际执行），无失败、跳过、不支持，闭包及 manifest/toolchain/lock 前后一致，实际记录 `b495bdf067eff69c1ca524403ac8817cd56f21907f2cd8c3c564c92b2478dfeb`。五个独立小型线格式及完整 RGBA（含奇数 strip 补齐），不宣称一般 TIFF、压缩率、实时、文件/捕获或外部运行依赖。v0.12.0 不变，独立 tag 安装通过后才发布。
+
+## 显式基线 JPEG 4:2:0 导出（开发源码）
+`Image.EncodeJpeg420Rgb24` 显式 JFIF Y0x22、Cb/Cr0x11，旧 `EncodeJpegRgb24` 保留4:4:4原始字节/拒绝行为。同一 matte/YCbCr整数转换、标准量化/Huffman、Q14 变换及编码器；16×16 MCU 四个行序Y块+Cb/Cr块，边缘复制，2×2裁剪后色度码值平均四舍五入，再中心化。384样本固定暂存；≤4,194,304像素/32MiB、调用者maxMCU，完成后独立结果，无自动抽样/alpha/ICC/渐进编码或吞吐宣称。独立直接整数DCT/IDCT+比特流 oracle 验证两种抽样完全相同的预期线格式以及 Wang 解码RGBA。三个合成样本4:4:4→4:2:0：1×1 q100 617→619字节、MAE0.667不变；17×9 q90 924→820字节、5.431→17.649；19×17 q85 1018→871字节、4.684→48.748（基于明确 matte 合成RGB）。不泛化压缩率/品质；中心化开发用 djpeg max≤2/MAE≤0.108，FFmpeg 色度重建不同，两奇数样本 max55/115、MAE9.601/27.064，如实非像素相等。官方1.0.11 Mac ARM64 strict499/25，4新+38 旧 JPEG 用例每三模式通过126次，无跳过/失败/不支持，记录 `5a1f58d613dd1a88d03a206dda0039334447afb5ffd3bf7798748af8daa2da3f`，参考 `a9f838b1a2f8b9621766a1f49b034be8281067aeebacc0bbcf12e46f1554e3d2`；稳定0.13不变，无外部运行依赖。

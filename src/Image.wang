@@ -179,3 +179,6 @@ pub fn EncodeTiffRgba8(rgba:bytes,w:int32,h:int32,little:bool,rowsPerStrip:int32
 
 // Explicit compression8 fixed-Huffman TIFF; predictor1 or2, no fallback.
 pub fn EncodeTiffDeflateRgba8(rgba:bytes,w:int32,h:int32,little:bool,rowsPerStrip:int32,predictor:int32,maxPixels:int64,maxOutputBytes:int32,maxStrips:int32,maxWork:int64)->Tiff.TiffEncoded{return Tiff.EncodeTiffDeflateRgba8(rgba,w,h,little,rowsPerStrip,predictor,maxPixels,maxOutputBytes,maxStrips,maxWork);}
+
+// Explicit opaque baseline JFIF 4:2:0 from RGBA8 over caller matte.
+pub fn EncodeJpeg420Rgb24(rgba:bytes,width:int32,height:int32,quality:int32,matteRgb:int64,maxOutputBytes:int32,maxMcus:int32)->Jpeg.JpegEncoded{return Jpeg.EncodeJpeg420Rgb24(rgba,width,height,quality,matteRgb,maxOutputBytes,maxMcus);}
