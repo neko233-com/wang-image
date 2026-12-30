@@ -1,0 +1,7 @@
+import "../src/Image.wang" as Image;
+fn main(){
+ const rgba=Crypto.HexDecodeBytes("112765002e2e72404b357f80683c8cff85439900a24aa640bf51b3801c4c7c4039538980565a96ff7361a3009068b040ad6fbd80ca76caff277193804478a0ff617fad007e86ba409b8dc780b894d4ffd59be1003296aaff4f9db7006ca4c44089abd180a6b2deffc3b9eb00e0c0f8403dbbc1005ac2ce4077c9db8094d0e8ffb1d7f500cede0240ebe50f80");
+ const compressed=Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d4948445200000007000000050806000000899af6d80000005e4944415478da6310544f65d0d32b72f036ad6fc8b0e9f9dfea3c936191d73287fd819b1b18657c6a1c64d97941b81e8819a16c309f895b55dc0188eb819811ca86f399e5e312f78b88093102b10314d7c3f82c601d4063a0b81e88e17c00fc3f195cc536432d0000000049454e44ae426082");
+ const e=Image.EncodePngRgba8(rgba,7,5,35,4096);Assert(e.Ok);const d=Image.DecodePngRgba8(compressed,35,compressed.Len(),1000000);Assert(d.Ok);
+ Io.Println("stored="+Crypto.HexEncode(e.Data));Io.Println("compressed="+Crypto.HexEncode(compressed));Io.Println("decoded="+Crypto.HexEncode(d.Data));
+}

@@ -1,0 +1,16 @@
+import "../src/Image.wang" as Image;
+fn Rgba()->bytes{return Crypto.HexDecodeBytes("112765002e2e72404b357f80683c8cff85439900a24aa640bf51b3801c4c7c4039538980565a96ff7361a3009068b040ad6fbd80ca76caff277193804478a0ff617fad007e86ba409b8dc780b894d4ffd59be1003296aaff4f9db7006ca4c44089abd180a6b2deffc3b9eb00e0c0f8403dbbc1005ac2ce4077c9db8094d0e8ffb1d7f500cede0240ebe50f80");}
+fn Compressed()->bytes{return Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d4948445200000007000000050806000000899af6d80000005e4944415478da6310544f65d0d32b72f036ad6fc8b0e9f9dfea3c936191d73287fd819b1b18657c6a1c64d97941b81e8819a16c309f895b55dc0188eb819811ca86f399e5e312f78b88093102b10314d7c3f82c601d4063a0b81e88e17c00fc3f195cc536432d0000000049454e44ae426082");}
+@Test fn ExactStockCompressedFilters(){
+    const png=Compressed();const d=Image.DecodePngRgba8(png,35,png.Len(),1000000);Assert(d.Ok);AssertEq(d.Width,7);AssertEq(d.Height,5);AssertEq(Crypto.HexEncode(d.Data),Crypto.HexEncode(Rgba()));
+    Assert(!Image.DecodePngRgba8(png,34,png.Len(),1000000).Ok);Assert(!Image.DecodePngRgba8(png,35,png.Len()-1,1000000).Ok);Assert(!Image.DecodePngRgba8(png,35,png.Len(),0).Ok);
+    const bad=Compressed();bad[29]=(bad[29]+1)%256;Assert(!Image.DecodePngRgba8(bad,35,bad.Len(),1000000).Ok);
+    png[33]=255;AssertEq(Crypto.HexEncode(d.Data),Crypto.HexEncode(Rgba()));
+}
+@Test fn StoredEncodeExactRgbaAndBudget(){
+    const raw=Rgba();const e=Image.EncodePngRgba8(raw,7,5,35,4096);Assert(e.Ok);AssertEq(e.Width,7);AssertEq(e.Height,5);
+    const d=Image.DecodePngRgba8(e.Data,35,e.Data.Len(),1000000);Assert(d.Ok);AssertEq(Crypto.HexEncode(d.Data),Crypto.HexEncode(raw));
+    AssertEq(d.Data[0],17);AssertEq(d.Data[3],0);Assert(!Image.EncodePngRgba8(raw,7,5,35,e.Data.Len()-1).Ok);
+    Assert(!Image.EncodePngRgba8(raw,7,5,34,4096).Ok);Assert(!Image.EncodePngRgba8(raw,2147483647,2147483647,4194304,4096).Ok);
+    Assert(!Image.EncodePngRgba8(Bytes.New(139),7,5,35,4096).Ok);Assert(!Image.DecodePngRgba8(e.Data,4194305,e.Data.Len(),1000000).Ok);
+}

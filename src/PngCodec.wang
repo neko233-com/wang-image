@@ -1,0 +1,26 @@
+// Reuse exact official stock Png and PngCompressed authority. No duplicate
+// CRC, zlib/DEFLATE, chunk parser or scanline reconstruction implementation.
+import Png;
+import PngCompressed;
+pub class PngEncoded {Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;}
+pub class PngDecoded {Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;}
+fn BadEncode(code:string)->PngEncoded{return new PngEncoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0};}
+fn BadDecode(code:string)->PngDecoded{return new PngDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0};}
+// The stock stored encoder consumes exact contiguous straight RGBA8.
+pub fn EncodePngRgba8(rgba:bytes,width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32)->PngEncoded{
+    if(width<1||width>16384||height<1||height>16384||maxPixels<1||maxPixels>4194304){return BadEncode("PixelLimit");}
+    const pixels=(width as int64)*(height as int64);if(pixels>maxPixels){return BadEncode("PixelLimit");}
+    if(rgba.Len() as int64!=pixels*4){return BadEncode("InvalidRgbaExtent");}
+    if(maxOutputBytes<1||maxOutputBytes>33554432){return BadEncode("OutputLimit");}
+    const out=Png.encode_rgba8(rgba,0,width,height,width*4,maxOutputBytes);if(!out.ok){return BadEncode(out.code);}
+    return new PngEncoded{Ok:true,Error:"",Data:out.data,Width:width,Height:height};
+}
+// Compression/filter/container/CRC/work limits remain stock authority;
+// noninterlaced intrinsic RGBA8 only. Output cap derives from exact pixels.
+// Width/height bound is the stock checked container and caller pixel limit.
+pub fn DecodePngRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->PngDecoded{
+    if(maxPixels<1||maxPixels>4194304||maxInputBytes<1||maxInputBytes>33554432||maxWork<0||maxWork>2000000000){return BadDecode("InvalidLimit");}
+    if(data.Len()>maxInputBytes){return BadDecode("InputLimit");}
+    const out=PngCompressed.decode_rgba8(data,0,data.Len(),maxInputBytes,(maxPixels*4) as int32,maxWork);if(!out.ok){return BadDecode(out.code);}
+    return new PngDecoded{Ok:true,Error:"",Data:out.data,Width:out.width,Height:out.height};
+}

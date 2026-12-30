@@ -57,3 +57,16 @@ Data 为空。运行时纯 Wang，无外部编解码器或文件读写；FFmpeg 
 VM/WBC/Native 各5/5。4个7×5合成样本两种方向的完整字节与独立 Python 参考一致，
 FFmpeg 实际解码出完全相同 RGBA；FFmpeg 仅维护者可选测试工具，绝非运行时依赖。
 不宣称其他平台或吞吐率证据。
+
+## PNG RGBA8（复用标准库）
+
+`Image.EncodePngRgba8` 直接调用 Wang Png 的 stored 编码；
+`Image.DecodePngRgba8` 直接复用 PngCompressed 的有界 zlib/DEFLATE、
+PNG 块 CRC 和全部五种扫描行滤波。范围仅非隔行、本身为 RGBA8 的 PNG；
+返回独立拥有的连续自顶向下 RGBA8 或编码数据，保留 alpha=0 的隐藏 RGB。
+最大4,194,304像素、输入/输出各32MiB、解码工作量上限2,000,000,000。
+不重复实现编解码器；不宣称索引色、灰度、RGB、隔行或 APNG 支持。
+官方 Wang 1.0.11 Apple ARM64 CWANG=0 三个图严格检查无诊断，
+PNG 两项在 VM/WBC/Native 各2/2。213字节 stored 和151字节独立压缩
+7×5样本，经独立 zlib/CRC/滤波和维护者 FFmpeg 实际解码 RGBA 完全一致；
+FFmpeg 绝非运行时依赖。不宣称其他平台或吞吐率。

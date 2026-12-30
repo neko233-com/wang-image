@@ -53,3 +53,9 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
 - `Image.EncodeWebpLosslessRgba8(rgba,width,height,maxPixels,maxOutputBytes)` produces a real literal-only VP8L lossless WebP, preserving all RGBA bytes including hidden RGB at alpha0. Dimensions1..16384, exact byte count and explicit caps before output; no transform/cache/backrefs/animation/lossy claims. Inspect `src/Webp.wang` and `docs/WebpVerification.md`, use targeted strict, VM/WBC/native controls and optional independent pinned FFmpeg oracle. Never add C/user codec runtime dependency.
 
 - `Image.DecodeBmp` / `EncodeBmpRgb24` / `EncodeBmpRgba32` use top-down RGBA8, exact DIB40 RGB24 matte or V4 explicit RGBA BITFIELDS/sRGB, complete file/stride/mask/extent validation and ≤4,194,304 pixels. Do not infer alpha from RGB32 or claim other BMP layouts. Use `tests/Bmp.test.wang` and old header tests in strict VM/WBC/native; `tests/BmpFixture.wang` output through `scripts/VerifyBmp.py` (optional exact existing `--ffmpeg` path) for independent actual tiny pixels. Runtime never invokes external tools.
+
+- For PNG RGBA8 use `Image.EncodePngRgba8` and `Image.DecodePngRgba8`
+  with explicit pixel/byte/work limits. These reuse Wang 1.0.11 stock
+  Png/PngCompressed; don't duplicate zlib/filter logic or promise
+  palette/gray/RGB/interlace/APNG. Actual Mac CWANG0 strict and 2×3
+  PNG tests plus independent 7×5 RGBA oracle; FFmpeg is test-only.

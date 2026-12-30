@@ -105,3 +105,25 @@ padding. Independent oracle stdout SHA256
 `201e7e808ba0207d4d0688fcdb5cb06781c561cce3b5882362ae84844eccd9a5`.
 FFmpeg is optional maintainer-only test verification, not a runtime dependency.
 No other-platform or throughput claim.
+
+## PNG RGBA8 (stock codec)
+
+`Image.EncodePngRgba8(rgba,width,height,maxPixels,maxOutputBytes)` reuses
+stock Wang Png's stored encoder; `Image.DecodePngRgba8(data,maxPixels,maxInputBytes,maxWork)`
+reuses stock PngCompressed's bounded zlib/DEFLATE, PNG chunk/CRC and all five
+scanline filters. Both return owned contiguous straight top-down RGBA8
+or encoded bytes (Ok/Error/Data/Width/Height). The scope is intrinsic
+RGBA8, noninterlaced PNG only; hidden RGB at alpha zero is preserved.
+Explicit limits are positive maxPixels ≤4,194,304, input/output byte
+caps ≤32 MiB and decode work ≤2,000,000,000. No new duplicate codec,
+palette/gray/RGB/interlace/APNG claim or external runtime dependency.
+
+Actual official Wang 1.0.11 Apple ARM64 CWANG=0 strict ownership package,
+test and fixture graphs 0 diagnostics; two PNG cases pass each VM/WBC/native.
+Independent zlib/CRC/filter reconstruction and optional test-only FFmpeg
+decode both 7×5 samples byte-exact: 213-byte stock stored PNG (filter0) and
+151-byte independently compressed PNG (filters0..4), same RGBA SHA256
+`16346ef272f9b66c14ce1832c5c10145b1a9185cdd6ca0d19d2145f209a3d651`.
+VM/native fixture stdout SHA256
+`c2e800d45ad3808368476442b5c7a61dcd627f0715eb8ed0a6f51d36f7f0b513`.
+No other-platform or throughput claim.
