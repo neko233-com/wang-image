@@ -237,3 +237,7 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 `Image.NewApngCompressedWriter` 单独选择现有 full-canvas SOURCE/NONE APNG owner，复用唯一 fixed-Huffman PNG 编码器、stock PNG 单 IDAT/尺寸/CRC 检查及原 fcTL/IDAT/fdAT/sequence/CRC 逻辑；旧 stored writer 字节不变，无隐藏存储回退。1–256已知帧、显式 rational delay/loop、RGBA8含透明隐藏 RGB、≤4M像素/每轴16384，单私有输出 cap≤32MiB及当前帧 PNG/filtered/zlib 工作空间，不累计原始帧；Finish 仅满帧后返回独立有效范围 Slice，不宣称零复制或RSS。最小输出61+62×frames；预留2×cap+65和后续每帧至少62及IEND12，复用 still 工作限额并增加每帧检查/复制/CRC预算，成功帧累计≤2e9。失败重试不提前推进帧序/状态/字节，不发布部分结果；每次尝试受剩余预算约束，非无限重试总成本上限。
 
 官方 Wang1.0.11 Apple ARM64 CWANG=0 严格465/24零诊断，3新+27旧 PNG/APNG 各3模式90实际全过，回执 `a8d845833e8009c0480de8320fe07a1f6e01761e03a8f34bd1fa22341a81eac4`。独立开发参考复用精确 PNG bit-string 生成器并经 Pillow 完整 RGBA 含隐藏验证，三16×16合成平色/渐变/噪声帧1500B（zlib 31/140/1106），旧 stored3376B；cap−1最后噪声拒绝后换平色精确425B（31/140/31）。独立 reference `a5098e4c39ee9b80d1dabe0069312fe9bde2737b639ff90e43c44e25bc7f438b`。仅样本字节，不宣称通用动图码率、吞吐或真实屏幕捕获、外部运行时。v0.9.0不变。
+
+### v0.10.0 资格验证
+
+新增显式 fixed-Huffman 压缩 RGBA8 PNG/可变 full-canvas SOURCE/NONE APNG writer；确定性 filter、受限验证 LZ77、stock checksum/decoder 和共享帧构建，旧 stored 字节不变，无自动回退，保留 v0.9.0 已验证范围。官方 Wang1.0.11 Apple ARM64 CWANG=0，Git-only PATH 禁止传输，严格465/24零诊断，34测试文件源/WBC/原生各191（573次实际全过，无失败、跳过或不支持）。62源码测试闭包与 manifest/toolchain/lock 前后一致；原始回执 `1bb535756c83f63c83c95b674a308778b80264a8740bf6e150dab28901d6813e`。独立 zlib/Pillow 合成 RGBA 精确，平色/渐变/噪声/透明隐藏 PNG 和三帧 APNG 仅限样本比率（噪声可更大），极小实际原生耗时压缩较慢；无通用吞吐/画质/真实设备/其他平台或 runtime 外部依赖承诺。独立不可变 tag 安装消费通过后才稳定发布，原 v0.9.0 不变。

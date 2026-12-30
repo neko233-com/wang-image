@@ -8,12 +8,12 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.9.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.10.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
 - Read `wang.toml`, `src/Image.wang`, and `README.md` before implementing a consumer; exact signatures and limitations live there. Relative imports are case-sensitive.
-- For a new consumer, the immutable-tag descriptor for this release, after qualification, is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.9.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
+- For a new consumer, the immutable-tag descriptor for this release, after qualification, is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.10.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
 
 ## Choose the API
 
@@ -128,8 +128,10 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 
 - v0.9.0 exact aggregate: official Wang1.0.11 Mac ARM64 stock0/Git-only PATH and transport disabled, strict435/23 zero;32 files180 each Source/WBC/native (540 actual), no failed/skipped/unsupported; receipt `e94f201c42fa5af0fa74c43286c132907fa1d98822a2d90f8a5019952047e79a`. Explicit opt-in GIF global palette/index mapping, bounded lossy code-value/alpha policy and tiny reference errors only. Prior0.8 immutable and independent tag-installed consumer required.
 
-## Explicit compressed PNG (development)
+## Explicit compressed PNG
 `Image.EncodePngCompressedRgba8` separately opts into deterministic per-row filter0–4 and single fixed-Huffman greedy verified LZ77 zlib block; ≤4M pixels/output≤32MiB/abstract work2e9. Existing stored output unchanged; noisy inputs may expand, no hidden fallback/metadata/interlace/dynamic trees. Uses stock checksum and decoder; shared owner-local frame PNG construction with APNG. Exact RGBA including hidden alpha0. Actual strict459/24 zero and 27×3 affected, tiny oracle/wire/size/timing only; no throughput or external runtime. Stable0.9 unchanged.
 
-## Explicit compressed APNG (development)
+## Explicit compressed APNG
 `Image.NewApngCompressedWriter` same full SOURCE/NONE owner, 1–256 frames, explicit duration/loop, variable single IDAT/fdAT via sole explicit fixed PNG compressor and stock checked container/CRC. ≤4M pixels/32MiB output, reserve future min frame/IEND, cumulative accepted work and bounded retry/cancel/exact finish, no all-frame raw retention or hidden fallback. Old stored writer unchanged. Actual30×3, exact tiny independent RGBA and wire1500/425/3376 bytes only; no bitrate/throughput/physical/runtime claim. Stable0.9 immutable.
+
+- v0.10.0 exact aggregate official Wang1.0.11 Mac ARM64 stock0, Git-only PATH and transport disabled, strict465/24 zero;34 files191 each Source/WBC/native (573 actual), no failed/skipped/unsupported, receipt `1bb535756c83f63c83c95b674a308778b80264a8740bf6e150dab28901d6813e`. Explicit fixed compressed PNG/APNG, old stored and prior scopes preserved, exact tiny byte/alpha and timing results only; no hidden fallback/runtime/throughput. Prior0.9 immutable, independent tag-installed gate required.
