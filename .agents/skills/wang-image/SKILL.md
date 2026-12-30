@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.11.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.12.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -143,3 +143,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 
 ## Classic TIFF RGBA8 exporter
 `Image.EncodeTiffRgba8` explicit LE/BE and rowsPerStrip, one sorted12-tag classic TIFF IFD, uncompressed tight straight RGBA8 ExtraSamples2, Orientation1. Exact 166(+8*strips if multi)+4*pixels bound, ≤4M px/32MiB/4096 strips, cap before allocation, exact detached result incl hidden alpha0. No compression/BigTIFF/metadata transform/file publication/capture/runtime external. Actual5+46 each three modes strict493/25, independent four wire/complete RGBA incl initial external invocation correction. Stable0.11 immutable.
+
+- v0.12.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict493/25 zero, 36 files200 cases each Source/WBC/native (600 executions), no failure/skip/unsupported, receipt `b8afd5fe182cca049931edf671787fcec548ca4741a3e047a86c14ae6c3b8023`. Prior0.11 immutable; only classic RGBA8 export added, exact synthetic full wire/pixel and cap, no broader performance/runtime claim. Independent tag install required.

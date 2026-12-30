@@ -257,3 +257,6 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## 显式经典 TIFF RGBA8 导出（开发源码）
 `Image.EncodeTiffRgba8` 显式指定大小端、每 strip 行数及像素/输出/strip 上限；仅经典 TIFF6.0 单 IFD、未压缩紧密 RGBA8、独立 alpha (ExtraSamples=2)、Orientation=1，保留透明像素隐藏 RGB，不自动旋转。12 个排序标签，单条 strip 内联偏移和长度，多条使用两个独立 LONG 数组，最后短 strip 长度严格检查。输出大小单 strip 为 166+4*w*h，多 strip 为 166+8*strips+4*w*h。最多 4,194,304 像素、32MiB 输出、4096 strips，预检失败无部分结果。复用 stock Binary 和现有 TIFF 解码权威；不含 BigTIFF、ICC、压缩、文件发布、捕获或吞吐承诺。
 独立 Python struct + Pillow + 开发机 FFmpeg 四个完整 RGBA 样本（218/218/202/170 字节），原 image2pipe 工具调用 rc234 保留，只修正开发用临时路径调用。官方 Wang1.0.11 Mac ARM64 strict493/25，5 新用例+46 旧用例各 Source/WBC/native 全过（153），无跳过或不支持。原始记录 `0d754f0cd027ed38afe7ca2ebab13323f947909f4ba3087dd6347ceed21dbc99`，独立参考 `554b67cf2e682adabef973688e30dd9695156a33f0406230dbfe0e5855f97ceb`。稳定 v0.11.0 不变。
+
+## v0.12.0 源码验证
+新增上文明确的经典 TIFF RGBA8 导出，v0.11.0 既有能力范围不变。官方 Wang1.0.11 Apple ARM64 CWANG=0 strict493/25 零诊断，36 个文件各 Source/WBC/native 共200用例（600 次实际执行），无失败、跳过、不支持。源码/测试闭包、manifest/toolchain/lock 前后一致，实际记录 SHA256 `b8afd5fe182cca049931edf671787fcec548ca4741a3e047a86c14ae6c3b8023`。仅限独立合成样本，不宣称广义 TIFF、平台、实时、文件或设备支持。v0.11.0 不变，独立 tag 安装消费者通过后才发布。
