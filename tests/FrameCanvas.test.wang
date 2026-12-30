@@ -1,0 +1,27 @@
+import "../src/FrameCanvas.wang" as Canvas;
+import "../src/ImageColor.wang" as Color;
+fn Rect(x:int32,y:int32,w:int32,h:int32)->Canvas.CanvasRect{return new Canvas.CanvasRect{X:x,Y:y,Width:w,Height:h};}
+@Test fn CodeValueAndLinear(){
+    const bg=Crypto.HexDecodeBytes("0000ffff");const src=Crypto.HexDecodeBytes("ff000080");
+    const code=Canvas.NewFrameCanvas(1,1,1,bg,0,0);const linear=Canvas.NewFrameCanvas(1,1,1,bg,0,1);
+    Assert(code.Ready()&&linear.Ready());AssertEq(Crypto.HexEncode(code.Apply(src,Rect(0,0,1,1),1,0).Data),"80007fff");
+    AssertEq(Crypto.HexEncode(linear.Apply(src,Rect(0,0,1,1),1,0).Data),"bc00bbff");
+    const transfer=Color.NewSrgbTransfer();AssertEq(transfer.ToLinear(0),0);AssertEq(transfer.ToLinear(255),65535);AssertEq(transfer.ToLinear(-1),-1);AssertEq(transfer.FromLinear(65536),-1);
+    for i in 0..256{AssertEq(transfer.FromLinear(transfer.ToLinear(i)),i);}
+}
+@Test fn ExplicitHiddenAlphaPolicy(){
+    const bg=Crypto.HexDecodeBytes("11223300");const src=Crypto.HexDecodeBytes("abcdef00");
+    const preserve=Canvas.NewFrameCanvas(1,1,1,bg,0,0);const canonical=Canvas.NewFrameCanvas(1,1,1,bg,1,0);
+    AssertEq(Crypto.HexEncode(preserve.Apply(src,Rect(0,0,1,1),1,0).Data),"11223300");
+    AssertEq(Crypto.HexEncode(canonical.Apply(src,Rect(0,0,1,1),1,0).Data),"00000000");
+    AssertEq(Crypto.HexEncode(canonical.Apply(src,Rect(0,0,1,1),0,0).Data),"abcdef00");
+}
+@Test fn PreviousAndInvalidNoEffect(){
+    const bg=Crypto.HexDecodeBytes("01020340");const a=Canvas.NewFrameCanvas(2,1,2,bg,0,0);
+    const first=a.Apply(Crypto.HexDecodeBytes("ff0000ff0000ffff"),Rect(0,0,2,1),0,0);Assert(first.Ok);
+    const second=a.Apply(Crypto.HexDecodeBytes("00ff00ff"),Rect(0,0,1,1),0,2);AssertEq(Crypto.HexEncode(second.Data),"00ff00ff0000ffff");
+    Assert(!a.Apply(Crypto.HexDecodeBytes("abcdef00"),Rect(2,0,1,1),0,0).Ok);
+    const third=a.Apply(Crypto.HexDecodeBytes("ffffff00"),Rect(1,0,1,1),0,1);AssertEq(Crypto.HexEncode(third.Data),"ff0000ffffffff00");
+    const fourth=a.Apply(Crypto.HexDecodeBytes("000000ff"),Rect(0,0,1,1),0,0);AssertEq(Crypto.HexEncode(fourth.Data),"000000ff01020340");
+    AssertEq(Crypto.HexEncode(first.Data),"ff0000ff0000ffff");AssertEq(Crypto.HexEncode(second.Data),"00ff00ff0000ffff");a.Close();Assert(!a.Apply(Crypto.HexDecodeBytes("000000ff"),Rect(0,0,1,1),0,0).Ok);
+}

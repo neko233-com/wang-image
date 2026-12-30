@@ -3,18 +3,18 @@
 import Binary;
 import Checksum;
 import "./PngCodec.wang" as PngCodec;
+import "./FrameCanvas.wang" as FrameCanvas;
 pub class ApngFrame{
     Ok:bool;Done:bool;Error:string;Data:bytes;Width:int32;Height:int32;
     Index:int32;DelayNumerator:int32;DelayDenominator:int32;LoopCount:int64;
 }
 fn FrameResult(code:string,done:bool)->ApngFrame{return new ApngFrame{Ok:done,Done:done,Error:code,Data:Bytes.New(0),Width:0,Height:0,Index:0,DelayNumerator:0,DelayDenominator:0,LoopCount:0};}
 pub class ApngAnimation{
-    private Source:bytes;private Plans:List<int64>;private Canvas:bytes;private Saved:bytes;
+    private Source:bytes;private Plans:List<int64>;private Canvas:FrameCanvas.FrameCanvas;
     private W:int32;private H:int32;private Count:int32;private Index:int32;private Loop:int64;private FrameWork:int64;private State:int32;private Reason:string;
-    private PrevDispose:int32;private PrevX:int32;private PrevY:int32;private PrevW:int32;private PrevH:int32;
     pub fn Ready()->bool{return self.State==1;}
     pub fn Error()->string{return self.Reason.AsBytes().AsString();}
-    pub fn Close(){self.State=3;self.Source=Bytes.New(0);self.Plans=List.New();self.Canvas=Bytes.New(0);self.Saved=Bytes.New(0);}
+    pub fn Close(){self.State=3;self.Source=Bytes.New(0);self.Plans=List.New();self.Canvas.Close();}
     fn Failure(code:string)->ApngFrame{self.Close();self.Reason=code.AsBytes().AsString();return FrameResult(code,false);}
     // Minimal detached frame PNG. The whole APNG was preflighted, including
     // exact source chunk CRCs; each standalone chunk receives stock CRC32.
@@ -28,16 +28,6 @@ pub class ApngAnimation{
         const last=45+compressed;Binary.write_be(out,last+4,4,0x49454e44);crc.reset();crc.write_window(out,last+4,4);Binary.write_be(out,last+8,4,crc.sum());
         return out;
     }
-    // Explicit code-value straight-alpha OVER. Source alpha0 leaves the
-    // destination bytes unchanged, SOURCE copies all four bytes exactly.
-    fn PaintPixel(raw:bytes,src:int32,dst:int32,blend:int32){
-        const sa=raw[src+3] as int32;const da=self.Canvas[dst+3] as int32;
-        if(blend==0||sa==255||da==0&&sa>0){for c in 0..4{self.Canvas[dst+c]=raw[src+c];}return;}
-        if(sa==0){return;}
-        const den=sa*255+da*(255-sa);
-        for c in 0..3{const v=(raw[src+c] as int32)*sa*255+(self.Canvas[dst+c] as int32)*da*(255-sa);self.Canvas[dst+c]=(v+den/2)/den;}
-        self.Canvas[dst+3]=(den+127)/255;
-    }
     pub fn Next()->ApngFrame{
         if(self.State==2){return FrameResult("",true);}if(self.State!=1){return FrameResult("ClosedOrInvalid",false);}
         if(self.Index==self.Count){self.Close();self.State=2;return FrameResult("",true);}
@@ -46,18 +36,12 @@ pub class ApngAnimation{
         const start=self.Plans.Get(p+8) as int32;const end=self.Plans.Get(p+9) as int32;const compressed=self.Plans.Get(p+10) as int32;
         const png=self.FramePng(start,end,compressed,w,h,self.Index==0);const raster=PngCodec.DecodePngRgba8(png,(w as int64)*(h as int64),png.Len(),self.FrameWork);
         if(!raster.Ok||raster.Width!=w||raster.Height!=h||raster.Data.Len()!=w*h*4){return self.Failure("FramePngDecode");}
-        // No disposal or canvas changes before the current raster succeeds.
-        if(self.PrevDispose==1||self.PrevDispose==2){
-            for yy in 0..self.PrevH{for xx in 0..self.PrevW{const dst=((self.PrevY+yy)*self.W+self.PrevX+xx)*4;const src=(yy*self.PrevW+xx)*4;for c in 0..4{if(self.PrevDispose==1){self.Canvas[dst+c]=0;}else{self.Canvas[dst+c]=self.Saved[src+c];}}}}
-        }
-        self.Saved=Bytes.New(0);
-        if(disposal==2){const previous=Bytes.New(w*h*4);for yy in 0..h{for xx in 0..w{const src=((y+yy)*self.W+x+xx)*4;const dst=(yy*w+xx)*4;for c in 0..4{previous[dst+c]=self.Canvas[src+c];}}}self.Saved=previous;}
-        for yy in 0..h{for xx in 0..w{const src=(yy*w+xx)*4;const dst=((y+yy)*self.W+x+xx)*4;self.PaintPixel(raster.Data,src,dst,blend);}}
-        const result=self.Canvas.Slice(0,self.Canvas.Len());const index=self.Index;self.Index+=1;self.PrevDispose=disposal;self.PrevX=x;self.PrevY=y;self.PrevW=w;self.PrevH=h;
-        return new ApngFrame{Ok:true,Done:false,Error:"",Data:result,Width:self.W,Height:self.H,Index:index,DelayNumerator:num,DelayDenominator:den,LoopCount:self.Loop};
+        const result=self.Canvas.Apply(raster.Data,new FrameCanvas.CanvasRect{X:x,Y:y,Width:w,Height:h},blend,disposal);
+        if(!result.Ok){return self.Failure("FrameComposition");}const index=self.Index;self.Index+=1;
+        return new ApngFrame{Ok:true,Done:false,Error:"",Data:result.Data,Width:self.W,Height:self.H,Index:index,DelayNumerator:num,DelayDenominator:den,LoopCount:self.Loop};
     }
 }
-fn BadAnimation(code:string)->ApngAnimation{return new ApngAnimation{Source:Bytes.New(0),Plans:List.New(),Canvas:Bytes.New(0),Saved:Bytes.New(0),W:0,H:0,Count:0,Index:0,Loop:0,FrameWork:0,State:0,Reason:code.AsBytes().AsString(),PrevDispose:0,PrevX:0,PrevY:0,PrevW:0,PrevH:0};}
+fn BadAnimation(code:string)->ApngAnimation{return new ApngAnimation{Source:Bytes.New(0),Plans:List.New(),Canvas:FrameCanvas.NewFrameCanvas(0,0,1,Bytes.New(4),0,0),W:0,H:0,Count:0,Index:0,Loop:0,FrameWork:0,State:0,Reason:code.AsBytes().AsString()};}
 // Limits and work are abstract not timing/RSS. Reserve caller frame decoder
 // work every declared frame, plus exact copy/composition/source byte bounds.
 pub fn NewApngAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxFrames:int32,maxFrameWork:int64,maxTotalWork:int64)->ApngAnimation{
@@ -106,5 +90,5 @@ pub fn NewApngAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxFrames
         at=next;
     }
     if(!complete||frames<1||plans.Len()!=frames*11){return BadAnimation("MissingIend");}
-    return new ApngAnimation{Source:data.Slice(0,data.Len()),Plans:plans,Canvas:Bytes.New((canvas*4) as int32),Saved:Bytes.New(0),W:wi as int32,H:hi as int32,Count:frames,Index:0,Loop:loop,FrameWork:maxFrameWork,State:1,Reason:"",PrevDispose:0,PrevX:0,PrevY:0,PrevW:0,PrevH:0};
+    return new ApngAnimation{Source:data.Slice(0,data.Len()),Plans:plans,Canvas:FrameCanvas.NewFrameCanvas(wi as int32,hi as int32,maxPixels,Bytes.New(4),0,0),W:wi as int32,H:hi as int32,Count:frames,Index:0,Loop:loop,FrameWork:maxFrameWork,State:1,Reason:""};
 }

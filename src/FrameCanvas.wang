@@ -1,0 +1,48 @@
+// Shared owner-local RGBA animation compositor for explicit source/over,
+// background/previous disposal and selected hidden-alpha/color semantics.
+import "./ImageColor.wang" as ImageColor;
+pub class CanvasRect{X:int32;Y:int32;Width:int32;Height:int32;}
+pub class CanvasFrame{Ok:bool;Data:bytes;Width:int32;Height:int32;}
+fn BadFrame()->CanvasFrame{return new CanvasFrame{Ok:false,Data:Bytes.New(0),Width:0,Height:0};}
+pub class FrameCanvas{
+    private W:int32;private H:int32;private Pixels:bytes;private Saved:bytes;private Background:bytes;private Good:bool;
+    private ZeroPolicy:int32;private ColorSpace:int32;private Transfer:ImageColor.SrgbTransfer;
+    private PrevDispose:int32;private PrevX:int32;private PrevY:int32;private PrevW:int32;private PrevH:int32;
+    pub fn Ready()->bool{return self.Good;}
+    pub fn Close(){self.Good=false;self.Pixels=Bytes.New(0);self.Saved=Bytes.New(0);}
+    // 0 source overwrite, 1 OVER. ZeroPolicy 0 preserves destination hidden
+    // color under alpha0 source (existing APNG semantics); 1 canonicalizes
+    // both-alpha-zero OVER (WebP arithmetic). SOURCE always copies exactly.
+    fn PaintPixel(raw:bytes,src:int32,dst:int32,blend:int32){
+        const sa=raw[src+3] as int32;const da=self.Pixels[dst+3] as int32;
+        if(blend==0||sa==255||da==0&&sa>0){for c in 0..4{self.Pixels[dst+c]=raw[src+c];}return;}
+        if(sa==0){if(da==0&&self.ZeroPolicy==1){for c in 0..4{self.Pixels[dst+c]=0;}}return;}
+        const a=(sa as int64)*255;const b=(da as int64)*(255-sa);const den=a+b;
+        for c in 0..3{
+            var u=raw[src+c] as int64;var v=self.Pixels[dst+c] as int64;
+            if(self.ColorSpace==1){u=self.Transfer.ToLinear(u as int32);v=self.Transfer.ToLinear(v as int32);}
+            const mixed=(u*a+v*b+den/2)/den;
+            if(self.ColorSpace==1){self.Pixels[dst+c]=self.Transfer.FromLinear(mixed);}else{self.Pixels[dst+c]=mixed as int32;}
+        }
+        self.Pixels[dst+3]=((den+127)/255) as int32;
+    }
+    // Caller validates compressed raster first. This owner independently
+    // checks rectangle, exact RGBA8 extent and modes before any canvas effect.
+    pub fn Apply(raw:bytes,rect:CanvasRect,blend:int32,dispose:int32)->CanvasFrame{
+        if(!self.Good||blend<0||blend>1||dispose<0||dispose>2||rect.X<0||rect.Y<0||rect.Width<1||rect.Height<1||rect.Width>self.W||rect.Height>self.H||rect.X>self.W-rect.Width||rect.Y>self.H-rect.Height||raw.Len()!=rect.Width*rect.Height*4){return BadFrame();}
+        const x=rect.X;const y=rect.Y;const w=rect.Width;const h=rect.Height;
+        if(self.PrevDispose==1||self.PrevDispose==2){
+            for yy in 0..self.PrevH{for xx in 0..self.PrevW{const dst=((self.PrevY+yy)*self.W+self.PrevX+xx)*4;const src=(yy*self.PrevW+xx)*4;for c in 0..4{if(self.PrevDispose==1){self.Pixels[dst+c]=self.Background[c];}else{self.Pixels[dst+c]=self.Saved[src+c];}}}}
+        }
+        self.Saved=Bytes.New(0);
+        if(dispose==2){const backup=Bytes.New(w*h*4);for yy in 0..h{for xx in 0..w{const src=((y+yy)*self.W+x+xx)*4;const dst=(yy*w+xx)*4;for c in 0..4{backup[dst+c]=self.Pixels[src+c];}}}self.Saved=backup;}
+        for yy in 0..h{for xx in 0..w{const src=(yy*w+xx)*4;const dst=((y+yy)*self.W+x+xx)*4;self.PaintPixel(raw,src,dst,blend);}}
+        const result=self.Pixels.Slice(0,self.Pixels.Len());self.PrevDispose=dispose;self.PrevX=x;self.PrevY=y;self.PrevW=w;self.PrevH=h;
+        return new CanvasFrame{Ok:true,Data:result,Width:self.W,Height:self.H};
+    }
+}
+pub fn NewFrameCanvas(w:int32,h:int32,maxPixels:int64,background:bytes,zeroPolicy:int32,colorSpace:int32)->FrameCanvas{
+    const valid=w>0&&w<=16384&&h>0&&h<=16384&&maxPixels>=1&&maxPixels<=4194304&&(w as int64)*(h as int64)<=maxPixels&&background.Len()==4&&zeroPolicy>=0&&zeroPolicy<=1&&colorSpace>=0&&colorSpace<=1;
+    var pixels=Bytes.New(0);var bg=Bytes.New(4);if(valid){pixels=Bytes.New(w*h*4);bg=background.Slice(0,4);if(bg[0]!=0||bg[1]!=0||bg[2]!=0||bg[3]!=0){for i in 0..w*h{for c in 0..4{pixels[i*4+c]=bg[c];}}}}
+    return new FrameCanvas{W:w,H:h,Pixels:pixels,Saved:Bytes.New(0),Background:bg,Good:valid,ZeroPolicy:zeroPolicy,ColorSpace:colorSpace,Transfer:ImageColor.NewSrgbTransfer(),PrevDispose:0,PrevX:0,PrevY:0,PrevW:0,PrevH:0};
+}

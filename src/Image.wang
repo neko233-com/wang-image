@@ -13,6 +13,7 @@ import "./Tga.wang" as Tga;
 import "./Gif.wang" as Gif;
 import "./Tiff.wang" as Tiff;
 import "./Apng.wang" as Apng;
+import "./WebpAnimation.wang" as WebpAnimation;
 
 pub class ImageInfo {
     Ok: bool;
@@ -138,3 +139,6 @@ pub fn DecodeJpegProgressive(data:bytes,maxPixels:int64,maxInputBytes:int32,maxM
 
 // Explicit bounded default-included RGBA8 APNG cursor; no external codec.
 pub fn NewApngAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxFrames:int32,maxFrameWork:int64,maxTotalWork:int64)->Apng.ApngAnimation{return Apng.NewApngAnimation(data,maxPixels,maxInputBytes,maxFrames,maxFrameWork,maxTotalWork);}
+
+// Bounded lossless WebP animation cursor; explicit compositing color space.
+pub fn NewWebpAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxFrames:int32,maxFrameWork:int64,maxTotalWork:int64,colorSpace:int32)->WebpAnimation.WebpAnimation{return WebpAnimation.NewWebpAnimation(data,maxPixels,maxInputBytes,maxFrames,maxFrameWork,maxTotalWork,colorSpace);}

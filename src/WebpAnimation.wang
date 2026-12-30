@@ -1,0 +1,68 @@
+// Original RFC9649 bounded animated lossless WebP container cursor.
+// Each frame uses sole existing VP8L entropy/transform decoder and shared
+// owner-local animation canvas. No lossy VP8, separate ALPH or ICC.
+import Binary;
+import "./WebpDecode.wang" as WebpDecode;
+import "./FrameCanvas.wang" as FrameCanvas;
+pub class WebpAnimationFrame{
+    Ok:bool;Done:bool;Error:string;Data:bytes;Width:int32;Height:int32;
+    Index:int32;DurationMs:int32;StartMs:int64;LoopCount:int32;BackgroundRgba:bytes;AlphaDeclared:bool;
+}
+fn FrameResult(code:string,done:bool)->WebpAnimationFrame{return new WebpAnimationFrame{Ok:done,Done:done,Error:code,Data:Bytes.New(0),Width:0,Height:0,Index:0,DurationMs:0,StartMs:0,LoopCount:0,BackgroundRgba:Bytes.New(0),AlphaDeclared:false};}
+pub class WebpAnimation{
+    private Source:bytes;private Plans:List<int64>;private Canvas:FrameCanvas.FrameCanvas;private Background:bytes;
+    private Count:int32;private Index:int32;private Loop:int32;private TimeMs:int64;private FrameWork:int64;private State:int32;private Reason:string;private Alpha:bool;
+    pub fn Ready()->bool{return self.State==1;}
+    pub fn Error()->string{return self.Reason.AsBytes().AsString();}
+    pub fn Close(){self.State=3;self.Source=Bytes.New(0);self.Plans=List.New();self.Canvas.Close();self.Background=Bytes.New(0);}
+    fn Failure(code:string)->WebpAnimationFrame{self.Close();self.Reason=code.AsBytes().AsString();return FrameResult(code,false);}
+    fn Standalone(at:int32,count:int32)->bytes{
+        const out=Bytes.New(12+count);Binary.write_le(out,0,4,0x46464952);Binary.write_le(out,4,4,out.Len() as int64-8);Binary.write_le(out,8,4,0x50424557);
+        Binary.copy(out,12,self.Source,at,count);return out;
+    }
+    pub fn Next()->WebpAnimationFrame{
+        if(self.State==2){return FrameResult("",true);}if(self.State!=1){return FrameResult("ClosedOrInvalid",false);}
+        if(self.Index==self.Count){self.Close();self.State=2;return FrameResult("",true);}
+        const p=self.Index*9;const x=self.Plans.Get(p) as int32;const y=self.Plans.Get(p+1) as int32;const w=self.Plans.Get(p+2) as int32;const h=self.Plans.Get(p+3) as int32;const duration=self.Plans.Get(p+4) as int32;
+        const blend=self.Plans.Get(p+5) as int32;const disposal=self.Plans.Get(p+6) as int32;const at=self.Plans.Get(p+7) as int32;const bytesCount=self.Plans.Get(p+8) as int32;
+        const frame=self.Standalone(at,bytesCount);
+        const decoded=WebpDecode.DecodeWebpLossless(frame,(w as int64)*(h as int64),frame.Len(),self.FrameWork);
+        if(!decoded.Ok||decoded.Width!=w||decoded.Height!=h||decoded.Data.Len()!=w*h*4){return self.Failure("FrameVp8lDecode");}
+        if(decoded.HasAlpha&&!self.Alpha){return self.Failure("UndeclaredFrameAlpha");}
+        const result=self.Canvas.Apply(decoded.Data,new FrameCanvas.CanvasRect{X:x,Y:y,Width:w,Height:h},blend,disposal);if(!result.Ok){return self.Failure("FrameComposition");}
+        const index=self.Index;const start=self.TimeMs;self.Index+=1;self.TimeMs+=duration as int64;
+        return new WebpAnimationFrame{Ok:true,Done:false,Error:"",Data:result.Data,Width:result.Width,Height:result.Height,Index:index,DurationMs:duration,StartMs:start,LoopCount:self.Loop,BackgroundRgba:self.Background.Slice(0,4),AlphaDeclared:self.Alpha};
+    }
+}
+fn BadAnimation(code:string)->WebpAnimation{return new WebpAnimation{Source:Bytes.New(0),Plans:List.New(),Canvas:FrameCanvas.NewFrameCanvas(0,0,1,Bytes.New(4),1,0),Background:Bytes.New(0),Count:0,Index:0,Loop:0,TimeMs:0,FrameWork:0,State:0,Reason:code.AsBytes().AsString(),Alpha:false};}
+// Strict VP8X/ANIM/ANMF lossless-only subset. ColorSpace0 is explicit
+// code-value OVER (legacy decoder practice), 1 explicit linear-sRGB.
+// The ANIM BGRA background is deliberately used for initial/disposal fill.
+pub fn NewWebpAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxFrames:int32,maxFrameWork:int64,maxTotalWork:int64,colorSpace:int32)->WebpAnimation{
+    if(maxPixels<1||maxPixels>4194304||maxInputBytes<74||maxInputBytes>33554432||maxFrames<1||maxFrames>256||maxFrameWork<1||maxFrameWork>500000000||maxTotalWork<1||maxTotalWork>2000000000||colorSpace<0||colorSpace>1||data.Len()<74||data.Len()>maxInputBytes){return BadAnimation("InvalidLimit");}
+    if(Binary.read_le(data,0,4)!=0x46464952||Binary.read_le(data,4,4)!=data.Len() as int64-8||Binary.read_le(data,8,4)!=0x50424557){return BadAnimation("RiffExtent");}
+    if(Binary.read_le(data,12,4)!=0x58385056||Binary.read_le(data,16,4)!=10||(data[20]!=2&&data[20]!=18)||data[21]!=0||data[22]!=0||data[23]!=0){return BadAnimation("UnsupportedVp8x");}
+    const alpha=data[20]==18;const w=Binary.read_le(data,24,3)+1;const h=Binary.read_le(data,27,3)+1;
+    if(w<1||w>16384||h<1||h>16384||w*h>maxPixels){return BadAnimation("CanvasLimit");}const canvas=w*h;
+    if(Binary.read_le(data,30,4)!=0x4d494e41||Binary.read_le(data,34,4)!=6){return BadAnimation("AnimOrder");}
+    const bg=Bytes.New(4);bg[0]=data[40];bg[1]=data[39];bg[2]=data[38];bg[3]=data[41];const loop=Binary.read_le(data,42,2) as int32;
+    const plans:List<int64> = List.New();var at:int32=44;var count:int32=0;var work=(data.Len() as int64)+canvas;
+    while(at<data.Len()){
+        if(count>=maxFrames||at>data.Len()-8||Binary.read_le(data,at,4)!=0x464d4e41){return BadAnimation("AnmfOrderOrLimit");}
+        const length=Binary.read_le(data,at+4,4);if(length<30||length>data.Len() as int64-at as int64-8||length+length%2>data.Len() as int64-at as int64-8){return BadAnimation("AnmfExtent");}
+        const n=length as int32;const p=at+8;const end=p+n;if(n%2!=0&&data[end]!=0){return BadAnimation("AnmfPadding");}
+        const x=Binary.read_le(data,p,3)*2;const y=Binary.read_le(data,p+3,3)*2;const fw=Binary.read_le(data,p+6,3)+1;const fh=Binary.read_le(data,p+9,3)+1;const duration=Binary.read_le(data,p+12,3);const flags=data[p+15] as int64;
+        if(fw<1||fh<1||fw>w||fh>h||x>w-fw||y>h-fh||flags>3){return BadAnimation("FrameRectangleOrFlags");}
+        const child=p+16;if(Binary.read_le(data,child,4)!=0x4c385056){return BadAnimation("UnsupportedFrameCodec");}
+        const payload=Binary.read_le(data,child+4,4);if(payload<5||payload>n as int64-24||8+payload+payload%2!=n as int64-16){return BadAnimation("FrameVp8lExtent");}
+        if(payload%2!=0&&data[(child as int64+8+payload) as int32]!=0){return BadAnimation("FrameVp8lPadding");}
+        if(data[child+8]!=47){return BadAnimation("FrameVp8lHeader");}
+        const cost=maxFrameWork+canvas+2*fw*fh+2*length+12;if(cost>maxTotalWork-work){return BadAnimation("AnimationWorkLimit");}work+=cost;
+        var blend:int64=1;if(flags/2==1){blend=0;}const disposal=flags%2;
+        plans.Push(x);plans.Push(y);plans.Push(fw);plans.Push(fh);plans.Push(duration);plans.Push(blend);plans.Push(disposal);plans.Push(child as int64);plans.Push(n as int64-16);
+        count+=1;at=end+n%2;
+    }
+    if(at!=data.Len()||count<1||plans.Len()!=count*9){return BadAnimation("MissingFrames");}
+    const owner=FrameCanvas.NewFrameCanvas(w as int32,h as int32,maxPixels,bg,1,colorSpace);if(!owner.Ready()){return BadAnimation("CanvasLimit");}
+    return new WebpAnimation{Source:data.Slice(0,data.Len()),Plans:plans,Canvas:owner,Background:bg,Count:count,Index:0,Loop:loop,TimeMs:0,FrameWork:maxFrameWork,State:1,Reason:"",Alpha:alpha};
+}
