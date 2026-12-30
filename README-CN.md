@@ -225,3 +225,9 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ### v0.9.0 资格验证
 
 仅新增显式调用有损 GIF 全局调色板及最近 RGB 索引映射，旧 indexed writer 不变，保留 v0.8.0 范围。RGB5 直方图和确定性加权切分，显式 matte/二值阈值/透明黑预留、调用方工作限额及保留像素误差统计；无隐式量化、保留源帧、抖动、通用画质/码率/吞吐承诺。官方 Wang1.0.11 Apple ARM64 CWANG=0，Git-only PATH 禁止传输，严格435/23零诊断，32测试文件源/WBC/原生各180（540次实际全过，无失败、跳过或不支持）。源码测试闭包/manifest/toolchain/lock前后一致，原始回执 SHA256 `e94f201c42fa5af0fa74c43286c132907fa1d98822a2d90f8a5019952047e79a`。独立小样本精确调色板、索引、误差、两帧 GIF 回读及256色零平方误差；无其他平台/真实设备或外部运行时依赖。独立不可变 tag 安装消费通过后才发布，原 v0.8.0 不变。
+
+### 显式固定 Huffman 压缩 RGBA8 PNG（开发源码）
+
+`Image.EncodePngCompressedRgba8(rgba,width,height,maxPixels,maxOutputBytes,maxWork)` 单独选择压缩编码，原 stock stored PNG 和 APNG writer 字节不变。原生 RFC1950/1951 单 final fixed-Huffman DEFLATE 块、65536槽最后位置三字节哈希，精确比较碰撞，距离1–32768、长度3–258及重叠；不自动回退、不做动态树或链式搜索。逐行选择0–4 filter，按有符号字节绝对残差最小、编号小优先，保留全部 RGBA（含透明隐藏 RGB）。复用 stock Adler32/CRC32/解码，APNG 独立帧与压缩 PNG 共用一个本地 owner 构建器；无额外整帧复制、重复解码或 runtime 外部工具。≤4M像素/每轴16384，输出≤32MiB，过滤缓冲+256KiB哈希+858B固定码表+受限 bitstream/独立 zlib 结果/最终 PNG，抽象预算≤2e9，不等于真实时间或RSS。显式选择：噪声可能比stored更大，无隐藏回退。
+
+官方 Wang1.0.11 Apple ARM64 CWANG=0 严格459/24零诊断；8新+19旧 PNG/APNG 各3模式，81实际全过；回执 `35e594b4806ded30b5bd7a17a65e570b4e452b6b038ea7545b964263c05459d8`。独立 Python bit-string、zlib/Pillow 完整 RGBA；五种 filter、258重叠、哈希碰撞、长度距离边界32768与精确cap验证。首次调用语法与第二次独占借用失败保留，修正仅共享本地 owner，不放宽检查。合成图压缩/旧 stored 完整字节：平色94/2132、渐变193/2132、噪声1160/1108（更大）、透明隐藏颜色98/107、4×4 filter样本136/136。极小实际原生暖机交错各3次，中位 stored/fixed 微秒443/933、379/901、181/982，回执 `8152196ff39035e174cf85cf1ae355b4fc172740b7f7b4cb9c7bfe7998f1d90b`；开发 bench 在独立普通 package 中运行，不代表截图普遍比率、FPS、吞吐或大图性能。v0.9.0稳定不变。

@@ -2,6 +2,9 @@
 // CRC, zlib/DEFLATE, chunk parser or scanline reconstruction implementation.
 import Png;
 import PngCompressed;
+import Binary;
+import Checksum;
+import "./DeflateEncode.wang" as DeflateEncode;
 pub class PngEncoded {Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;}
 pub class PngDecoded {Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;}
 fn BadEncode(code:string)->PngEncoded{return new PngEncoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0};}
@@ -23,4 +26,72 @@ pub fn DecodePngRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int
     if(data.Len()>maxInputBytes){return BadDecode("InputLimit");}
     const out=PngCompressed.decode_rgba8(data,0,data.Len(),maxInputBytes,(maxPixels*4) as int32,maxWork);if(!out.ok){return BadDecode(out.code);}
     return new PngDecoded{Ok:true,Error:"",Data:out.data,Width:out.width,Height:out.height};
+}
+
+// Shared minimal intrinsic frame PNG framing, extracted from APNG's existing
+// standalone frame reconstruction. Owns one fresh final output locally.
+// Mode0 exact raw zlib window; mode1 consecutive IDAT chunks; mode2 fdAT
+// chunks excluding four-byte sequence. APNG verifies source CRC/sequence
+// before calling; this helper independently checks all copy extents/tags.
+pub fn BuildFramePng(data:bytes,start:int32,end:int32,w:int32,h:int32,compressed:int32,mode:int32)->bytes{
+    if(w<1||w>16384||h<1||h>16384||(w as int64)*(h as int64)>4194304||compressed<1||compressed>33554375||mode<0||mode>2||start<0||end<start||end>data.Len()){return Bytes.New(0);}
+    if(mode==0){if(end-start!=compressed){return Bytes.New(0);}}
+    else{
+        var at=start;var total:int32=0;var chunks:int32=0;var expected:int64=0x49444154;var skip:int32=0;if(mode==2){expected=0x66644154;skip=4;}
+        while(at<end){
+            if(chunks>=4096||at>end-12){return Bytes.New(0);}chunks+=1;
+            const n=Binary.read_be(data,at,4);
+            if(n<skip as int64||n>(end-at-12) as int64||Binary.read_be(data,at+4,4)!=expected){return Bytes.New(0);}
+            const size=(n as int32)-skip;if(size>compressed-total){return Bytes.New(0);}total+=size;at+=12+(n as int32);
+        }
+        if(at!=end||total!=compressed){return Bytes.New(0);}
+    }
+    const out=Bytes.New(57+compressed);Binary.write_be(out,0,4,0x89504e47);Binary.write_be(out,4,4,0x0d0a1a0a);
+    Binary.write_be(out,8,4,13);Binary.write_be(out,12,4,0x49484452);Binary.write_be(out,16,4,w);Binary.write_be(out,20,4,h);out[24]=8;out[25]=6;
+    const crc=Checksum.new_crc32();crc.write_window(out,12,17);Binary.write_be(out,29,4,crc.sum());
+    Binary.write_be(out,33,4,compressed);Binary.write_be(out,37,4,0x49444154);
+    if(mode==0){Binary.copy(out,41,data,start,compressed);}
+    else{
+        var skip:int32=0;if(mode==2){skip=4;}var at=start;var dst:int32=41;
+        while(at<end){const n=Binary.read_be(data,at,4) as int32;const size=n-skip;Binary.copy(out,dst,data,at+8+skip,size);dst+=size;at+=12+n;}
+    }
+    crc.reset();crc.write_window(out,37,4+compressed);Binary.write_be(out,41+compressed,4,crc.sum());
+    const last=45+compressed;Binary.write_be(out,last+4,4,0x49454e44);crc.reset();crc.write_window(out,last+4,4);Binary.write_be(out,last+8,4,crc.sum());return out;
+}
+fn Abs(v:int32)->int32{if(v<0){return -v;}return v;}
+fn Predict(filter:int32,a:int32,b:int32,c:int32)->int32{
+    if(filter==1){return a;}if(filter==2){return b;}if(filter==3){return (a+b)/2;}
+    if(filter==4){const p=a+b-c;const pa=Abs(p-a);const pb=Abs(p-b);const pc=Abs(p-c);if(pa<=pb&&pa<=pc){return a;}if(pb<=pc){return b;}return c;}
+    return 0;
+}
+fn Residual(rgba:bytes,y:int32,x:int32,row:int32,filter:int32)->int32{
+    const i=y*row+x;var a:int32=0;var b:int32=0;var c:int32=0;
+    if(x>=4){a=rgba[i-4] as int32;}if(y>0){b=rgba[i-row] as int32;if(x>=4){c=rgba[i-row-4] as int32;}}
+    return ((rgba[i] as int32)-Predict(filter,a,b,c)+256)%256;
+}
+// Explicit fixed-Huffman compressed PNG, no implicit stored fallback. Filter
+// score = sum of absolute signed-byte residuals, lower filter wins ties.
+pub fn EncodePngCompressedRgba8(rgba:bytes,width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->PngEncoded{
+    if(width<1||width>16384||height<1||height>16384||maxPixels<1||maxPixels>4194304){return BadEncode("PixelLimit");}
+    const pixels=(width as int64)*(height as int64);if(pixels>maxPixels){return BadEncode("PixelLimit");}if(rgba.Len() as int64!=pixels*4){return BadEncode("InvalidRgbaExtent");}
+    if(maxOutputBytes<65||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return BadEncode("InvalidLimit");}
+    const row=width*4;const filteredSize=(row+1)*height;
+    const filterWork=6*(rgba.Len() as int64)+(height as int64);
+    const deflateWork=DeflateEncode.WorkBound(filteredSize);const bound=DeflateEncode.EncodedBound(filteredSize);
+    var available=maxOutputBytes-57;if(bound<available){available=bound;}
+    const frameWork=2*(available as int64)+57;
+    if(deflateWork<0||bound<0||filterWork+deflateWork+frameWork>maxWork){return BadEncode("WorkLimit");}
+    const filtered=Bytes.New(filteredSize);
+    for y in 0..height{
+        var best:int64=9223372036854775807;var chosen:int32=0;
+        for f in 0..5{
+            var score:int64=0;for x in 0..row{const v=Residual(rgba,y,x,row,f);var magnitude=v;if(v>128){magnitude=256-v;}score+=magnitude as int64;}
+            if(score<best){best=score;chosen=f;}
+        }
+        const dst=y*(row+1);filtered[dst]=chosen;for x in 0..row{filtered[dst+1+x]=Residual(rgba,y,x,row,chosen);}
+    }
+    const z=DeflateEncode.EncodeZlibFixed(filtered,available,deflateWork);if(!z.Ok){return BadEncode(z.Error);}
+    const n=z.Data.Len();if(n<8||n>maxOutputBytes-57){return BadEncode("OutputLimit");}
+    const out=BuildFramePng(z.Data,0,n,width,height,n,0);if(out.Len()!=n+57){return BadEncode("FrameHeader");}
+    return new PngEncoded{Ok:true,Error:"",Data:out,Width:width,Height:height};
 }

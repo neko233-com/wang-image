@@ -20,14 +20,7 @@ pub class ApngAnimation{
     // Minimal detached frame PNG. The whole APNG was preflighted, including
     // exact source chunk CRCs; each standalone chunk receives stock CRC32.
     fn FramePng(start:int32,end:int32,compressed:int32,w:int32,h:int32,first:bool)->bytes{
-        const out=Bytes.New(57+compressed);Binary.write_be(out,0,4,0x89504e47);Binary.write_be(out,4,4,0x0d0a1a0a);
-        Binary.write_be(out,8,4,13);Binary.write_be(out,12,4,0x49484452);Binary.write_be(out,16,4,w);Binary.write_be(out,20,4,h);out[24]=8;out[25]=6;
-        const crc=Checksum.new_crc32();crc.write_window(out,12,17);Binary.write_be(out,29,4,crc.sum());
-        Binary.write_be(out,33,4,compressed);Binary.write_be(out,37,4,0x49444154);var at=start;var dst:int32=41;
-        while(at<end){const n=Binary.read_be(self.Source,at,4) as int32;var p=at+8;var size=n;if(!first){p+=4;size-=4;}Binary.copy(out,dst,self.Source,p,size);dst+=size;at+=12+n;}
-        crc.reset();crc.write_window(out,37,4+compressed);Binary.write_be(out,41+compressed,4,crc.sum());
-        const last=45+compressed;Binary.write_be(out,last+4,4,0x49454e44);crc.reset();crc.write_window(out,last+4,4);Binary.write_be(out,last+8,4,crc.sum());
-        return out;
+        var mode:int32=1;if(!first){mode=2;}return PngCodec.BuildFramePng(self.Source,start,end,w,h,compressed,mode);
     }
     pub fn Next()->ApngFrame{
         if(self.State==2){return FrameResult("",true);}if(self.State!=1){return FrameResult("ClosedOrInvalid",false);}

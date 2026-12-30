@@ -1,0 +1,88 @@
+// Original bounded RFC1950/1951 fixed-Huffman zlib encoder. One final
+// block, one verified last-position candidate per RGB-independent byte hash,
+// 32KiB history, greedy exact matches. No decoder or hidden stored fallback.
+import Binary;
+import Checksum;
+pub class Encoded{Ok:bool;Error:string;Data:bytes;Work:int64;}
+fn Bad(e:string)->Encoded{return new Encoded{Ok:false,Error:e,Data:Bytes.New(0),Work:0};}
+fn Pow2(n:int32)->int32{var p:int32=1;for i in 0..n{p*=2;}return p;}
+fn Reverse(v:int32,n:int32)->int32{var x=v;var r:int32=0;for i in 0..n{r=r*2+x%2;x/=2;}return r;}
+// RFC1951 3.2.5 exact code ranges; no reserved symbols.
+pub fn LengthSymbol(n:int32)->int32{
+    if(n<3||n>258){return -1;}if(n==258){return 285;}if(n<=10){return 254+n;}
+    var base:int32=11;for e in 1..6{const step=Pow2(e);if(n<base+4*step){return 265+4*(e-1)+(n-base)/step;}base+=4*step;}return -1;
+}
+pub fn LengthExtra(symbol:int32)->int32{if(symbol<257||symbol>285){return -1;}if(symbol<=264||symbol==285){return 0;}return (symbol-265)/4+1;}
+pub fn LengthBase(symbol:int32)->int32{
+    const e=LengthExtra(symbol);if(e<0){return -1;}if(symbol==285){return 258;}if(e==0){return symbol-254;}return 3+4*Pow2(e)+(symbol-265)%4*Pow2(e);
+}
+pub fn DistanceSymbol(n:int32)->int32{
+    if(n<1||n>32768){return -1;}if(n<=4){return n-1;}
+    var base:int32=5;for e in 1..14{const step=Pow2(e);if(n<base+2*step){return 4+2*(e-1)+(n-base)/step;}base+=2*step;}return -1;
+}
+pub fn DistanceExtra(symbol:int32)->int32{if(symbol<0||symbol>29){return -1;}if(symbol<4){return 0;}return (symbol-4)/2+1;}
+pub fn DistanceBase(symbol:int32)->int32{
+    const e=DistanceExtra(symbol);if(e<0){return -1;}if(e==0){return symbol+1;}return 1+2*Pow2(e)+(symbol-4)%2*Pow2(e);
+}
+fn Hash(data:bytes,at:int32)->int32{return ((data[at] as int32)*251*251+(data[at+1] as int32)*251+(data[at+2] as int32))%65536;}
+pub fn WorkBound(n:int32)->int64{if(n<0||n>16793600){return -1;}return 32*(n as int64)+66560;}
+pub fn EncodedBound(n:int32)->int32{if(n<0||n>16793600){return -1;}return ((9*(n as int64)+10+7)/8+6) as int32;}
+class BitWriter{
+    private Out:bytes;private Codes:bytes;private Heads:bytes;private At:int32;private Acc:int32;private Bits:int32;
+    fn Put(value:int32,width:int32)->bool{
+        if(width<0||width>13||value<0||value>=Pow2(width)){return false;}
+        self.Acc+=value*Pow2(self.Bits);self.Bits+=width;
+        while(self.Bits>=8){if(self.At>=self.Out.Len()-4){return false;}self.Out[self.At]=self.Acc%256;self.At+=1;self.Acc/=256;self.Bits-=8;}return true;
+    }
+    fn Fixed(symbol:int32)->bool{
+        if(symbol<0||symbol>285){return false;}const at=symbol*3;
+        return self.Put(Binary.read_le(self.Codes,at,2) as int32,self.Codes[at+2] as int32);
+    }
+    fn MakeCodes(){
+        for s in 0..286{
+            var width:int32=8;var code=s+48;
+            if(s>=144&&s<=255){width=9;code=s-144+400;}else if(s>=256&&s<=279){width=7;code=s-256;}else if(s>=280){width=8;code=s-280+192;}
+            Binary.write_le(self.Codes,s*3,2,Reverse(code,width));self.Codes[s*3+2]=width;
+        }
+    }
+    fn Match(length:int32,distance:int32)->bool{
+        const ls=LengthSymbol(length);const ds=DistanceSymbol(distance);if(ls<0||ds<0){return false;}
+        const le=LengthExtra(ls);const de=DistanceExtra(ds);
+        return self.Fixed(ls)&&self.Put(length-LengthBase(ls),le)&&self.Put(Reverse(ds,5),5)&&self.Put(distance-DistanceBase(ds),de);
+    }
+    fn Run(data:bytes,work:int64)->Encoded{
+        self.MakeCodes();if(!self.Put(3,3)){return Bad("OutputLimit");} // BFINAL1 BTYPE01
+        var p:int32=0;const n=data.Len();
+        while(p<n){
+            var matchLen:int32=0;var dist:int32=0;
+            if(p<=n-3){
+                const h=Hash(data,p);const prior=(Binary.read_le(self.Heads,h*4,4) as int32)-1;
+                if(prior>=0&&prior<p&&p-prior<=32768){
+                    var limit=n-p;if(limit>258){limit=258;}
+                    // Source comparison verifies hash collisions and permits
+                    // overlapping matches against already-known source bytes.
+                    while(matchLen<limit&&data[prior+matchLen]==data[p+matchLen]){matchLen+=1;}
+                    dist=p-prior;
+                }
+            }
+            var step:int32=1;
+            if(matchLen>=3){if(!self.Match(matchLen,dist)){return Bad("OutputLimit");}step=matchLen;}
+            else{if(!self.Fixed(data[p] as int32)){return Bad("OutputLimit");}}
+            for i in p..p+step{if(i<=n-3){Binary.write_le(self.Heads,Hash(data,i)*4,4,i+1);}}
+            p+=step;
+        }
+        if(!self.Fixed(256)){return Bad("OutputLimit");}
+        if(self.Bits>0){if(self.At>=self.Out.Len()-4){return Bad("OutputLimit");}self.Out[self.At]=self.Acc;self.At+=1;}
+        if(self.At>self.Out.Len()-4){return Bad("OutputLimit");}
+        Binary.write_be(self.Out,self.At,4,Checksum.adler32(data));self.At+=4;
+        return new Encoded{Ok:true,Error:"",Data:self.Out.Slice(0,self.At),Work:work};
+    }
+}
+pub fn EncodeZlibFixed(data:bytes,maxOutputBytes:int32,maxWork:int64)->Encoded{
+    const work=WorkBound(data.Len());const bound=EncodedBound(data.Len());
+    if(work<0||maxOutputBytes<8||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return Bad("InvalidLimit");}
+    if(work>maxWork){return Bad("WorkLimit");}
+    var capacity=maxOutputBytes;if(bound<capacity){capacity=bound;}
+    const w=new BitWriter{Out:Bytes.New(capacity),Codes:Bytes.New(858),Heads:Bytes.New(262144),At:2,Acc:0,Bits:0};
+    w.Out[0]=0x78;w.Out[1]=0x01;return w.Run(data,work);
+}
