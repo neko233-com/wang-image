@@ -154,3 +154,34 @@ opaque matte RGB24
 VM/native fixture stdout SHA256
 `b0fdd3dcfe0a0188aa2dc744333d9cc7a73284154aead2e8fee200033b408593`.
 No runtime dependency, palette/gray/other-platform/throughput claim.
+
+## GIF87a/89a single-image palette/LZW decode
+
+`Image.DecodeGif(data,maxPixels,maxInputBytes,maxWork)` returns owned
+contiguous top-down straight RGBA8 and dimensions, HasAlpha, Interlaced,
+DelayCs. Only one complete full-canvas image is admitted (global or local
+color table, optional transparency, four-pass GIF interlace, bounded
+comments). LZW directly reads subblocks, validates clear/end codes,
+dictionary widths through 12 bits, bounded prefix/stack, reset and exact
+pixel/byte extent. Reject partial canvas, user input, disposal beyond
+0/1, application/plain-text/unknown extensions, surplus compressed bytes,
+multiple images/animation or trailing metadata; never present the first
+frame of a refused animation. Limits: caller ≤4,194,304 pixels, ≤16MiB
+input, ≤100,000,000 LZW work units plus bounded input preflight. Transparent
+pixels preserve the palette's RGB (not decoder-specific hidden-color fill).
+
+Actual official Wang 1.0.11 Apple ARM64 CWANG=0 strict package/test/fixture
+0 diagnostics; six GIF cases qualified each VM/WBC/native. Two 7×5 fixtures
+(58 and 66 bytes, global/opaque and local/interlaced/transparent), and a
+65×65 6,761-byte synthetic stream exercising full 12-bit dictionary/reset,
+match independent palette pixels. All three actual FFmpeg test-only
+decodes match exact alpha and visible RGB; as expected FFmpeg chooses
+different hidden RGB in the transparent GIF, while the Wang result retains
+the exact palette RGB. Capacity RGBA SHA256
+`d1e01e6447cf6f0db7909c543a523363d22db2c06e6526924999546f75a4b534`.
+VM/native fixture stdout identical SHA256
+`4557407e0b6b9eb4338ad0e7e6ff33c8b5996337f6dfe75137d11c3d3bee86c0`.
+Independent oracle receipt SHA256
+`e20dee18440e82281443c2dff607d00b7f39843cd5e3d313169b232f32e1f307`.
+No runtime external program, general GIF/animated decode or other-platform
+claim. See [0.3.0 scoped verification](docs/Release0.3.0.md).

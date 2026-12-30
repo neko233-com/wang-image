@@ -1,8 +1,8 @@
 [package]
 name = "wang-image"
-version = "0.2.0"
+version = "0.3.0"
 entry = "src/Image.wang"
-description = "Image header inspection for PNG/JPEG/GIF/BMP, baseline JPEG and literal-only lossless WebP encoding"
+description = "Bounded image codecs: BMP, PNG RGBA8, TGA, GIF single-frame decode, JPEG and VP8L encoding"
 authors = ["Neko"]
 
 [dependencies]

@@ -1,0 +1,93 @@
+// Bounded single-image GIF87a/GIF89a decode. Full canvas image only.
+// Palette RGB preserved even for transparent index; no compositing timeline.
+pub class GifDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;HasAlpha:bool;Interlaced:bool;DelayCs:int32;}
+fn Bad(code:string)->GifDecoded{return new GifDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,HasAlpha:false,Interlaced:false,DelayCs:0};}
+fn U16(b:bytes,at:int32)->int32{return (b[at] as int32)+(b[at+1] as int32)*256;}
+fn Pow2(n:int32)->int32{var x:int32=1;for i in 0..n{x*=2;}return x;}
+// Subblock sequence preflight. A separate cursor consumes without full
+// compressed stream copy. Return offset after exact zero terminator.
+fn EndBlocks(data:bytes,start:int32)->int32{
+    var at=start;while(at<data.Len()){const n=data[at] as int32;at+=1;if(n==0){return at;}if(n>data.Len()-at){return -1;}at+=n;}return -1;
+}
+class BitCursor{
+    At:int32;Remain:int32;Bits:int32;Acc:int32;Ok:bool;
+    pub fn Take(data:bytes,width:int32)->int32{
+        if(!self.Ok||width<3||width>12){self.Ok=false;return 0;}
+        while(self.Bits<width){
+            if(self.Remain==0){if(self.At>=data.Len()){self.Ok=false;return 0;}self.Remain=data[self.At] as int32;self.At+=1;if(self.Remain==0||self.Remain>data.Len()-self.At){self.Ok=false;return 0;}}
+            self.Acc+=(data[self.At] as int32)*Pow2(self.Bits);self.At+=1;self.Remain-=1;self.Bits+=8;
+        }
+        const p=Pow2(width);const code=self.Acc%p;self.Acc/=p;self.Bits-=width;return code;
+    }
+}
+pub fn DecodeGif(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->GifDecoded{
+    if(maxPixels<1||maxPixels>4194304||maxInputBytes<14||maxInputBytes>16777216||maxWork<1||maxWork>100000000){return Bad("InvalidLimit");}
+    if(data.Len()<14||data.Len()>maxInputBytes){return Bad("InputLimit");}
+    if(data[0]!=71||data[1]!=73||data[2]!=70||data[3]!=56||(data[4]!=55&&data[4]!=57)||data[5]!=97){return Bad("GifHeader");}
+    const v89=data[4]==57;const w=U16(data,6);const h=U16(data,8);
+    if(w<1||w>16384||h<1||h>16384||(w as int64)*(h as int64)>maxPixels){return Bad("PixelLimit");}
+    if(data[12]!=0){return Bad("NonSquarePixelAspect");}
+    var at:int32=13;var palette:int32=0;var entries:int32=0;
+    const flags=data[10] as int32;
+    if(flags>=128){entries=Pow2(flags%8+1);palette=at;if(entries*3>data.Len()-at||data[11] as int32>=entries){return Bad("PaletteExtent");}at+=entries*3;}
+    var transparent:int32= -1;var delay:int32=0;var gce=false;var ext:int32=0;
+    while(at<data.Len()&&data[at]==33){
+        if(at>data.Len()-2||ext>=64){return Bad("ExtensionLimit");}ext+=1;const label=data[at+1] as int32;at+=2;
+        if(label==249){
+            if(!v89||gce||at>data.Len()-6||data[at]!=4||data[at+5]!=0){return Bad("GraphicControl");}
+            const f=data[at+1] as int32;if(f>=32||f/4%8>1||f/2%2!=0){return Bad("UnsupportedDisposalOrUserInput");}
+            delay=U16(data,at+2);if(f%2==1){transparent=data[at+4] as int32;}gce=true;at+=6;
+        }else if(label==254){if(!v89){return Bad("ExtensionVersion");}at=EndBlocks(data,at);if(at<0){return Bad("ExtensionExtent");}}
+        else{return Bad("UnsupportedExtension");}
+    }
+    if(at>data.Len()-10||data[at]!=44){return Bad("ImageDescriptor");}
+    if(U16(data,at+1)!=0||U16(data,at+3)!=0||U16(data,at+5)!=w||U16(data,at+7)!=h){return Bad("UnsupportedPartialCanvas");}
+    const imageFlags=data[at+9] as int32;if(imageFlags/8%4!=0){return Bad("ImageReservedFlags");}at+=10;
+    const interlace=imageFlags/64%2==1;
+    if(imageFlags>=128){entries=Pow2(imageFlags%8+1);palette=at;if(entries*3>data.Len()-at){return Bad("PaletteExtent");}at+=entries*3;}
+    if(entries==0||transparent>=entries||at>=data.Len()){return Bad("PaletteOrImageExtent");}
+    const min=data[at] as int32;at+=1;if(min<2||min>8){return Bad("LzwMinimum");}
+    const end=EndBlocks(data,at);
+    // Admit only one full-canvas image, trailer must follow immediately.
+    // Detect an animation/extra image/trailing extension before allocation.
+    if(end<0||end!=data.Len()-1||data[end]!=59){return Bad("UnsupportedTimelineOrExtent");}
+    const total=w*h;const out=Bytes.New(total*4);
+    const prefix=Bytes.New(8192);const suffix=Bytes.New(4096);const stack=Bytes.New(4097);
+    const cursor=new BitCursor{At:at,Remain:0,Bits:0,Acc:0,Ok:true};
+    const clear=Pow2(min);const eoi=clear+1;var next=clear+2;var bits=min+1;
+    var prior:int32= -1;var priorFirst:int32=0;var began=false;var emitted:int32=0;var work:int64=0;
+    var row:int32=0;var col:int32=0;var pass:int32=0;var step:int32=1;if(interlace){step=8;}
+    while(cursor.Ok){
+        if(work>=maxWork){return Bad("WorkLimit");}work+=1;
+        const code=cursor.Take(data,bits);if(!cursor.Ok){return Bad("LzwTruncated");}
+        if(code==clear){next=clear+2;bits=min+1;prior= -1;began=true;continue;}
+        if(!began){return Bad("LzwInitialClear");}
+        if(code==eoi){
+            if(emitted!=total||cursor.Remain!=0||cursor.At!=end-1){return Bad("LzwExtent");}
+            return new GifDecoded{Ok:true,Error:"",Data:out,Width:w,Height:h,HasAlpha:transparent>=0,Interlaced:interlace,DelayCs:delay};
+        }
+        if(code>next||code>=4096||(code==next&&prior<0)){return Bad("LzwCode");}
+        var root=code;var n:int32=0;
+        if(code==next){stack[n]=priorFirst;n+=1;root=prior;}
+        while(root>=clear+2){
+            if(root>=next||n>=4096||work>=maxWork){return Bad("LzwChainOrWork");}work+=1;
+            stack[n]=suffix[root];n+=1;const parent=(prefix[root*2] as int32)+(prefix[root*2+1] as int32)*256;
+            if(parent>=root){return Bad("LzwPrefix");}root=parent;
+        }
+        if(root<0||root>=clear||root>=entries||n>=4097){return Bad("LzwLiteral");}
+        stack[n]=root;n+=1;const first=root;
+        if(n>total-emitted||n as int64>maxWork-work){return Bad("LzwOutputOrWork");}work+=n as int64;
+        for i in 0..n{
+            const idx=stack[n-1-i] as int32;if(idx>=entries||row<0||row>=h||col<0||col>=w){return Bad("PaletteIndexOrRow");}
+            const src=palette+idx*3;const dest=(row*w+col)*4;
+            out[dest]=data[src];out[dest+1]=data[src+1];out[dest+2]=data[src+2];out[dest+3]=255;if(idx==transparent){out[dest+3]=0;}
+            emitted+=1;col+=1;
+            if(col==w){col=0;row+=step;
+                if(interlace){while(row>=h&&pass<3){pass+=1;if(pass==1){row=4;step=8;}else if(pass==2){row=2;step=4;}else{row=1;step=2;}}}
+            }
+        }
+        if(prior>=0&&next<4096){prefix[next*2]=prior%256;prefix[next*2+1]=prior/256;suffix[next]=first;next+=1;if(bits<12&&next==Pow2(bits)){bits+=1;}}
+        prior=code;priorFirst=first;
+    }
+    return Bad("LzwTruncated");
+}

@@ -8,7 +8,7 @@ description: "Probe PNG/JPEG/GIF/BMP container headers and dimensions."
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.2.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.3.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -66,3 +66,11 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
   extent and canonical optional footer; no guessed alpha or arbitrary
   metadata. Actual Mac strict and 3×3, four exact FFmpeg/Python fixtures
   test-only. Don't infer arbitrary format from TGA without magic.
+
+- GIF single-image use `Image.DecodeGif(data,maxPixels,maxInputBytes,maxWork)`.
+  Full canvas only, global/local palettes, optional transparent palette
+  index and interlace; bounded LZW. Animated/multiimage, partial canvas,
+  unknown extensions, unsupported disposal and extra bytes explicitly
+  refuse. Preserve alpha-zero palette RGB; FFmpeg hidden fill can differ.
+  Actual six tests each VM/WBC/native, independent synthetic 7×5 and
+  65×65 dictionary/reset references. No animation or external runtime.
