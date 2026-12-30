@@ -58,6 +58,13 @@ fn WriteLiteral(var out:bytes,at:int32,reversed:int32)->void {
     out[at+1]=reversed/2;
 }
 
+// Shared exact literal-only VP8L still-container encoded extent. The
+// payload is always even: 158 + four bytes per pixel, plus RIFF overhead20.
+pub fn EncodedLengthRgba8(width:int32,height:int32)->int64{
+    if(width<1||width>16384||height<1||height>16384){return -1;}
+    return 178+4*(width as int64)*(height as int64);
+}
+
 // Input: exact top-down straight RGBA8 including hidden RGB at alpha0.
 // Explicit caller work/pixel and output limits, checked before any scan or
 // output allocation. Literal-only O(pixels) time and one output allocation.
@@ -69,7 +76,7 @@ pub fn EncodeWebpLosslessRgba8(rgba:bytes,width:int32,height:int32,maxPixels:int
     if(rgba.Len() as int64!=rgbaBytes){return Reject("InvalidRgbaLength");}
     // VP8L payload: signature/header5 + ceil((1223 + 32*pixels)/8)
     // = 158 + 4*pixels, always even. Minimal RIFF overhead20.
-    const total:int64=178+rgbaBytes;
+    const total=EncodedLengthRgba8(width,height);
     if(maxOutputBytes<1||total>maxOutputBytes as int64){return Reject("OutputLimit");}
     var hasAlpha=false;
     for i in 0..(pixels as int32){if(rgba[4*i+3]!=255){hasAlpha=true;}}

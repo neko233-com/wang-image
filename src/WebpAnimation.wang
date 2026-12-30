@@ -2,6 +2,7 @@
 // Each frame uses sole existing VP8L entropy/transform decoder and shared
 // owner-local animation canvas. No lossy VP8, separate ALPH or ICC.
 import Binary;
+import "./Webp.wang" as Webp;
 import "./WebpDecode.wang" as WebpDecode;
 import "./FrameCanvas.wang" as FrameCanvas;
 pub class WebpAnimationFrame{
@@ -65,4 +66,57 @@ pub fn NewWebpAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxFrames
     if(at!=data.Len()||count<1||plans.Len()!=count*9){return BadAnimation("MissingFrames");}
     const owner=FrameCanvas.NewFrameCanvas(w as int32,h as int32,maxPixels,bg,1,colorSpace);if(!owner.Ready()){return BadAnimation("CanvasLimit");}
     return new WebpAnimation{Source:data.Slice(0,data.Len()),Plans:plans,Canvas:owner,Background:bg,Count:count,Index:0,Loop:loop,TimeMs:0,FrameWork:maxFrameWork,State:1,Reason:"",Alpha:alpha};
+}
+
+// Owner-local full-canvas no-blend/no-dispose animated lossless WebP writer.
+// Existing exact still VP8L encoder owns all raster/entropy bytes; this
+// container nests its one checked VP8L chunk and uses the existing cursor.
+pub class WebpAnimationEncoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;FrameCount:int32;LoopCount:int32;HasAlpha:bool;}
+fn BadWebpEncoded(code:string)->WebpAnimationEncoded{return new WebpAnimationEncoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,FrameCount:0,LoopCount:0,HasAlpha:false};}
+pub class WebpAnimationWriter{
+    private Buffer:bytes;private W:int32;private H:int32;private Count:int32;private Loop:int32;private Index:int32;private At:int32;
+    private StillSize:int32;private State:int32;private Why:string;private Alpha:bool;
+    pub fn Ready()->bool{return self.State==1;}
+    pub fn Error()->string{return self.Why.AsBytes().AsString();}
+    pub fn Appended()->int32{return self.Index;}
+    pub fn Cancel(){self.State=3;self.Buffer=Bytes.New(0);self.Why="Cancelled";}
+    fn Fail(code:string){self.State=3;self.Buffer=Bytes.New(0);self.Why=code.AsBytes().AsString();}
+    fn Header(bg:bytes){
+        Binary.write_le(self.Buffer,0,4,0x46464952);Binary.write_le(self.Buffer,4,4,self.Buffer.Len()-8);Binary.write_le(self.Buffer,8,4,0x50424557);
+        Binary.write_le(self.Buffer,12,4,0x58385056);Binary.write_le(self.Buffer,16,4,10);self.Buffer[20]=2;
+        Binary.write_le(self.Buffer,24,3,self.W-1);Binary.write_le(self.Buffer,27,3,self.H-1);
+        Binary.write_le(self.Buffer,30,4,0x4d494e41);Binary.write_le(self.Buffer,34,4,6);
+        self.Buffer[38]=bg[2];self.Buffer[39]=bg[1];self.Buffer[40]=bg[0];self.Buffer[41]=bg[3];Binary.write_le(self.Buffer,42,2,self.Loop);
+    }
+    pub fn Append(rgba:bytes,durationMs:int32)->bool{
+        if(self.State!=1||self.Index>=self.Count||durationMs<0||durationMs>16777215||rgba.Len()!=self.W*self.H*4){return false;}
+        const frameBytes=self.StillSize+12;if(self.At<44||self.At>self.Buffer.Len()-frameBytes){self.Fail("OutputExtent");return false;}
+        const still=Webp.EncodeWebpLosslessRgba8(rgba,self.W,self.H,(self.W as int64)*(self.H as int64),self.StillSize);
+        if(!still.Ok||still.Width!=self.W||still.Height!=self.H||still.Data.Len()!=self.StillSize){self.Fail("Vp8lEncode");return false;}
+        // Fixed literal-only still authority is one exact even VP8L chunk.
+        // Guard the concrete result before copying into the private ANMF.
+        var header=(self.W as int64)-1+((self.H as int64)-1)*16384;if(still.HasAlpha){header+=268435456;}
+        if(Binary.read_le(still.Data,0,4)!=0x46464952||Binary.read_le(still.Data,4,4)!=self.StillSize as int64-8||Binary.read_le(still.Data,8,4)!=0x50424557||Binary.read_le(still.Data,12,4)!=0x4c385056||Binary.read_le(still.Data,16,4)!=self.StillSize as int64-20||still.Data[20]!=47||Binary.read_le(still.Data,21,4)!=header){self.Fail("Vp8lIdentity");return false;}
+        const at=self.At;Binary.write_le(self.Buffer,at,4,0x464d4e41);Binary.write_le(self.Buffer,at+4,4,self.StillSize+4);
+        Binary.write_le(self.Buffer,at+14,3,self.W-1);Binary.write_le(self.Buffer,at+17,3,self.H-1);Binary.write_le(self.Buffer,at+20,3,durationMs);self.Buffer[at+23]=2;
+        Binary.copy(self.Buffer,at+24,still.Data,12,self.StillSize-12);if(still.HasAlpha){self.Alpha=true;}
+        self.At+=frameBytes;self.Index+=1;return true;
+    }
+    pub fn Finish()->WebpAnimationEncoded{
+        if(self.State!=1){return BadWebpEncoded("ClosedOrInvalid");}if(self.Index!=self.Count){return BadWebpEncoded("IncompleteFrames");}
+        if(self.At!=self.Buffer.Len()){self.Fail("OutputExtent");return BadWebpEncoded("OutputExtent");}
+        if(self.Alpha){self.Buffer[20]=18;}const data=self.Buffer.Slice(0,self.Buffer.Len());self.Buffer=Bytes.New(0);self.State=2;
+        return new WebpAnimationEncoded{Ok:true,Error:"",Data:data,Width:self.W,Height:self.H,FrameCount:self.Count,LoopCount:self.Loop,HasAlpha:self.Alpha};
+    }
+}
+fn BadWebpWriter(code:string)->WebpAnimationWriter{return new WebpAnimationWriter{Buffer:Bytes.New(0),W:0,H:0,Count:0,Loop:0,Index:0,At:0,StillSize:0,State:0,Why:code.AsBytes().AsString(),Alpha:false};}
+pub fn NewWebpAnimationWriter(w:int32,h:int32,frames:int32,loop:int32,backgroundRgba:bytes,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->WebpAnimationWriter{
+    if(w<1||w>16384||h<1||h>16384||frames<1||frames>256||loop<0||loop>65535||backgroundRgba.Len()!=4||maxPixels<1||maxPixels>4194304||maxOutputBytes<1||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return BadWebpWriter("InvalidLimit");}
+    const pixels=(w as int64)*(h as int64);if(pixels>maxPixels){return BadWebpWriter("PixelLimit");}
+    const still=Webp.EncodedLengthRgba8(w,h);if(still<182||still%2!=0){return BadWebpWriter("Vp8lExtent");}
+    const total=44+(frames as int64)*(still+12);if(total>maxOutputBytes as int64){return BadWebpWriter("OutputLimit");}
+    // Abstract units for bounded literal pixel work, encoded frame handling
+    // and final detach; no measured timing, bitrate or memory-peak claim.
+    const cost=(frames as int64)*(pixels*4+2*still)+2*total;if(cost>maxWork){return BadWebpWriter("WorkLimit");}
+    const writer=new WebpAnimationWriter{Buffer:Bytes.New(total as int32),W:w,H:h,Count:frames,Loop:loop,Index:0,At:44,StillSize:still as int32,State:1,Why:"",Alpha:false};writer.Header(backgroundRgba);return writer;
 }

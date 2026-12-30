@@ -151,3 +151,6 @@ pub fn NewApngWriter(w:int32,h:int32,frames:int32,loop:int64,maxPixels:int64,max
 
 // Bounded opaque indexed GIF89a writer, caller exact global RGB palette.
 pub fn NewGifIndexedWriter(w:int32,h:int32,frames:int32,loop:int32,palette:bytes,maxOutputBytes:int32,maxWork:int64)->Gif.GifIndexedWriter{return Gif.NewGifIndexedWriter(w,h,frames,loop,palette,maxOutputBytes,maxWork);}
+
+// Native bounded full-canvas lossless WebP writer, explicit metadata.
+pub fn NewWebpAnimationWriter(w:int32,h:int32,frames:int32,loop:int32,backgroundRgba:bytes,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->WebpAnimation.WebpAnimationWriter{return WebpAnimation.NewWebpAnimationWriter(w,h,frames,loop,backgroundRgba,maxPixels,maxOutputBytes,maxWork);}
