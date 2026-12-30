@@ -131,3 +131,6 @@ pub fn ResizeRgba8(rgba:bytes,w:int32,h:int32,dw:int32,dh:int32,mode:int32,maxPi
 
 // Bounded classic TIFF6 uncompressed strip decode; orientation returned as metadata.
 pub fn DecodeTiff(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32)->Tiff.TiffDecoded{return Tiff.DecodeTiff(data,maxPixels,maxInputBytes,maxStrips);}
+
+// Explicit bounded SOF2 spectral-only profile. No successive approximation.
+pub fn DecodeJpegProgressive(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32,maxCoefficientBytes:int32,maxScanWork:int64)->JpegDecode.JpegDecoded{return JpegDecode.DecodeJpegProgressive(data,maxPixels,maxInputBytes,maxMcus,maxCoefficientBytes,maxScanWork);}

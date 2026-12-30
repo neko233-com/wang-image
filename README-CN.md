@@ -141,3 +141,7 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 `DecodeTiff(data,maxPixels,maxInputBytes,maxStrips)` 支持单IFD、严格已知标签顺序、大小端、8位 chunky 黑/白灰度、RGB及明确非预乘RGBA、无压缩且物理条带顺序递增不重叠。像素上限4,194,304、输入32MiB、条带4096，输出分配前完整范围/元数据重叠验证。方向1–8仅元数据不隐式旋转；原始顺序RGBA8独立输出保存透明隐藏RGB。拒绝其他压缩、调色板/平面/瓦片、预乘Alpha、BigTIFF/多IFD、ICC/未知标签及任意物理条带顺序，不宣称完整TIFF或自动格式识别。依据TIFF6.0公开规范。实际官方Wang1.0.11 Mac ARM64 CWANG=0 strict零诊断25函数2模块，独立17项各Source/WBC/native共51，独立合成FFmpeg维护者工具5个完整RGBA逐字节一致，无运行时外部依赖、其他平台或吞吐承诺；旧v0.4.0不变。
 
 实际公开入口 `Image.DecodeTiff` 包严格319函数18模块零诊断，两项公开方向/RGBA测试各Source/WBC/native共6，无跳过或不支持。
+
+## JPEG SOF2 频谱选择（开发源码）
+
+`DecodeJpegProgressive` 是明确有界Ah=Al=0 Huffman渐进频谱选择，8位灰度或JFIF 444/422/420；旧`DecodeJpeg` baseline接口不改变。共享唯一标记/Huffman/量化/IDCT/居中色度重建；完整不重叠频带、DC先于AC、交错DC及单分量AC、EOB run/全一填充/EOI、单预扫描DRI循环重启和DC重置检查。系数最多32MiB、调用方扫描工作最多67,108,864、标记128，不宣称逐次逼近、完整渐进、预览、超出JPEG配置、ICC或吞吐。实际官方Wang1.0.11 Mac ARM64 CWANG=0 strict330/18零诊断，新12及旧JPEG16各VM/WBC/native共84无跳过。真实cjpeg 3.2.2三个299/626/528字节频谱样例灰/444/420重启，Wang baseline/渐进逐字节相同；独立djpeg与FFmpeg各自baseline/渐进完全相同。Wang对居中djpeg RGB MAE0.0131/0.0566/0.0937、最大误差1/2/2；初始高频420对FFmpeg MAE14.0131/最大76，FFmpeg内部两种流一致，独立djpeg近似重建对应原有居中色度政策，未修改产品或放宽适配的界限。独立手工EOB及无效/边界/旧回归；维护者工具非运行时依赖，v0.4.0不变。

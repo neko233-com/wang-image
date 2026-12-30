@@ -1,6 +1,7 @@
 // Bounded baseline sequential JPEG decoder, independent implementation.
 // JFIF centered chroma; eight-bit gray or YCbCr 444/422/420, optional DRI/RST.
-// No progressive, ICC, Adobe/CMYK or alternate colour interpretation.
+// Separate bounded SOF2 spectral-only entry, no successive approximation.
+// No ICC, Adobe/CMYK or alternate colour interpretation.
 // Explicit bounded EXIF IFD0 orientation metadata; never rotate pixels.
 import "./JpegMath.wang" as JpegMath;
 pub class JpegDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;Components:int32;SamplingX:int32;SamplingY:int32;ExifOrientationPresent:bool;ExifOrientation:int32;}
@@ -9,8 +10,78 @@ fn U16(b:bytes,at:int32)->int32{return (b[at] as int32)*256+b[at+1] as int32;}
 class Header{
     Ok:bool;Error:string;Width:int32;Height:int32;Components:int32;SX:int32;SY:int32;At:int32;RestartInterval:int32;ExifOrientation:int32;
     Quant:bytes;QIds:bytes;DCIds:bytes;ACIds:bytes;Counts:bytes;First:bytes;Offsets:bytes;Symbols:bytes;
+    private QPresent:bytes;private HuffPresent:bytes;private Jfif:bool;private HaveDri:bool;private HaveExif:bool;private Segments:int32;
+    Progressive:bool;ScanCount:int32;ActiveComponents:int32;ScanIds:bytes;SpectralStart:int32;SpectralEnd:int32;Eoi:bool;
+    pub fn Fail(code:string)->bool{self.Ok=false;self.Error=code.AsBytes().AsString();return false;}
+    pub fn Next(data:bytes,maxPixels:int64,progressive:bool)->bool{
+    if(!self.Ok||self.Eoi){return false;}const zz=JpegMath.Zigzag();var at=self.At;
+    while(at<data.Len()){
+        if(progressive&&self.ScanCount>0&&at==data.Len()-2&&data[at]==255&&data[at+1]==217){self.At=at+2;self.Eoi=true;return true;}
+        if(self.Segments>=128||at>data.Len()-4||data[at]!=255){return self.Fail("MarkerExtent");}self.Segments+=1;at+=1;
+        while(at<data.Len()&&data[at]==255){at+=1;}if(at>data.Len()-3){return self.Fail("MarkerExtent");}
+        const marker=data[at] as int32;at+=1;const length=U16(data,at);if(length<2||length>data.Len()-at){return self.Fail("SegmentExtent");}
+        const p=at+2;const end=at+length;
+        if(marker==224){
+            // Exact JFIF, density only; no embedded thumbnail.
+            if(self.Jfif||length!=16||data[p]!=74||data[p+1]!=70||data[p+2]!=73||data[p+3]!=70||data[p+4]!=0||data[p+5]!=1||data[p+6]>2||data[p+7]>2||U16(data,p+8)==0||U16(data,p+10)==0||data[p+12]!=0||data[p+13]!=0){return self.Fail("UnsupportedJfif");}self.Jfif=true;
+        }else if(marker==225){
+            if(self.HaveExif){return self.Fail("DuplicateExif");}self.HaveExif=true;self.ExifOrientation=ParseExifOrientation(data,p,end);if(self.ExifOrientation<0){return self.Fail("ExifOrientation");}
+        }else if(marker==254){
+            // Explicitly ignored bounded COM, never used to interpret pixels.
+        }else if(marker==219){
+            if(p==end||self.ScanCount>0){return self.Fail("QuantExtent");}var q=p;while(q<end){
+                if(q>end-65){return self.Fail("QuantExtent");}const id=data[q] as int32;q+=1;if(id>3||self.QPresent[id]!=0){return self.Fail("UnsupportedQuant");}self.QPresent[id]=1;
+                for i in 0..64{const v=data[q+i] as int32;if(v==0){return self.Fail("ZeroQuant");}self.Quant[id*64+zz.Get(i)]=v;}q+=64;
+            }
+        }else if(marker==221){
+            if(self.HaveDri||self.ScanCount>0||length!=4){return self.Fail("RestartInterval");}self.HaveDri=true;self.RestartInterval=U16(data,p);
+        }else if(marker==196){
+            if(p==end){return self.Fail("HuffmanExtent");}var q=p;while(q<end){
+                if(q>end-17){return self.Fail("HuffmanExtent");}const tag=data[q] as int32;q+=1;const kind=tag/16;const id=tag%16;
+                if(kind>1||id>3){return self.Fail("HuffmanId");}const table=kind*4+id;if(self.HuffPresent[table]!=0&&(!progressive||self.ScanCount==0)){return self.Fail("DuplicateHuffman");}self.HuffPresent[table]=1;
+                var total:int32=0;var code:int32=0;
+                for i in 0..16{
+                    const n=data[q+i] as int32;if(n>256-total||code+n>JpegMath.Pow2(i+1)-1){return self.Fail("HuffmanCode");}
+                    const k=table*16+i;self.Counts[k]=n;self.First[k*2]=code/256;self.First[k*2+1]=code%256;self.Offsets[k*2]=total/256;self.Offsets[k*2+1]=total%256;total+=n;code=(code+n)*2;
+                }
+                q+=16;if(total<1||total>end-q){return self.Fail("HuffmanExtent");}
+                const seen=Bytes.New(256);for i in 0..total{const symbol=data[q+i] as int32;if(seen[symbol]!=0){return self.Fail("DuplicateHuffmanSymbol");}seen[symbol]=1;
+                    if((kind==0&&symbol>11)||(kind==1&&symbol!=0&&symbol!=240&&((symbol%16==0&&!progressive)||symbol%16>10))){return self.Fail("HuffmanSymbol");}self.Symbols[table*256+i]=symbol;
+                }q+=total;
+            }
+        }else if(marker==192||(marker==194&&progressive)){
+            if(progressive&&marker!=194){return self.Fail("UnsupportedFrame");}self.Progressive=marker==194;
+            if(self.Components!=0||length<11||data[p]!=8){return self.Fail("UnsupportedFrame");}
+            self.Height=U16(data,p+1);self.Width=U16(data,p+3);self.Components=data[p+5] as int32;
+            if(self.Width<1||self.Width>16384||self.Height<1||self.Height>16384||(self.Width as int64)*(self.Height as int64)>maxPixels||(self.Components!=1&&self.Components!=3)||length!=8+3*self.Components){return self.Fail("FrameExtent");}
+            for i in 0..self.Components{const q=p+6+i*3;const samp=data[q+1] as int32;const qid=data[q+2] as int32;if(data[q] as int32!=i+1||qid>3){return self.Fail("ComponentIdentity");}self.QIds[i]=qid;
+                if(i==0){self.SX=samp/16;self.SY=samp%16;if((self.SX!=1&&self.SX!=2)||(self.SY!=1&&self.SY!=2)||(self.SX==1&&self.SY==2)||(self.Components==1&&(self.SX!=1||self.SY!=1))){return self.Fail("UnsupportedSampling");}}
+                else if(samp!=17){return self.Fail("UnsupportedSampling");}
+            }
+        }else if(marker==218){
+            if(self.Components==0||(self.Components==3&&!self.Jfif)||length<8){return self.Fail("UnsupportedScan");}
+            const ns=data[p] as int32;
+            if(ns<1||ns>self.Components||length!=6+2*ns||(!progressive&&ns!=self.Components)){return self.Fail("UnsupportedScan");}
+            const ss=data[end-3] as int32;const se=data[end-2] as int32;const approx=data[end-1] as int32;
+            if(progressive){if(approx!=0||ss>se||se>63||(ss==0&&se!=0)||(ss>0&&ns!=1)){return self.Fail("UnsupportedSpectralScan");}}
+            var previous:int32=0;
+            for i in 0..ns{const q=p+1+2*i;const id=data[q] as int32;const tag=data[q+1] as int32;const did=tag/16;const aid=tag%16;
+                if(id<=previous||id>self.Components||(!progressive&&id!=i+1)||did>3||aid>3){return self.Fail("ScanTables");}previous=id;
+                const c=id-1;
+                if(self.QPresent[self.QIds[c] as int32]==0||((!progressive||ss==0)&&self.HuffPresent[did]==0)||((!progressive||ss>0)&&self.HuffPresent[4+aid]==0)){return self.Fail("ScanTables");}
+                if(progressive&&((ss==0&&aid!=0)||(ss>0&&did!=0))){return self.Fail("ScanTables");}
+                self.ScanIds[i]=c;self.DCIds[c]=did;self.ACIds[c]=4+aid;
+            }
+            if(!progressive&&(ss!=0||se!=63||approx!=0)){return self.Fail("UnsupportedSpectralScan");}
+            self.ScanCount+=1;self.ActiveComponents=ns;self.SpectralStart=ss;self.SpectralEnd=se;self.At=end;return true;
+        }else{return self.Fail("UnsupportedMarker");}
+        at=end;
+    }
+    return self.Fail("MissingScan");
 }
-fn BadHeader(code:string)->Header{return new Header{Ok:false,Error:code,Width:0,Height:0,Components:0,SX:0,SY:0,At:0,RestartInterval:0,ExifOrientation:0,Quant:Bytes.New(0),QIds:Bytes.New(0),DCIds:Bytes.New(0),ACIds:Bytes.New(0),Counts:Bytes.New(0),First:Bytes.New(0),Offsets:Bytes.New(0),Symbols:Bytes.New(0)};}
+
+}
+fn NewHeader()->Header{return new Header{Ok:true,Error:"",Width:0,Height:0,Components:0,SX:0,SY:0,At:2,RestartInterval:0,ExifOrientation:0,Quant:Bytes.New(256),QIds:Bytes.New(3),DCIds:Bytes.New(3),ACIds:Bytes.New(3),Counts:Bytes.New(128),First:Bytes.New(256),Offsets:Bytes.New(256),Symbols:Bytes.New(2048),QPresent:Bytes.New(4),HuffPresent:Bytes.New(8),Jfif:false,HaveDri:false,HaveExif:false,Segments:0,Progressive:false,ScanCount:0,ActiveComponents:0,ScanIds:Bytes.New(3),SpectralStart:0,SpectralEnd:0,Eoi:false};}
 fn Tiff16(b:bytes,at:int32,little:bool)->int32{if(little){return (b[at] as int32)+(b[at+1] as int32)*256;}return U16(b,at);}
 fn Tiff32(b:bytes,at:int32,little:bool)->int64{
     if(little){return (b[at] as int64)+(b[at+1] as int64)*256+(b[at+2] as int64)*65536+(b[at+3] as int64)*16777216;}
@@ -30,69 +101,13 @@ fn ParseExifOrientation(b:bytes,at:int32,end:int32)->int32{
         orientation=Tiff16(b,e+8,little);if(orientation<1||orientation>8){return -1;}
     }}return orientation;
 }
-fn Parse(data:bytes,maxPixels:int64)->Header{
-    const quant=Bytes.New(4*64);const qPresent=Bytes.New(4);const qids=Bytes.New(3);const dc=Bytes.New(3);const ac=Bytes.New(3);
-    const counts=Bytes.New(8*16);const first=Bytes.New(8*16*2);const offsets=Bytes.New(8*16*2);const symbols=Bytes.New(8*256);const present=Bytes.New(8);
-    const zz=JpegMath.Zigzag();var w:int32=0;var h:int32=0;var components:int32=0;var sx:int32=0;var sy:int32=0;var jfif=false;var haveDri=false;var restartInterval:int32=0;var haveExif=false;var orientation:int32=0;var at:int32=2;var segments:int32=0;
-    while(at<data.Len()){
-        if(segments>=128||at>data.Len()-4||data[at]!=255){return BadHeader("MarkerExtent");}segments+=1;at+=1;
-        while(at<data.Len()&&data[at]==255){at+=1;}if(at>data.Len()-3){return BadHeader("MarkerExtent");}
-        const marker=data[at] as int32;at+=1;const length=U16(data,at);if(length<2||length>data.Len()-at){return BadHeader("SegmentExtent");}
-        const p=at+2;const end=at+length;
-        if(marker==224){
-            // Exact JFIF, density only; no embedded thumbnail.
-            if(jfif||length!=16||data[p]!=74||data[p+1]!=70||data[p+2]!=73||data[p+3]!=70||data[p+4]!=0||data[p+5]!=1||data[p+6]>2||data[p+7]>2||U16(data,p+8)==0||U16(data,p+10)==0||data[p+12]!=0||data[p+13]!=0){return BadHeader("UnsupportedJfif");}jfif=true;
-        }else if(marker==225){
-            if(haveExif){return BadHeader("DuplicateExif");}haveExif=true;orientation=ParseExifOrientation(data,p,end);if(orientation<0){return BadHeader("ExifOrientation");}
-        }else if(marker==254){
-            // Explicitly ignored bounded COM, never used to interpret pixels.
-        }else if(marker==219){
-            if(p==end){return BadHeader("QuantExtent");}var q=p;while(q<end){
-                if(q>end-65){return BadHeader("QuantExtent");}const id=data[q] as int32;q+=1;if(id>3||qPresent[id]!=0){return BadHeader("UnsupportedQuant");}qPresent[id]=1;
-                for i in 0..64{const v=data[q+i] as int32;if(v==0){return BadHeader("ZeroQuant");}quant[id*64+zz.Get(i)]=v;}q+=64;
-            }
-        }else if(marker==221){
-            if(haveDri||length!=4){return BadHeader("RestartInterval");}haveDri=true;restartInterval=U16(data,p);
-        }else if(marker==196){
-            if(p==end){return BadHeader("HuffmanExtent");}var q=p;while(q<end){
-                if(q>end-17){return BadHeader("HuffmanExtent");}const tag=data[q] as int32;q+=1;const kind=tag/16;const id=tag%16;
-                if(kind>1||id>3){return BadHeader("HuffmanId");}const table=kind*4+id;if(present[table]!=0){return BadHeader("DuplicateHuffman");}present[table]=1;
-                var total:int32=0;var code:int32=0;
-                for i in 0..16{
-                    const n=data[q+i] as int32;if(n>256-total||code+n>JpegMath.Pow2(i+1)-1){return BadHeader("HuffmanCode");}
-                    const k=table*16+i;counts[k]=n;first[k*2]=code/256;first[k*2+1]=code%256;offsets[k*2]=total/256;offsets[k*2+1]=total%256;total+=n;code=(code+n)*2;
-                }
-                q+=16;if(total<1||total>end-q){return BadHeader("HuffmanExtent");}
-                const seen=Bytes.New(256);for i in 0..total{const symbol=data[q+i] as int32;if(seen[symbol]!=0){return BadHeader("DuplicateHuffmanSymbol");}seen[symbol]=1;
-                    if((kind==0&&symbol>11)||(kind==1&&symbol!=0&&symbol!=240&&(symbol%16==0||symbol%16>10))){return BadHeader("HuffmanSymbol");}symbols[table*256+i]=symbol;
-                }q+=total;
-            }
-        }else if(marker==192){
-            if(components!=0||length<11||data[p]!=8){return BadHeader("UnsupportedFrame");}
-            h=U16(data,p+1);w=U16(data,p+3);components=data[p+5] as int32;
-            if(w<1||w>16384||h<1||h>16384||(w as int64)*(h as int64)>maxPixels||(components!=1&&components!=3)||length!=8+3*components){return BadHeader("FrameExtent");}
-            for i in 0..components{const q=p+6+i*3;const samp=data[q+1] as int32;const qid=data[q+2] as int32;if(data[q] as int32!=i+1||qid>3){return BadHeader("ComponentIdentity");}qids[i]=qid;
-                if(i==0){sx=samp/16;sy=samp%16;if((sx!=1&&sx!=2)||(sy!=1&&sy!=2)||(sx==1&&sy==2)||(components==1&&(sx!=1||sy!=1))){return BadHeader("UnsupportedSampling");}}
-                else if(samp!=17){return BadHeader("UnsupportedSampling");}
-            }
-        }else if(marker==218){
-            if(components==0||(components==3&&!jfif)||length!=6+2*components||data[p] as int32!=components){return BadHeader("UnsupportedScan");}
-            for i in 0..components{const q=p+1+2*i;const tag=data[q+1] as int32;const did=tag/16;const aid=tag%16;
-                if(data[q] as int32!=i+1||did>3||aid>3||present[did]==0||present[4+aid]==0||qPresent[qids[i] as int32]==0){return BadHeader("ScanTables");}dc[i]=did;ac[i]=4+aid;
-            }
-            if(data[end-3]!=0||data[end-2]!=63||data[end-1]!=0){return BadHeader("UnsupportedSpectralScan");}
-            return new Header{Ok:true,Error:"",Width:w,Height:h,Components:components,SX:sx,SY:sy,At:end,RestartInterval:restartInterval,ExifOrientation:orientation,Quant:quant,QIds:qids,DCIds:dc,ACIds:ac,Counts:counts,First:first,Offsets:offsets,Symbols:symbols};
-        }else{return BadHeader("UnsupportedMarker");}
-        at=end;
-    }
-    return BadHeader("MissingScan");
-}
+fn Parse(data:bytes,maxPixels:int64)->Header{const h=NewHeader();h.Next(data,maxPixels,false);return h;}
 fn RoundSigned(v:int64,den:int64)->int64{if(v<0){return -((-v+den/2)/den);}return (v+den/2)/den;}
 fn Clip(v:int64)->int32{if(v<0){return 0;}if(v>255){return 255;}return v as int32;}
 fn Scratch()->List<int64>{const out:List<int64> = List.New();for i in 0..64{out.Push(0);}return out;}
 class Decoder{
     At:int32;Bits:int32;Acc:int32;Ok:bool;DC0:int32;DC1:int32;DC2:int32;
-    Coeff:List<int64>;Work:List<int64>;Block:bytes;
+    Coeff:List<int64>;Work:List<int64>;Block:bytes;Values:bytes;EobRun:int32;
     pub fn Read(raw:bytes,width:int32)->int32{
         if(!self.Ok||width<0||width>16){self.Ok=false;return 0;}if(width==0){return 0;}
         while(self.Bits<width){
@@ -123,6 +138,9 @@ class Decoder{
             const n=s%16;const run=s/16;if(n<1||n>10||run>=64-k){self.Ok=false;return;}
             k+=run;const v=self.Signed(raw,n);if(!self.Ok||v==0){self.Ok=false;return;}const pos=zz.Get(k);self.Coeff.Set(pos,(v as int64)*(h.Quant[qt+pos] as int64));hasAc=true;k+=1;
         }
+        self.Transform(basis,hasAc);
+    }
+    pub fn Transform(basis:[int32],hasAc:bool){
         // All-zero AC exactly matches the same separable DC basis. No
         // extra transform work for flat blocks or alternate rounding.
         if(!hasAc){const q=self.Coeff.Get(0)*(basis.Get(0) as int64)*(basis.Get(0) as int64);const sample=Clip(RoundSigned(q,268435456)+128);for i in 0..64{self.Block[i]=sample;}return;}
@@ -130,6 +148,42 @@ class Decoder{
         // Max coefficient 2048*255, first sum <2^36, second <2^53.
         for v in 0..8{for x in 0..8{var sum:int64=0;for u in 0..8{sum+=self.Coeff.Get(v*8+u)*(basis.Get(u*8+x) as int64);}self.Work.Set(v*8+x,sum);}}
         for y in 0..8{for x in 0..8{var sum:int64=0;for v in 0..8{sum+=self.Work.Get(v*8+x)*(basis.Get(v*8+y) as int64);}self.Block[y*8+x]=Clip(RoundSigned(sum,268435456)+128);}}
+    }
+    // Quantized signed 16-bit little-endian coefficients, zero-filled owned storage.
+    pub fn Store(block:int32,k:int32,value:int32){
+        const at=(block*64+k)*2;var u=value;if(u<0){u+=65536;}self.Values[at]=u%256;self.Values[at+1]=u/256;
+    }
+    pub fn ReadStored(block:int32,k:int32)->int32{
+        const at=(block*64+k)*2;const u=(self.Values[at] as int32)+(self.Values[at+1] as int32)*256;if(u>=32768){return u-65536;}return u;
+    }
+    // Ah=Al=0 only. DC differential and AC spectral EOB runs share
+    // this decoder's exact stuffed bitreader and Huffman tables.
+    pub fn Spectral(raw:bytes,h:Header,c:int32,block:int32,zz:[int32]){
+        if(!self.Ok){return;}
+        if(h.SpectralStart==0){
+            const n=self.Symbol(raw,h,h.DCIds[c] as int32);if(!self.Ok||n>11){self.Ok=false;return;}
+            var prev=self.DC0;if(c==1){prev=self.DC1;}else if(c==2){prev=self.DC2;}
+            const value=prev+self.Signed(raw,n);if(!self.Ok||value< -2048||value>2047){self.Ok=false;return;}
+            if(c==0){self.DC0=value;}else if(c==1){self.DC1=value;}else{self.DC2=value;}self.Store(block,0,value);return;
+        }
+        if(self.EobRun>0){self.EobRun-=1;return;}
+        var k=h.SpectralStart;const end=h.SpectralEnd;
+        while(k<=end){
+            const sym=self.Symbol(raw,h,h.ACIds[c] as int32);if(!self.Ok){return;}const n=sym%16;const run=sym/16;
+            if(n==0){
+                if(run==15){if(end-k+1<16){self.Ok=false;return;}k+=16;continue;}
+                self.EobRun=JpegMath.Pow2(run)+self.Read(raw,run)-1;return;
+            }
+            if(n>10||run>end-k){self.Ok=false;return;}k+=run;const value=self.Signed(raw,n);if(!self.Ok||value==0){self.Ok=false;return;}self.Store(block,zz.Get(k),value);k+=1;
+        }
+    }
+    pub fn Materialize(h:Header,c:int32,block:int32,basis:[int32]){
+        const qt=(h.QIds[c] as int32)*64;var hasAc=false;
+        for k in 0..64{const v=self.ReadStored(block,k);self.Coeff.Set(k,(v as int64)*(h.Quant[qt+k] as int64));if(k>0&&v!=0){hasAc=true;}}
+        self.Transform(basis,hasAc);
+    }
+    pub fn ScanEnd(raw:bytes)->bool{
+        return self.Ok&&self.EobRun==0&&self.Bits<=7&&self.Acc==JpegMath.Pow2(self.Bits)-1&&self.At<=raw.Len()-2&&raw[self.At]==255&&raw[self.At+1]!=0;
     }
     // Only at a checked MCU boundary. No entropy scanner or marker recovery.
     pub fn Restart(raw:bytes,expected:int32)->bool{
@@ -159,7 +213,7 @@ pub fn DecodeJpeg(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)-
     const yn=(yw as int64)*(yh as int64);const cn=(cw as int64)*(ch as int64);
     if(yn>8388608||cn>4194304||yn+2*cn>12582912){return Bad("PlaneLimit");}
     const yplane=Bytes.New(yn as int32);var cb=Bytes.New(0);var cr=Bytes.New(0);if(h.Components==3){cb=Bytes.New(cn as int32);cr=Bytes.New(cn as int32);}
-    const d=new Decoder{At:h.At,Bits:0,Acc:0,Ok:true,DC0:0,DC1:0,DC2:0,Coeff:Scratch(),Work:Scratch(),Block:Bytes.New(64)};
+    const d=new Decoder{At:h.At,Bits:0,Acc:0,Ok:true,DC0:0,DC1:0,DC2:0,Coeff:Scratch(),Work:Scratch(),Block:Bytes.New(64),Values:Bytes.New(0),EobRun:0};
     const zz=JpegMath.Zigzag();const basis=JpegMath.Basis();
     for my in 0..rows{for mx in 0..cols{
         const mcu=my*cols+mx;
@@ -173,6 +227,9 @@ pub fn DecodeJpeg(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)-
         }
     }}
     if(!d.End(data)){return Bad("EntropyEoi");}
+    return Compose(h,yplane,cb,cr,yw,cw);
+}
+fn Compose(h:Header,yplane:bytes,cb:bytes,cr:bytes,yw:int32,cw:int32)->JpegDecoded{
     const out=Bytes.New(h.Width*h.Height*4);const actualCw=(h.Width+h.SX-1)/h.SX;const actualCh=(h.Height+h.SY-1)/h.SY;
     for y in 0..h.Height{for x in 0..h.Width{const yy=yplane[y*yw+x] as int64;var r=yy;var g=yy;var b=yy;
         if(h.Components==3){const u=Chroma(cb,cw,actualCw,actualCh,x,y,h.SX,h.SY) as int64-128;const v=Chroma(cr,cw,actualCw,actualCh,x,y,h.SX,h.SY) as int64-128;
@@ -181,4 +238,66 @@ pub fn DecodeJpeg(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)-
         const at=(y*h.Width+x)*4;out[at]=Clip(r);out[at+1]=Clip(g);out[at+2]=Clip(b);out[at+3]=255;
     }}
     return new JpegDecoded{Ok:true,Error:"",Data:out,Width:h.Width,Height:h.Height,Components:h.Components,SamplingX:h.SX,SamplingY:h.SY,ExifOrientationPresent:h.ExifOrientation!=0,ExifOrientation:h.ExifOrientation};
+}
+
+// SOF2 spectral selection without successive approximation. Every component
+// must supply each coefficient band once; all scan work is explicitly bounded.
+pub fn DecodeJpegProgressive(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32,maxCoefficientBytes:int32,maxScanWork:int64)->JpegDecoded{
+    if(maxPixels<1||maxPixels>4194304||maxInputBytes<4||maxInputBytes>33554432||maxMcus<1||maxMcus>65536||maxCoefficientBytes<128||maxCoefficientBytes>33554432||maxScanWork<1||maxScanWork>67108864){return Bad("InvalidLimit");}
+    if(data.Len()<4||data.Len()>maxInputBytes||data[0]!=255||data[1]!=216){return Bad("JpegHeaderOrLimit");}
+    const h=NewHeader();if(!h.Next(data,maxPixels,true)){return Bad(h.Error);}
+    const cols=(h.Width+8*h.SX-1)/(8*h.SX);const rows=(h.Height+8*h.SY-1)/(8*h.SY);const mcus=(cols as int64)*(rows as int64);if(mcus>maxMcus as int64){return Bad("McuLimit");}
+    const yw=cols*8*h.SX;const yh=rows*8*h.SY;const cw=cols*8;const ch=rows*8;
+    const yn=(yw as int64)*(yh as int64);const cn=(cw as int64)*(ch as int64);const total=yn+((h.Components-1) as int64)*cn;
+    if(yn>8388608||cn>4194304||total>12582912||total*2>maxCoefficientBytes as int64){return Bad("CoefficientLimit");}
+    // Coverage is complete by contract: at least one visit per coefficient
+    // of each actual nonpadding block, before allocating coefficient storage.
+    const actualYBlocks=(((h.Width+7)/8) as int64)*(((h.Height+7)/8) as int64);
+    const minimum=(actualYBlocks+((h.Components-1) as int64)*mcus)*64;
+    if(minimum>maxScanWork){return Bad("ScanWorkLimit");}
+    const yBlocks=(yn/64) as int32;const cBlocks=(cn/64) as int32;const yStride=yw/8;const cStride=cw/8;
+    const zz=JpegMath.Zigzag();const basis=JpegMath.Basis();const coverage=Bytes.New(3*64);
+    const d=new Decoder{At:h.At,Bits:0,Acc:0,Ok:true,DC0:0,DC1:0,DC2:0,Coeff:Scratch(),Work:Scratch(),Block:Bytes.New(64),Values:Bytes.New((total*2) as int32),EobRun:0};
+    var used:int64=0;
+    while(!h.Eoi){
+        const ns=h.ScanCount; // global scan count bounded by shared segment cap.
+        if(ns<1||ns>128){return Bad("ScanLimit");}
+        // Count exact scan components (ScanIds has three slots).
+        const count=h.ActiveComponents;var gridX=cols;var gridY=rows;var perMcu:int32=0;
+        for i in 0..count{
+            const c=h.ScanIds[i] as int32;
+            if(h.SpectralStart>0&&coverage[c*64]==0){return Bad("MissingDcScan");}
+            for k in h.SpectralStart..h.SpectralEnd+1{if(coverage[c*64+k]!=0){return Bad("DuplicateSpectralBand");}}
+            if(c==0){perMcu+=h.SX*h.SY;}else{perMcu+=1;}
+        }
+        if(count==1){
+            const c=h.ScanIds[0] as int32;if(c==0){gridX=(h.Width+7)/8;gridY=(h.Height+7)/8;}
+            else{gridX=(h.Width+8*h.SX-1)/(8*h.SX);gridY=(h.Height+8*h.SY-1)/(8*h.SY);}perMcu=1;
+        }
+        const scanBlocks=(gridX as int64)*(gridY as int64)*(perMcu as int64);
+        const cost=scanBlocks*((h.SpectralEnd-h.SpectralStart+2) as int64);if(cost>maxScanWork-used){return Bad("ScanWorkLimit");}used+=cost;
+        for i in 0..count{const c=h.ScanIds[i] as int32;for k in h.SpectralStart..h.SpectralEnd+1{coverage[c*64+k]=1;}}
+        for my in 0..gridY{for mx in 0..gridX{
+            const mcu=my*gridX+mx;
+            if(h.RestartInterval>0&&mcu>0&&mcu%h.RestartInterval==0){if(d.EobRun!=0||!d.Restart(data,(mcu/h.RestartInterval-1)%8)){return Bad("RestartMarker");}}
+            for i in 0..count{
+                const c=h.ScanIds[i] as int32;var sx:int32=1;var sy:int32=1;var stride=cStride;var base=yBlocks;
+                if(c==0){stride=yStride;base=0;if(count>1){sx=h.SX;sy=h.SY;}}else if(c==2){base=yBlocks+cBlocks;}
+                for by in 0..sy{for bx in 0..sx{const block=base+(my*sy+by)*stride+mx*sx+bx;d.Spectral(data,h,c,block,zz);if(!d.Ok){return Bad("ProgressiveEntropy");}}}
+            }
+        }}
+        if(!d.ScanEnd(data)){return Bad("SpectralScanEnd");}
+        h.At=d.At;if(!h.Next(data,maxPixels,true)){return Bad(h.Error);}
+        d.At=h.At;d.Bits=0;d.Acc=0;d.DC0=0;d.DC1=0;d.DC2=0;d.EobRun=0;
+    }
+    for c in 0..h.Components{for k in 0..64{if(coverage[c*64+k]!=1){return Bad("IncompleteSpectralBands");}}}
+    const yplane=Bytes.New(yn as int32);var cb=Bytes.New(0);var cr=Bytes.New(0);if(h.Components==3){cb=Bytes.New(cn as int32);cr=Bytes.New(cn as int32);}
+    for by in 0..yh/8{for bx in 0..yw/8{
+        d.Materialize(h,0,by*yStride+bx,basis);for y in 0..8{for x in 0..8{yplane[(by*8+y)*yw+bx*8+x]=d.Block[y*8+x];}}
+    }}
+    if(h.Components==3){for by in 0..ch/8{for bx in 0..cw/8{
+        d.Materialize(h,1,yBlocks+by*cStride+bx,basis);for y in 0..8{for x in 0..8{cb[(by*8+y)*cw+bx*8+x]=d.Block[y*8+x];}}
+        d.Materialize(h,2,yBlocks+cBlocks+by*cStride+bx,basis);for y in 0..8{for x in 0..8{cr[(by*8+y)*cw+bx*8+x]=d.Block[y*8+x];}}
+    }}}
+    return Compose(h,yplane,cb,cr,yw,cw);
 }
