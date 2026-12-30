@@ -16,3 +16,5 @@
 wang test libraries/wang-image/tests/*.test.wang
 wang test --native libraries/wang-image/tests/*.test.wang
 ```
+
+Canonical Pascal entry `src/Image.wang`, current strict stock0 compiler 19f2689062bb ownership0 and focused VM/native 1/1 each. Prior source pins/receipts historical.
