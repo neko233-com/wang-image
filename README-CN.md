@@ -136,7 +136,7 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 
 官方 Wang1.0.11 Apple ARM64 CWANG=0，严格310函数17模块零诊断；16个测试文件，VM/WBC/Native 各69/69（实际207项，无跳过或不支持），原始汇总凭据SHA256 `ee19e819a0ea94c3bce6a476a3a4fad9b39b43335f09ae5228f7c380c933a65a`。源码范围：明确BMP24/V4 RGBA32、非隔行本身RGBA8 PNG、真彩TGA type2/10编解码；GIF静态及有界动画游标解码；Baseline JPEG灰度/JFIF解码（精确DRI/RST及显式方向元数据）和RGB24 444编码；VP8L字面编码及有界四种逆变换/最多128空间组解码；自有紧密RGBA8裁剪、方向和alpha正确缩放。旧v0.3.0不改；不宣称完整JPEG/WebP/GIF、渐进JPEG、VP8有损/VP8X/动画、GIF编码、PNG调色板/其他颜色/APNG/隔行、ICC、大图吞吐或其他平台。独立维护者验证见各节，运行时无外部依赖；标签安装独立消费者是单独发布关卡。
 
-## TIFF6 Classic 无压缩条带（开发源码）
+## TIFF6 Classic 初始无压缩条带（历史开发阶段）
 
 `DecodeTiff(data,maxPixels,maxInputBytes,maxStrips)` 支持单IFD、严格已知标签顺序、大小端、8位 chunky 黑/白灰度、RGB及明确非预乘RGBA、无压缩且物理条带顺序递增不重叠。像素上限4,194,304、输入32MiB、条带4096，输出分配前完整范围/元数据重叠验证。方向1–8仅元数据不隐式旋转；原始顺序RGBA8独立输出保存透明隐藏RGB。拒绝其他压缩、调色板/平面/瓦片、预乘Alpha、BigTIFF/多IFD、ICC/未知标签及任意物理条带顺序，不宣称完整TIFF或自动格式识别。依据TIFF6.0公开规范。实际官方Wang1.0.11 Mac ARM64 CWANG=0 strict零诊断25函数2模块，独立17项各Source/WBC/native共51，独立合成FFmpeg维护者工具5个完整RGBA逐字节一致，无运行时外部依赖、其他平台或吞吐承诺；旧v0.4.0不变。
 
@@ -155,3 +155,7 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## JPEG SOF2 逐次逼近（开发源码）
 
 同一`DecodeJpegProgressive`现支持受限8位Huffman灰度/JFIF444/422/420的Ah/Al初始与逐位逼近；每分量完整不重叠初始频带、相邻精度直到Al=0，缺失/重排/未初始化逼近拒绝，无部分预览。共享有符号16位系数、DC差分与低位、AC已有幅值修正/新符号/ZRL/EOBRUN、重启/标记/表边界及原有IDCT/色度重建；原32MiB系数与67,108,864扫描工作限额，逼近工作加倍计费，单固定DRI以及保守表/布局。无算术/12位/CMYK/ICC或完整通用JPEG、其他平台和吞吐承诺。实际Wang1.0.11 Mac ARM64 CWANG=0 strict343/19零诊断，新10+频谱12+旧baseline16各Source/WBC/native共114，无跳过或不支持。三个历史上拒绝合法默认逐次逼近的用例明确改为非法Ah/Al关系拒绝，新的合法默认三项独立正测试。实际cjpeg3.2.2默认376字节灰度6扫描、791字节444/773字节420重启各10扫描，Wang baseline/渐进逐字节一致，独立djpeg及FFmpeg各自两种流完全一致；对居中djpeg RGB MAE0.0131/0.0566/0.0937最大1/2/2，之前高频420对FFmpeg重建差异保留。独立手工174/175/163字节负DC/新AC符号、16零ZRL与两块EOBRUN逼近，三个完整RGBA对djpeg逐字节一致，FFmpeg自身baseline/渐进一致；无效EOB越界、精度/顺序与缺失逼近拒绝。无外部运行时，旧v0.4.0不变。
+
+## TIFF6 PackBits 条带（开发源码）
+
+同一`DecodeTiff`增加压缩32773，仍为Classic单IFD、顺序条带、8位chunky灰/RGB/明确非预乘RGBA。有界按行literal1–128/repeat2–128/-128空操作，同一解析器预检与解码，输出不跨行、行长度与条带输入精确消费（允许末尾仅空操作）。全部元数据/条带范围不重叠及压缩行预检后分配输出，单行复用缓冲最多65,536字节；原压缩1与32773共享唯一颜色转换，保持像素4,194,304/输入32MiB/条带4096及不旋转方向元数据。无LZW/Deflate/瓦片/调色板/预乘Alpha/BigTIFF/ICC或通用TIFF和吞吐承诺。实际Wang1.0.11 Mac ARM64 CWANG=0 package strict350/19零诊断，新9公开PackBits+旧直接17及公开2，各Source/WBC/native共84无跳过。独立合成310/440/489字节大小端灰/RGB/非预乘RGBA含重复/字面/空操作及末尾短条带，维护者FFmpeg三例完整RGBA含Alpha逐字节一致。非法跨行/截断/无输出/多余输出明确拒绝，旧无压缩回归不变；无运行时外部依赖，旧v0.4.0不变。

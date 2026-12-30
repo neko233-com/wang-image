@@ -1,4 +1,4 @@
-// Original bounded TIFF 6.0 classic uncompressed chunky strip decoder.
+// Original bounded TIFF 6.0 classic uncompressed/PackBits chunky strip decoder.
 // Single IFD; 8-bit grayscale/RGB/explicit unassociated RGBA, stored order.
 pub class TiffDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;HasAlpha:bool;Photometric:int32;Orientation:int32;OrientationPresent:bool;}
 fn Bad(code:string)->TiffDecoded{return new TiffDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,HasAlpha:false,Photometric:0,Orientation:0,OrientationPresent:false};}
@@ -8,6 +8,38 @@ fn Unit(kind:int32)->int32{if(kind==2){return 1;}if(kind==3){return 2;}if(kind==
 fn Number(data:bytes,p:int32,kind:int32,little:bool)->int64{if(kind==3){return U16(data,p,little) as int64;}return U32(data,p,little);}
 fn Overlap(a:int64,b:int64,c:int64,d:int64)->bool{return a<d&&c<b;}
 fn SafeText(data:bytes,at:int32,n:int32)->bool{if(n<1||n>4096||data[at+n-1]!=0){return false;}for i in 0..n-1{const v=data[at+i];if(v<32||v>126){return false;}}return true;}
+// TIFF6 PackBits packet grammar. One run may not cross a row boundary.
+// The same bounded parser is used for preflight and decode; -128 is a noop.
+class PackBitsReader{
+    At:int32;End:int32;Run:int32;LiteralAt:int32;Repeated:bool;Value:int32;
+    pub fn Reset(at:int32,count:int32){self.At=at;self.End=at+count;self.Run=0;self.LiteralAt=0;self.Repeated=false;self.Value=0;}
+    pub fn Next(raw:bytes,remaining:int32)->bool{
+        while(self.At<self.End&&raw[self.At]==128){self.At+=1;}
+        if(remaining<1||self.At>=self.End){return false;}const control=raw[self.At] as int32;self.At+=1;
+        if(control<128){
+            const count=control+1;if(count>remaining||count>self.End-self.At){return false;}
+            self.Run=count;self.Repeated=false;self.LiteralAt=self.At;self.At+=count;return true;
+        }
+        const count=257-control;if(count>remaining||self.At>=self.End){return false;}
+        self.Run=count;self.Repeated=true;self.Value=raw[self.At] as int32;self.At+=1;return true;
+    }
+    pub fn Byte(raw:bytes,index:int32)->int32{if(self.Repeated){return self.Value;}return raw[self.LiteralAt+index] as int32;}
+    pub fn Finish(raw:bytes)->bool{while(self.At<self.End&&raw[self.At]==128){self.At+=1;}return self.At==self.End;}
+    pub fn CheckRows(data:bytes,rowBytes:int32,rowCount:int32)->bool{
+        for y in 0..rowCount{var left=rowBytes;while(left>0){if(!self.Next(data,left)){return false;}left-=self.Run;}}
+        return self.Finish(data);
+    }
+}
+fn NewPackBits(at:int32,count:int32)->PackBitsReader{return new PackBitsReader{At:at,End:at+count,Run:0,LiteralAt:0,Repeated:false,Value:0};}
+// One existing colour conversion for both raw and compressed rows.
+// Exclusive destination owner, same stored sample order and alpha policy.
+fn WriteRow(var out:bytes,data:bytes,at:int32,dst:int32,width:int32,samples:int32,photo:int32){
+    for xx in 0..width{const q=at+xx*samples;const to=dst+xx*4;
+        var r=data[q] as int32;var g=r;var b=r;var a:int32=255;
+        if(photo==0){r=255-r;g=r;b=r;}else if(photo==2){g=data[q+1] as int32;b=data[q+2] as int32;if(samples==4){a=data[q+3] as int32;}}
+        out[to]=r;out[to+1]=g;out[to+2]=b;out[to+3]=a;
+    }
+}
 // The accepted physical strip order is ascending and nonoverlapping. TIFF
 // permits arbitrary physical strip order, which this bounded profile refuses.
 pub fn DecodeTiff(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32)->TiffDecoded{
@@ -37,7 +69,7 @@ pub fn DecodeTiff(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32
         else if(tag==270||tag==305||tag==306||tag==315||tag==33432){if(kind!=2||!SafeText(data,at,n as int32)){return Bad("TextTag");}}
         else{return Bad("UnsupportedTag");}
     }
-    if(width<1||width>16384||height<1||height>16384||width*height>maxPixels||compression!=1||rows<1||orientation<1||orientation>8){return Bad("UnsupportedGeometryOrCompression");}
+    if(width<1||width>16384||height<1||height>16384||width*height>maxPixels||(compression!=1&&compression!=32773)||rows<1||orientation<1||orientation>8){return Bad("UnsupportedGeometryOrCompression");}
     if(photo==0||photo==1){if(samples!=1||extra!= -1){return Bad("UnsupportedGray");}}
     else if(photo==2){if((samples!=3&&samples!=4)||(samples==3&&extra!= -1)||(samples==4&&extra!=2)){return Bad("UnsupportedRgbAlpha");}}
     else{return Bad("UnsupportedPhotometric");}
@@ -48,11 +80,23 @@ pub fn DecodeTiff(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32
     // Verify every strip before allocating the final pixels, including all
     // metadata/table overlap and exact final short-strip byte extent.
     for i in 0..strips as int32{const p=Number(data,offAt+i*offUnit,offType,little);const n=Number(data,countAt+i*countUnit,countType,little);var count=rows;if(count>height-row0){count=height-row0;}const exact=width*samples*count;
-        if(p<8||n!=exact||p>data.Len() as int64-n||p<priorEnd){return Bad("StripExtentOrOrder");}for j in 0..rangeStarts.Len(){if(Overlap(p,p+n,rangeStarts.Get(j),rangeEnds.Get(j))){return Bad("StripMetadataOverlap");}}priorEnd=p+n;row0+=count;
+        if(p<8||n<1||(compression==1&&n!=exact)||p>data.Len() as int64-n||p<priorEnd){return Bad("StripExtentOrOrder");}for j in 0..rangeStarts.Len(){if(Overlap(p,p+n,rangeStarts.Get(j),rangeEnds.Get(j))){return Bad("StripMetadataOverlap");}}priorEnd=p+n;row0+=count;
     }
-    const out=Bytes.New((width*height*4) as int32);var dst:int32=0;row0=0;
-    for i in 0..strips as int32{const p=Number(data,offAt+i*offUnit,offType,little) as int32;var count=rows;if(count>height-row0){count=height-row0;}const pixels=(width*count) as int32;
-        for j in 0..pixels{const q=p+j*(samples as int32);var r=data[q] as int32;var g=r;var b=r;var a:int32=255;if(photo==0){r=255-r;g=r;b=r;}else if(photo==2){g=data[q+1] as int32;b=data[q+2] as int32;if(samples==4){a=data[q+3] as int32;}}out[dst]=r;out[dst+1]=g;out[dst+2]=b;out[dst+3]=a;dst+=4;}row0+=count;
+    const rowBytes=(width*samples) as int32;const reader=NewPackBits(0,0);
+    if(compression==32773){row0=0;for i in 0..strips as int32{
+        const p=Number(data,offAt+i*offUnit,offType,little) as int32;const n=Number(data,countAt+i*countUnit,countType,little) as int32;
+        var count=rows;if(count>height-row0){count=height-row0;}reader.Reset(p,n);if(!reader.CheckRows(data,rowBytes,count as int32)){return Bad("PackBitsRowExtent");}row0+=count;
+    }}
+    var out=Bytes.New((width*height*4) as int32);row0=0;
+    const packed=compression==32773;var scratch=Bytes.New(0);if(packed){scratch=Bytes.New(rowBytes);}
+    for i in 0..strips as int32{const p=Number(data,offAt+i*offUnit,offType,little) as int32;const n=Number(data,countAt+i*countUnit,countType,little) as int32;var count=rows;if(count>height-row0){count=height-row0;}
+        if(packed){reader.Reset(p,n);}
+        for yy in 0..count as int32{
+            const dst=((row0+yy as int64)*width*4) as int32;
+            if(packed){var pos:int32=0;while(pos<rowBytes){if(!reader.Next(data,rowBytes-pos)){return Bad("PackBitsRowExtent");}for k in 0..reader.Run{scratch[pos+k]=reader.Byte(data,k);}pos+=reader.Run;}
+                WriteRow(out,scratch,0,dst,width as int32,samples as int32,photo as int32);
+            }else{WriteRow(out,data,p+yy*rowBytes,dst,width as int32,samples as int32,photo as int32);}
+        }if(packed&&!reader.Finish(data)){return Bad("PackBitsRowExtent");}row0+=count;
     }
     return new TiffDecoded{Ok:true,Error:"",Data:out,Width:width as int32,Height:height as int32,HasAlpha:samples==4,Photometric:photo as int32,Orientation:orientation as int32,OrientationPresent:orientationPresent};
 }

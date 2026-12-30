@@ -91,10 +91,12 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
 
 - v0.4.0 exact source candidate qualification: official Wang1.0.11 Mac ARM64 CWANG=0 strict310/17, all16 files 69 each Source/WBC/native; exact locked source receipt above, separate immutable tag-installed consumer before release. Prior v0.3.0 immutable. Respect bounded codec subsets and explicit unsupported, developer-only external references, no runtime external program or other-platform/performance claim.
 
-- TIFF classic `DecodeTiff` is explicit uncompressed single-IFD 8-bit gray/RGB/unassociated RGBA, ordered strips and strict bounds/nonoverlap; orientation metadata only. Do not claim generic TIFF, compressed/associated alpha/BigTIFF/ICC or automatic sniff. Retain independent five synthetic complete RGBA fixtures and exact malformed tests; no external runtime.
+- TIFF classic `DecodeTiff` initial uncompressed single-IFD 8-bit gray/RGB/unassociated RGBA, ordered strips and strict bounds/nonoverlap; orientation metadata only. Do not claim generic TIFF, compressed/associated alpha/BigTIFF/ICC or automatic sniff. Retain independent five synthetic complete RGBA fixtures and exact malformed tests; no external runtime.
 
 - Historical initial SOF2 Ah=Al0 profile shares baseline parser/reader/IDCT and centered chroma; bounded complete band/EOB/restart and no partial preview or arbitrary progressive claim in that initial scope. Retain exact 12+16 regression and independent djpeg/FFmpeg reconstruction differences; no external runtime.
 
 - APNG `NewApngAnimation` strict default-included intrinsic RGBA8, exact chunk CRC/seq/geometry/count, bounded per-frame minimal PNG via sole existing PngCodec, detached canvas/source/affected PREVIOUS backup and explicit code-value SOURCE/OVER/disposal. Delays/loop metadata only; no excluded default/ancillary/ICC/other pixels, encoding or external runtime claim. Preserve independent four exact RGBA scenes and malformed/work checks.
 
 - Current explicit SOF2 `DecodeJpegProgressive` adds bounded ordered Ah/Al successive approximation through full Al0 using the same coefficient/entropy/IDCT authority. Preserve DC signed low bit, AC existing magnitude/new sign/ZRL/EOBRUN/restart, complete coverage and exact independent default/hand cases; no partial preview, general JPEG, arithmetic/12-bit/ICC or external runtime. Current 10+12+16 ×3 actual scope.
+
+- Current TIFF classic `DecodeTiff` also admits compression32773 PackBits on the same bounded profile. Shared per-row preflight/decode parser, literal/repeat/no-op exact row/strip consumption and sole row color conversion; no LZW/Deflate/tiles/other TIFF claim. Retain new9 + prior19 ×3 and independent all3 complete compressed RGBA, no external runtime.

@@ -130,7 +130,7 @@ pub fn CropRgba8(rgba:bytes,w:int32,h:int32,left:int32,top:int32,width:int32,hei
 pub fn OrientRgba8(rgba:bytes,w:int32,h:int32,turns:int32,flipX:bool,flipY:bool,maxPixels:int64,maxBytes:int32)->ImageTransform.Transformed{return ImageTransform.OrientRgba8(rgba,w,h,turns,flipX,flipY,maxPixels,maxBytes);}
 pub fn ResizeRgba8(rgba:bytes,w:int32,h:int32,dw:int32,dh:int32,mode:int32,maxPixels:int64,maxBytes:int32)->ImageTransform.Transformed{return ImageTransform.ResizeRgba8(rgba,w,h,dw,dh,mode,maxPixels,maxBytes);}
 
-// Bounded classic TIFF6 uncompressed strip decode; orientation returned as metadata.
+// Bounded classic TIFF6 uncompressed/PackBits strip decode; orientation returned as metadata.
 pub fn DecodeTiff(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32)->Tiff.TiffDecoded{return Tiff.DecodeTiff(data,maxPixels,maxInputBytes,maxStrips);}
 
 // Explicit bounded SOF2 spectral selection and successive approximation.
