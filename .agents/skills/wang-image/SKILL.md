@@ -8,12 +8,12 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.6.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.7.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
 - Read `wang.toml`, `src/Image.wang`, and `README.md` before implementing a consumer; exact signatures and limitations live there. Relative imports are case-sensitive.
-- For a new consumer, the immutable-tag descriptor for this release, after qualification, is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.6.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
+- For a new consumer, the immutable-tag descriptor for this release, after qualification, is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.7.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
 
 ## Choose the API
 
@@ -114,3 +114,5 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
 - Development `Image.NewApngWriter` known full-canvas RGBA8 frame count (1–256), explicit SOURCE/NONE + rational delay, exact preallocated bounded encoded output32MiB and stock PNG/CRC/checked IDAT authority, current encoded PNG only and detached final full Slice. No partial publication on incomplete/cancel; invalid frame retryable, no raw history or zero-copy/file I/O/bitrate claim. Actual new4+APNG13+PNG2 ×3, independent full334B wire/three complete RGBA exact FFmpeg and4228B stored block boundary. No arbitrary APNG encoder/GIF/runtime external/hardware scope. Stable v0.6.0 unchanged.
 
 - Development `Image.NewGifIndexedWriter` explicit opaque indexed GIF89a, global RGB 2–256 power-of-two palette, known full canvas count1–256, caller index/centisecond delay/loop. Sole existing DecodeRaster retained, bounded inverse LZW 4096 codes/8192 epoch hash slots, exact delayed width/clear/EOI and subblocks, private current compression before commit, ≤16MiB output, detached Finish only. Actual new4+old9 ×3, independent117/138/12035B wires, 8192-pixel widths9–12/3 clears and exact external full RGBA; no implicit quantization/alpha/file I/O/throughput/runtime external. Stable v0.6.0 unchanged.
+
+- v0.7.0 exact aggregate qualification: official Wang1.0.11 Mac ARM64 CWANG=0, Git-only PATH/transport disabled, strict401/22 zero; all29 files170 each Source/WBC/native (510), zero failed/skipped/unsupported, receipt SHA256 `10fc520b294387e913ec9c79cb452b97e2059565c561b3892164cf5405e15b68`. New native full-canvas RGBA8 APNG and explicit opaque indexed GIF writer only; no implicit quantization/alpha, arbitrary encoder, throughput or external runtime. Separate exact installed tag consumer required for release; prior v0.6.0 immutable.
