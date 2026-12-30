@@ -1,11 +1,12 @@
 import "../src/Image.wang" as Image;
+import "../src/Webp.wang" as Webp;
 fn Lz()->bytes{return Crypto.HexDecodeBytes("524946463c000000574542505650384c2f0000002f0340001000400210000000000000000000000000000000000000000000000000000000000000800000a0113d8b5400");}
 fn Cache()->bytes{return Crypto.HexDecodeBytes("524946463e000000574542505650384c310000002f0340001006002400010000000000000000000000000000000000000000000000000000000000000000006c44cf22fd0100");}
 @Test fn IndependentBackwardOverlapAndCache(){
  const l=Image.DecodeWebpLossless(Lz(),8,4096,100000);const c=Image.DecodeWebpLossless(Cache(),8,4096,100000);Assert(l.Ok&&c.Ok);AssertEq(l.Width,4);AssertEq(l.Height,2);Assert(l.HasAlpha&&c.HasAlpha);AssertEq(Crypto.HexEncode(l.Data),"1107670011076700110767001107670011076700110767001107670011076700");AssertEq(Crypto.HexEncode(c.Data),Crypto.HexEncode(l.Data));
 }
 @Test fn ExactExistingLiteralEncoder(){
- const pixels=Crypto.HexDecodeBytes("112765002e2e72404b357f80683c8cff");const e=Image.EncodeWebpLosslessRgba8(pixels,2,2,4,4096);Assert(e.Ok);
+ const pixels=Crypto.HexDecodeBytes("112765002e2e72404b357f80683c8cff");const e=Webp.EncodeWebpLosslessRgba8(pixels,2,2,4,4096);Assert(e.Ok);
  const d=Image.DecodeWebpLossless(e.Data,4,4096,100000);Assert(d.Ok);AssertEq(Crypto.HexEncode(d.Data),Crypto.HexEncode(pixels));
 }
 @Test fn RejectMalformedExtentAndUnadmittedTransform(){
@@ -17,3 +18,5 @@ fn Cache()->bytes{return Crypto.HexDecodeBytes("524946463e000000574542505650384c
 
 // RFC9649 §3.7.2.1.1 allows inefficient duplicate simple symbols.
 @Test fn DuplicateSimpleSymbolsAreOneEffectiveLeaf(){const r=Image.DecodeWebpLossless(Crypto.HexDecodeBytes("5249464616000000574542505650384c090000002f00000000d880880800"),1,4096,100000);Assert(r.Ok);AssertEq(Crypto.HexEncode(r.Data),"00010000");}
+
+@Test fn SubtractGreenWrapAndHiddenAlpha(){const r=Image.DecodeWebpLossless(Crypto.HexDecodeBytes("524946463c000000574542505650384c300000002f0340001005001200000000000000000000000000000000000000000000000000000000000000040400004da842a402"),8,4096,100000);Assert(r.Ok);Assert(r.HasAlpha);AssertEq(Crypto.HexEncode(r.Data),"03fa040003fa040003fa040003fa040003fa040003fa040003fa040003fa0400");}

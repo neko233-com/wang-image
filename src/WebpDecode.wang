@@ -1,5 +1,5 @@
 // Independent bounded RFC9649 lossless entropy/LZ/cache decoder.
-// Initial admission: simple VP8L container, one entropy group, no transforms.
+// Simple VP8L container; bounded four inverse transforms, one spatial group.
 pub class WebpDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;HasAlpha:bool;}
 fn Bad(code:string)->WebpDecoded{return new WebpDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,HasAlpha:false};}
 fn Pow(n:int32)->int64{var v:int64=1;for i in 0..n{v*=2;}return v;}
@@ -85,6 +85,35 @@ fn CacheSlot(out:bytes,at:int32,divisor:int64)->int32{
     const word=(out[at+3] as int64)*16777216+(out[at] as int64)*65536+(out[at+1] as int64)*256+out[at+2] as int64;
     return ((word*506832829)%4294967296/divisor) as int32;
 }
+class EntropyImage{Ok:bool;Error:string;Data:bytes;}
+fn EntropyBad(code:string)->EntropyImage{return new EntropyImage{Ok:false,Error:code,Data:Bytes.New(0)};}
+// Nested transform images omit the spatial meta-group flag. One common
+// bounded entropy decoder shares one bit cursor/work budget; no recursion.
+fn DecodeEntropy(data:bytes,r:Reader,w:int32,h:int32,spatial:bool)->EntropyImage{
+    if(w<1||w>16384||h<1||h>16384||(w as int64)*(h as int64)>4194304){return EntropyBad("EntropyGeometry");}
+    var cacheBits:int32=0;if(r.Read(data,1)==1){cacheBits=r.Read(data,4);if(cacheBits<1||cacheBits>11){return EntropyBad("CacheBits");}}
+    var cacheSize:int32=0;var divisor:int64=1;if(cacheBits>0){cacheSize=Pow(cacheBits) as int32;divisor=Pow(32-cacheBits);}
+    if(spatial&&r.Read(data,1)!=0){return EntropyBad("UnsupportedMetaGroups");}if(!r.Ok){return EntropyBad("EntropyHeader");}
+    const green=Tree(data,r,280+cacheSize);const red=Tree(data,r,256);const blue=Tree(data,r,256);const alpha=Tree(data,r,256);const distance=Tree(data,r,40);
+    if(!r.Ok||!green.Ok||!red.Ok||!blue.Ok||!alpha.Ok||!distance.Ok){return EntropyBad("HuffmanTree");}
+    const out=Bytes.New(w*h*4);const cache=Bytes.New(cacheSize*4);const plane=Plane();if(plane.Len()!=240){return EntropyBad("InternalDistanceMap");}
+    var at:int32=0;const total=w*h;
+    while(at<total){
+        if(!r.Spend(1)){return EntropyBad("WorkLimit");}const code=r.Symbol(data,green);if(!r.Ok){return EntropyBad("EntropySymbol");}
+        var count:int32=1;var dist:int32=0;
+        if(code>=256&&code<280){count=r.Prefix(data,code-256);const d=r.Prefix(data,r.Symbol(data,distance));dist=Distance(d,w,plane);if(!r.Ok||count<1||count>4096||count>total-at||dist<1||dist>at){return EntropyBad("InvalidBackwardReference");}}
+        if(!r.Spend(count as int64)){return EntropyBad("WorkLimit");}
+        for i in 0..count{
+            const dst=at*4;
+            if(code<256){const rr=r.Symbol(data,red);const bb=r.Symbol(data,blue);const aa=r.Symbol(data,alpha);if(!r.Ok||rr>255||bb>255||aa>255){return EntropyBad("Literal");}out[dst]=rr;out[dst+1]=code;out[dst+2]=bb;out[dst+3]=aa;}
+            else if(code<280){const from=(at-dist)*4;for j in 0..4{out[dst+j]=out[from+j];}}
+            else{const slot=code-280;if(slot>=cacheSize){return EntropyBad("ColorCacheIndex");}for j in 0..4{out[dst+j]=cache[slot*4+j];}}
+            if(cacheSize>0){const slot=CacheSlot(out,dst,divisor);for j in 0..4{cache[slot*4+j]=out[dst+j];}}
+            at+=1;
+        }
+    }
+    if(!r.Ok){return EntropyBad("EntropyExtent");}return new EntropyImage{Ok:true,Error:"",Data:out};
+}
 pub fn DecodeWebpLossless(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->WebpDecoded{
     if(maxPixels<1||maxPixels>4194304||maxInputBytes<25||maxInputBytes>33554432||maxWork<1||maxWork>500000000){return Bad("InvalidLimit");}
     if(data.Len()<25||data.Len()>maxInputBytes||U32(data,0)!=0x46464952||U32(data,4)!=data.Len() as int64-8||U32(data,8)!=0x50424557||U32(data,12)!=0x4c385056||data[20]!=47){return Bad("WebpHeader");}
@@ -93,30 +122,71 @@ pub fn DecodeWebpLossless(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork
     const r=new Reader{At:21,End:end,Bits:0,Acc:0,RemainingWork:maxWork,Ok:true};
     const w=r.Read(data,14)+1;const h=r.Read(data,14)+1;r.Read(data,1);const version=r.Read(data,3);
     if(!r.Ok||version!=0||(w as int64)*(h as int64)>maxPixels){return Bad("WebpDimensionsOrVersion");}
-    if(r.Read(data,1)!=0){return Bad("UnsupportedTransform");}
-    var cacheBits:int32=0;if(r.Read(data,1)==1){cacheBits=r.Read(data,4);if(cacheBits<1||cacheBits>11){return Bad("CacheBits");}}
-    var cacheSize:int32=0;var divisor:int64=1;if(cacheBits>0){cacheSize=Pow(cacheBits) as int32;divisor=Pow(32-cacheBits);}
-    if(r.Read(data,1)!=0){return Bad("UnsupportedMetaGroups");}if(!r.Ok){return Bad("EntropyHeader");}
-    const green=Tree(data,r,280+cacheSize);const red=Tree(data,r,256);const blue=Tree(data,r,256);const alpha=Tree(data,r,256);const distance=Tree(data,r,40);
-    if(!r.Ok||!green.Ok||!red.Ok||!blue.Ok||!alpha.Ok||!distance.Ok){return Bad("HuffmanTree");}
-    const out=Bytes.New(w*h*4);const cache=Bytes.New(cacheSize*4);const plane=Plane();if(plane.Len()!=240){return Bad("InternalDistanceMap");}
-    var at:int32=0;var hasAlpha=false;const total=w*h;
-    while(at<total){
-        if(!r.Spend(1)){return Bad("WorkLimit");}const code=r.Symbol(data,green);if(!r.Ok){return Bad("EntropySymbol");}
-        var count:int32=1;var dist:int32=0;
-        if(code>=256&&code<280){count=r.Prefix(data,code-256);const d=r.Prefix(data,r.Symbol(data,distance));dist=Distance(d,w,plane);if(!r.Ok||count<1||count>4096||count>total-at||dist<1||dist>at){return Bad("InvalidBackwardReference");}}
-        if(!r.Spend(count as int64)){return Bad("WorkLimit");}
-        for i in 0..count{
-            const dst=at*4;
-            if(code<256){const rr=r.Symbol(data,red);const bb=r.Symbol(data,blue);const aa=r.Symbol(data,alpha);if(!r.Ok||rr>255||bb>255||aa>255){return Bad("Literal");}out[dst]=rr;out[dst+1]=code;out[dst+2]=bb;out[dst+3]=aa;}
-            else if(code<280){const from=(at-dist)*4;for j in 0..4{out[dst+j]=out[from+j];}}
-            else{const slot=code-280;if(slot>=cacheSize){return Bad("ColorCacheIndex");}for j in 0..4{out[dst+j]=cache[slot*4+j];}}
-            if(out[dst+3]!=255){hasAlpha=true;}
-            if(cacheSize>0){const slot=CacheSlot(out,dst,divisor);for j in 0..4{cache[slot*4+j]=out[dst+j];}}
-            at+=1;
+    const order=Bytes.New(4);const seen=Bytes.New(4);var count:int32=0;var currentW=w;
+    var pred=Bytes.New(0);var predBlock:int32=0;var predWidth:int32=0;
+    var color=Bytes.New(0);var colorBlock:int32=0;var colorWidth:int32=0;
+    var palette=Bytes.New(0);var paletteCount:int32=0;var bundle:int32=1;var paletteWidth:int32=0;
+    while(r.Read(data,1)==1){
+        const kind=r.Read(data,2);if(!r.Ok||count>=4||seen[kind]!=0){return Bad("DuplicateTransform");}
+        seen[kind]=1;order[count]=kind;count+=1;
+        if(kind==0||kind==1){
+            const block=Pow(r.Read(data,3)+2) as int32;const sw=(currentW+block-1)/block;const sh=(h+block-1)/block;
+            const sub=DecodeEntropy(data,r,sw,sh,false);if(!sub.Ok){return Bad(sub.Error);}
+            if(kind==0){for i in 0..sw*sh{if(sub.Data[i*4+1]>13){return Bad("PredictorMode");}}pred=sub.Data.Slice(0,sub.Data.Len());predBlock=block;predWidth=currentW;}
+            else{color=sub.Data.Slice(0,sub.Data.Len());colorBlock=block;colorWidth=currentW;}
+        }else if(kind==3){
+            paletteCount=r.Read(data,8)+1;const sub=DecodeEntropy(data,r,paletteCount,1,false);if(!sub.Ok){return Bad(sub.Error);}
+            palette=sub.Data.Slice(0,sub.Data.Len());if(!r.Spend(paletteCount as int64)){return Bad("WorkLimit");}
+            for i in 1..paletteCount{for j in 0..4{const at=i*4+j;palette[at]=((palette[at] as int32)+(palette[at-4] as int32))%256;}}
+            if(paletteCount<=2){bundle=8;}else if(paletteCount<=4){bundle=4;}else if(paletteCount<=16){bundle=2;}
+            paletteWidth=currentW;currentW=(currentW+bundle-1)/bundle;
         }
     }
-    // Exact payload consumed; unused bits in final byte are padding.
+    if(!r.Ok){return Bad("TransformHeader");}const image=DecodeEntropy(data,r,currentW,h,true);if(!image.Ok){return Bad(image.Error);}
     if(!r.Ok||r.At!=end||r.Bits>=8){return Bad("EntropyExtent");}
-    return new WebpDecoded{Ok:true,Error:"",Data:out,Width:w,Height:h,HasAlpha:hasAlpha};
+    var output=image.Data.Slice(0,image.Data.Len());
+    for step in 0..count{
+        const kind=order[count-1-step] as int32;
+        if(kind==0){if(currentW!=predWidth||!r.Spend((currentW as int64)*(h as int64))){return Bad("PredictorLimit");}    if(predBlock<4||predBlock>512||output.Len()!=currentW*h*4){return Bad("PredictorExtent");}const sw=(currentW+predBlock-1)/predBlock;const sh=(h+predBlock-1)/predBlock;if(pred.Len()!=sw*sh*4){return Bad("PredictorExtent");}
+    for y in 0..h{for x in 0..currentW{
+        const at=(y*currentW+x)*4;var mode=pred[((y/predBlock)*sw+x/predBlock)*4+1] as int32;
+        if(mode>13){return Bad("PredictorExtent");}if(x==0&&y==0){mode=0;}else if(y==0){mode=1;}else if(x==0){mode=2;}
+        if(mode==0){output[at+3]=((output[at+3] as int32)+255)%256;}
+        else if(mode==1||mode==2){var src=at-4;if(mode==2){src=at-currentW*4;}for c in 0..4{output[at+c]=((output[at+c] as int32)+(output[src+c] as int32))%256;}}
+        else{
+            const left=at-4;const top=at-currentW*4;const topLeft=top-4;var topRight=top+4;if(x==currentW-1){topRight=y*currentW*4;}
+            if(mode==11){
+                var dl:int32=0;var dt:int32=0;for c in 0..4{const l=output[left+c] as int32;const t=output[top+c] as int32;const tl=output[topLeft+c] as int32;const a=t-tl;const b=l-tl;dl+=(Math.Iabs(a as int64) as int32);dt+=(Math.Iabs(b as int64) as int32);}
+                var src=top;if(dl<dt){src=left;}for c in 0..4{output[at+c]=((output[at+c] as int32)+(output[src+c] as int32))%256;}
+            }else{for c in 0..4{const p=PredChannel(mode,output[left+c] as int32,output[top+c] as int32,output[topLeft+c] as int32,output[topRight+c] as int32,0);output[at+c]=((output[at+c] as int32)+p)%256;}}
+        }
+    }}}
+        else if(kind==1){if(currentW!=colorWidth||!r.Spend((currentW as int64)*(h as int64))){return Bad("ColorLimit");}    if(colorBlock<4||colorBlock>512||output.Len()!=currentW*h*4){return Bad("ColorExtent");}const sw=(currentW+colorBlock-1)/colorBlock;const sh=(h+colorBlock-1)/colorBlock;if(color.Len()!=sw*sh*4){return Bad("ColorExtent");}
+    for y in 0..h{for x in 0..currentW{const at=(y*currentW+x)*4;const m=((y/colorBlock)*sw+x/colorBlock)*4;const g=output[at+1] as int32;const r=Wrap((output[at] as int32)+Delta(color[m+2] as int32,g));output[at]=r;output[at+2]=Wrap((output[at+2] as int32)+Delta(color[m+1] as int32,g)+Delta(color[m] as int32,r));}}
+    }
+        else if(kind==2){if(!r.Spend((currentW as int64)*(h as int64))){return Bad("WorkLimit");}for i in 0..currentW*h{const at=i*4;const g=output[at+1] as int32;output[at]=((output[at] as int32)+g)%256;output[at+2]=((output[at+2] as int32)+g)%256;}}
+        else{
+            if(currentW!=(paletteWidth+bundle-1)/bundle||!r.Spend((paletteWidth as int64)*(h as int64))){return Bad("PaletteExtentOrLimit");}
+            const expanded=Bytes.New(paletteWidth*h*4);const base=Pow(8/bundle) as int32;
+            for y in 0..h{for x in 0..paletteWidth{const old=(y*currentW+x/bundle)*4;const index=((output[old+1] as int32)/(Pow((x%bundle)*(8/bundle)) as int32))%base;const at=(y*paletteWidth+x)*4;
+                // RFC9649 specifies transparent black for an out-of-table index.
+                if(index<paletteCount){for c in 0..4{expanded[at+c]=palette[index*4+c];}}
+            }}output=expanded;currentW=paletteWidth;
+        }
+    }
+    if(currentW!=w||output.Len()!=w*h*4||!r.Spend((w as int64)*(h as int64))){return Bad("FinalGeometryOrLimit");}
+    var hasAlpha=false;for i in 0..w*h{if(output[i*4+3]!=255){hasAlpha=true;}}
+    return new WebpDecoded{Ok:true,Error:"",Data:output,Width:w,Height:h,HasAlpha:hasAlpha};
 }
+// Inverse transform arithmetic derived independently from RFC9649 §§3.5.1–2.
+fn SignedByte(v:int32)->int32{if(v>=128){return v-256;}return v;}
+fn Wrap(v:int32)->int32{const n=v%256;if(n<0){return n+256;}return n;}
+fn Delta(t:int32,c:int32)->int32{const n=SignedByte(t)*SignedByte(c);if(n<0){return -((-n+31)/32);}return n/32;}
+
+fn Clamp(v:int32)->int32{if(v<0){return 0;}if(v>255){return 255;}return v;}
+fn PredChannel(mode:int32,l:int32,t:int32,tl:int32,tr:int32,black:int32)->int32{
+    if(mode==0){return black;}if(mode==1){return l;}if(mode==2){return t;}if(mode==3){return tr;}if(mode==4){return tl;}
+    if(mode==5){return ((l+tr)/2+t)/2;}if(mode==6){return (l+tl)/2;}if(mode==7){return (l+t)/2;}if(mode==8){return (tl+t)/2;}if(mode==9){return (t+tr)/2;}if(mode==10){return ((l+tl)/2+(t+tr)/2)/2;}if(mode==12){return Clamp(l+t-tl);}
+    const a=(l+t)/2;return Clamp(a+(a-tl)/2);
+}
+
