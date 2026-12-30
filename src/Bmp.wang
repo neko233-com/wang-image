@@ -18,30 +18,38 @@ fn Dimensions(w:int64,h:int64,alpha:bool,maxPixels:int64)->Layout{
     if(total>16777338){return BadLayout();}
     return new Layout{Ok:true,Width:w as int32,Height:h as int32,Stride:stride as int32,Payload:payload as int32,RgbaBytes:(pixels*4) as int32,Offset:offset as int32,FileBytes:total as int32};
 }
-// Exact metadata preflight before allocating any RGBA. File size/offset must
-// match admitted header and complete rows; padding bytes need not be zero.
-pub fn DecodeBmp(data:bytes,maxPixels:int64)->BmpDecoded{
-    if(data.Len()<54||data.Len()>16777338||data[0]!=66||data[1]!=77){return BadDecode("InvalidBitmapFile");}
-    if(U32(data,2)!=data.Len() as int64||U32(data,6)!=0){return BadDecode("BitmapExtent");}
-    const dib=U32(data,14);var alpha=false;if(dib==108){alpha=true;}else if(dib!=40){return BadDecode("UnsupportedBitmapHeader");}
-    const offset=14+dib;if(offset>data.Len() as int64||U32(data,10)!=offset){return BadDecode("BitmapOffset");}
-    if(U16(data,26)!=1||U32(data,46)!=0||U32(data,50)!=0){return BadDecode("UnsupportedBitmapLayout");}
+// The same header authority for complete files and declared-total row input.
+class HeaderInfo{Ok:bool;Error:string;Width:int64;Height:int64;Alpha:bool;TopDown:bool;ImageBytes:int64;}
+fn BadHeader(e:string)->HeaderInfo{return new HeaderInfo{Ok:false,Error:e,Width:0,Height:0,Alpha:false,TopDown:false,ImageBytes:0};}
+fn ParseHeader(data:bytes,total:int64)->HeaderInfo{
+    if(data.Len()<54||data[0]!=66||data[1]!=77){return BadHeader("InvalidBitmapFile");}
+    if(U32(data,2)!=total||U32(data,6)!=0){return BadHeader("BitmapExtent");}
+    const dib=U32(data,14);var alpha=false;if(dib==108){alpha=true;}else if(dib!=40){return BadHeader("UnsupportedBitmapHeader");}
+    const offset=14+dib;if(offset>data.Len() as int64||U32(data,10)!=offset){return BadHeader("BitmapOffset");}
+    if(U16(data,26)!=1||U32(data,46)!=0||U32(data,50)!=0){return BadHeader("UnsupportedBitmapLayout");}
     if(alpha){
-        if(U16(data,28)!=32||U32(data,30)!=3||U32(data,54)!=16711680||U32(data,58)!=65280||U32(data,62)!=255||U32(data,66)!=4278190080||U32(data,70)!=1934772034){return BadDecode("UnsupportedBitmapMasksOrColorSpace");}
+        if(U16(data,28)!=32||U32(data,30)!=3||U32(data,54)!=16711680||U32(data,58)!=65280||U32(data,62)!=255||U32(data,66)!=4278190080||U32(data,70)!=1934772034){return BadHeader("UnsupportedBitmapMasksOrColorSpace");}
         // Standard sRGB ignores endpoints/gamma. This narrow cohort admits
         // only zero values rather than silently interpreting other metadata.
-        for i in 74..122{if(data[i]!=0){return BadDecode("UnsupportedBitmapColorMetadata");}}
-    }else if(U16(data,28)!=24||U32(data,30)!=0){return BadDecode("UnsupportedBitmapLayout");}
+        for i in 74..122{if(data[i]!=0){return BadHeader("UnsupportedBitmapColorMetadata");}}
+    }else if(U16(data,28)!=24||U32(data,30)!=0){return BadHeader("UnsupportedBitmapLayout");}
     const width=S32(data,18);const signedHeight=S32(data,22);var height=signedHeight;const topDown=height<0;if(topDown){height=0-height;}
+    return new HeaderInfo{Ok:true,Error:"",Width:width,Height:height,Alpha:alpha,TopDown:topDown,ImageBytes:U32(data,34)};
+}
+// Complete-file bounds and original image-size-zero allowance remain exact.
+pub fn DecodeBmp(data:bytes,maxPixels:int64)->BmpDecoded{
+    if(data.Len()<54||data.Len()>16777338){return BadDecode("InvalidBitmapFile");}
+    const header=ParseHeader(data,data.Len() as int64);if(!header.Ok){return BadDecode(header.Error);}
+    const width=header.Width;const height=header.Height;const alpha=header.Alpha;const topDown=header.TopDown;
     const layout=Dimensions(width,height,alpha,maxPixels);if(!layout.Ok){return BadDecode("PixelLimit");}
     if(layout.FileBytes!=data.Len()){return BadDecode("BitmapExtent");}
-    const image=U32(data,34);if(image!=0&&image!=layout.Payload as int64){return BadDecode("BitmapExtent");}
-    const out=Bytes.New(layout.RgbaBytes);var step:int32=3;if(alpha){step=4;}
+    const image=header.ImageBytes;if(image!=0&&image!=layout.Payload as int64){return BadDecode("BitmapExtent");}
+    const out=Bytes.New(layout.RgbaBytes);
     for y in 0..layout.Height{
         var sourceRow=layout.Height-1-y;if(topDown){sourceRow=y;}
         const src=layout.Offset+sourceRow*layout.Stride;const dst=y*layout.Width*4;
-        for x in 0..layout.Width{const a=src+x*step;const z=dst+x*4;
-            out[z]=data[a+2];out[z+1]=data[a+1];out[z+2]=data[a];out[z+3]=255;if(alpha){out[z+3]=data[a+3];}}
+        if(alpha){SwapRedBlueRow(out,data,src,dst,layout.Width);}else{for x in 0..layout.Width{const a=src+x*3;const z=dst+x*4;
+            out[z]=data[a+2];out[z+1]=data[a+1];out[z+2]=data[a];out[z+3]=255;}}
     }
     return new BmpDecoded{Ok:true,Error:"",Data:out,Width:layout.Width,Height:layout.Height,HasAlpha:alpha,TopDown:topDown};
 }
@@ -56,8 +64,8 @@ fn WriteHeader(var out:bytes,l:Layout,alpha:bool,topDown:bool){
     if(alpha){const at:[int32]=[54,58,62,66,70];const masks:[int64]=[16711680,65280,255,4278190080,1934772034];
         for i in 0..at.Len(){var n=masks[i];for j in 0..4{out[at[i]+j]=(n%256) as int32;n/=256;}}}
 }
-fn WriteBgraRow(var out:bytes,rgba:bytes,src:int32,dst:int32,w:int32){
-    for x in 0..w{const a=src+x*4;const z=dst+x*4;out[z]=rgba[a+2];out[z+1]=rgba[a+1];out[z+2]=rgba[a];out[z+3]=rgba[a+3];}
+fn SwapRedBlueRow(var out:bytes,input:bytes,src:int32,dst:int32,w:int32){
+    for x in 0..w{const a=src+x*4;const z=dst+x*4;out[z]=input[a+2];out[z+1]=input[a+1];out[z+2]=input[a];out[z+3]=input[a+3];}
 }
 fn Matte(c:int32,a:int32,m:int32)->int32{return (c*a+m*(255-a)+127)/255;}
 fn Encode(rgba:bytes,w:int32,h:int32,alpha:bool,topDown:bool,matteRgb:int64,maxPixels:int64,maxOutputBytes:int32)->BmpEncoded{
@@ -68,7 +76,7 @@ fn Encode(rgba:bytes,w:int32,h:int32,alpha:bool,topDown:bool,matteRgb:int64,maxP
     const out=Bytes.New(l.FileBytes);WriteHeader(out,l,alpha,topDown);
     const mr=(matteRgb/65536%256) as int32;const mg=(matteRgb/256%256) as int32;const mb=(matteRgb%256) as int32;
     for y in 0..h{var destRow=h-1-y;if(topDown){destRow=y;}const src=y*w*4;const dst=l.Offset+destRow*l.Stride;
-        if(alpha){WriteBgraRow(out,rgba,src,dst,w);}else{for x in 0..w{const a=src+x*4;const z=dst+x*3;
+        if(alpha){SwapRedBlueRow(out,rgba,src,dst,w);}else{for x in 0..w{const a=src+x*4;const z=dst+x*3;
             const r=rgba[a] as int32;const g=rgba[a+1] as int32;const b=rgba[a+2] as int32;const opacity=rgba[a+3] as int32;
             out[z]=Matte(b,opacity,mb);out[z+1]=Matte(g,opacity,mg);out[z+2]=Matte(r,opacity,mr);}}
     }
@@ -116,7 +124,7 @@ pub class BmpRowWriter{
         if(self.State!=2||rowIndex!=self.Index||rowIndex<0||rowIndex>=self.H){return BadRowChunk("State");}
         if(rgba.Len()!=self.RowBytes){return BadRowChunk("RowExtent");}
         if(self.Used>self.Total-self.RowBytes as int64){return BadRowChunk("OutputLimit");}
-        const out=Bytes.New(self.RowBytes);WriteBgraRow(out,rgba,0,0,self.W);
+        const out=Bytes.New(self.RowBytes);SwapRedBlueRow(out,rgba,0,0,self.W);
         self.Index+=1;self.Used+=self.RowBytes as int64;
         return new BmpRowChunk{Ok:true,Error:"",Data:out,Row:rowIndex,Complete:false,TotalBytes:self.Used};
     }
@@ -130,4 +138,43 @@ pub fn NewBmpRowWriter(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64)->Bm
     const p=PlanBmpRows(w,h,maxPixels,maxOutputBytes);
     if(!p.Ok){return new BmpRowWriter{W:0,H:0,RowBytes:0,Index:0,State:0,Used:0,Total:0,Reason:p.Error.AsBytes().AsString()};}
     return new BmpRowWriter{W:w,H:h,RowBytes:p.RowBytes,Index:0,State:1,Used:0,Total:p.FileBytes,Reason:""};
+}
+
+// Exact caller-framed input. The owner never retains header/raw data, and
+// cannot authenticate a physical file or revoke already returned rows.
+pub class BmpRowReader{
+    private W:int32;private H:int32;private Stride:int32;private Index:int32;private State:int32;
+    private Used:int64;private Total:int64;private Reason:string;
+    pub fn Ready()->bool{return self.State==1;}
+    pub fn Error()->string{return self.Reason.AsBytes().AsString();}
+    pub fn Width()->int32{return self.W;}
+    pub fn Height()->int32{return self.H;}
+    pub fn RowBytes()->int32{return self.Stride;}
+    pub fn RowsAccepted()->int32{return self.Index;}
+    pub fn TotalBytes()->int64{return self.Used;}
+    pub fn Cancel(){self.State=3;self.Reason="Cancelled";}
+    pub fn Read(rowIndex:int32,bgra:bytes)->BmpRowChunk{
+        if(self.State!=1||rowIndex!=self.Index||rowIndex<0||rowIndex>=self.H){return BadRowChunk("State");}
+        if(bgra.Len()!=self.Stride){return BadRowChunk("RowExtent");}
+        if(self.Used>self.Total-self.Stride as int64){return BadRowChunk("InputLimit");}
+        const out=Bytes.New(self.Stride);SwapRedBlueRow(out,bgra,0,0,self.W);
+        self.Index+=1;self.Used+=self.Stride as int64;
+        return new BmpRowChunk{Ok:true,Error:"",Data:out,Row:rowIndex,Complete:false,TotalBytes:self.Used};
+    }
+    pub fn Finish()->BmpRowChunk{
+        if(self.State!=1||self.Index!=self.H||self.Used!=self.Total){return BadRowChunk("IncompleteOrClosed");}
+        self.State=2;
+        return new BmpRowChunk{Ok:true,Error:"",Data:Bytes.New(0),Row:-1,Complete:true,TotalBytes:self.Used};
+    }
+}
+fn BadRowReader(e:string)->BmpRowReader{return new BmpRowReader{W:0,H:0,Stride:0,Index:0,State:0,Used:0,Total:0,Reason:e.AsBytes().AsString()};}
+pub fn NewBmpRowReader(header:bytes,declaredTotal:int64,maxPixels:int64,maxInputBytes:int64)->BmpRowReader{
+    if(header.Len()!=122){return BadRowReader("HeaderExtent");}
+    if(declaredTotal<126||declaredTotal>maxInputBytes||maxInputBytes<1||maxInputBytes>132710522||maxPixels<1||maxPixels>33177600){return BadRowReader("InvalidLimit");}
+    const info=ParseHeader(header,declaredTotal);if(!info.Ok){return BadRowReader(info.Error);}
+    if(!info.Alpha||!info.TopDown){return BadRowReader("UnsupportedRowProfile");}
+    if(info.Width<1||info.Width>7680||info.Height<1||info.Height>4320){return BadRowReader("InvalidLimit");}
+    const p=PlanBmpRows(info.Width as int32,info.Height as int32,maxPixels,maxInputBytes);if(!p.Ok){return BadRowReader(p.Error);}
+    if(p.FileBytes!=declaredTotal||info.ImageBytes!=declaredTotal-122){return BadRowReader("BitmapExtent");}
+    return new BmpRowReader{W:p.Width,H:p.Height,Stride:p.RowBytes,Index:0,State:1,Used:122,Total:declaredTotal,Reason:""};
 }
