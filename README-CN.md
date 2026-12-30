@@ -190,3 +190,8 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## 原生全画布 APNG 写入器（开发源码）
 
 `Image.NewApngWriter(width,height,frames,loop,maxPixels,maxOutputBytes,maxWork)` 预先声明1–256帧数，`Append(rgba,delayNumerator,delayDenominator)`逐帧传紧密全画布RGBA8，延时分子0–65535、分母1–65535。仅SOURCE/NONE及默认图像为首帧；acTL/fcTL/IDAT/fdAT/IEND顺序与stock CRC，逐帧复用唯一stock PNG stored-DEFLATE编码及检查IDAT容器，不重复图像算法。分配前精确输出及保守抽象工作预算，像素4,194,304/输出32MiB/工作2e9。一个精确大小私有编码缓冲、当前stock PNG，Finish时完整独立Slice临时副本，不积累所有原始帧、不宣称零拷贝。无效帧/延时无副作用可重试，未完成Finish不暴露部分数据，取消关闭，完成后返回独立输出且不能重复Finish。无文件I/O、任意部分帧/OVER/其他处置编码、码率压缩比、播放/GIF/通用动画或硬件承诺。实际Wang1.0.11 Mac ARM64 CWANG=0 strict382/22零诊断，新4+旧APNG13及PNG2，各Source/WBC/native共57无失败/跳过/不支持。独立334字节3×2三帧完整wire各模式逐字节一致，维护者FFmpeg完整RGBA含隐藏透明色完全一致；4228字节1024×1存储块边界(4096+1样本)独立摘要及旧解码回程准确。精确输出/工作边界、非法延时/帧、未完成/取消/独立结果与旧测试保留。无运行时外部工具，稳定v0.6.0不变。
+
+
+## 原生不透明索引 GIF89a 写入器（开发源码）
+
+`Image.NewGifIndexedWriter(width,height,frames,loop,palette,maxOutputBytes,maxWork)` 显式提供2–256个二次幂RGB全局调色板、1–256全画布帧数及循环0–65535；`Append(indices,delayCs)`每像素一个严格有效索引、百分之一秒延时0–65535。仅不透明GIF89a全画布处置1，无隐式Alpha、局部表、RGBA量化或隐藏有损转换。现有GIF模块唯一DecodeRaster不变，新增逆向LZW编码（4096码、8192有界开放寻址槽及代际重置）与解码器精确匹配3–12位宽、255字节子块、EOI，不是仅字面清码。单个调用方上限16MiB私有输出缓冲、当前私有压缩帧及有界字典缓冲，Finish独立Slice，无原始帧历史/零拷贝承诺。像素4,194,304/抽象工作≤100m；每次私有压缩受剩余已提交帧工作预算约束（拒绝不推进且无部分输出），提交前检查精确输出与工作量。未完成Finish无部分数据，取消关闭，完成仅返回一次独立结果。无文件I/O、透明/量化、其他编码配置、吞吐/实时及外部运行时承诺。实际Wang1.0.11 Mac ARM64 CWANG=0 strict401/22零诊断，新4+旧GIF9各Source/WBC/native共39无失败/跳过/不支持。独立字节串字典及独立解码状态位宽参考，三帧117字节精确wire、1000像素双色运行138字节（LZW78字节）、8192像素256色压力12,035字节（LZW11,170，9/10/11/12位各766/1076/2048/4098码，清码3含初始）独立摘要各模式一致，Pillow/FFmpeg维护者解码完整RGBA一致；旧解码回程、精确上限少1、非法表/索引/延时、未完成/取消及独立结果测试。无外部运行时，稳定v0.6.0保持不变。

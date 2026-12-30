@@ -1,5 +1,6 @@
 // Bounded single-image GIF87a/GIF89a decode. Full canvas image only.
 // Palette RGB preserved even for transparent index; no compositing timeline.
+import Binary;
 pub class GifDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;HasAlpha:bool;Interlaced:bool;DelayCs:int32;}
 fn Bad(code:string)->GifDecoded{return new GifDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,HasAlpha:false,Interlaced:false,DelayCs:0};}
 fn U16(b:bytes,at:int32)->int32{return (b[at] as int32)+(b[at+1] as int32)*256;}
@@ -156,4 +157,110 @@ pub fn NewGifAnimation(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:in
     if(flags>=128){entries=Pow2(flags%8+1);palette=at;if(entries*3>data.Len()-at||data[11] as int32>=entries){return a;}at+=entries*3;}
     if(backgroundMode==1){if(entries==0){return a;}const src=palette+(data[11] as int32)*3;for c in 0..3{a.Background[c]=data[src+c];}a.Background[3]=255;}
     a.Source=data.Slice(0,data.Len());a.Canvas=Bytes.New(w*h*4);if(backgroundMode==1){for i in 0..w*h{for c in 0..4{a.Canvas[i*4+c]=a.Background[c];}}}a.At=at;a.W=w;a.H=h;a.Palette=palette;a.Entries=entries;a.Version89=data[4]==57;a.State=1;a.Work=maxWork-pixels-(data.Len() as int64);a.FrameLimit=maxFrames;return a;
+}
+
+// Original bounded indexed GIF89a writer. Existing DecodeRaster remains sole
+// GIF raster decode/verification authority. This is its inverse LZW encoder,
+// with explicit global palette and no hidden RGBA quantization/transparency.
+class GifLzwEncoded{Ok:bool;Data:bytes;Work:int64;}
+fn BadLzw()->GifLzwEncoded{return new GifLzwEncoded{Ok:false,Data:Bytes.New(0),Work:0};}
+class GifLzwWriter{
+    private Output:bytes;private At:int32;private Acc:int32;private Bits:int32;
+    private Keys:bytes;private Values:bytes;private Epochs:bytes;private Epoch:int32;
+    private Work:int64;private Slot:int32;
+    fn Spend(n:int64)->bool{if(n<0||n>self.Work){return false;}self.Work-=n;return true;}
+    fn Byte(v:int32)->bool{if(self.At>=self.Output.Len()||!self.Spend(1)){return false;}self.Output[self.At]=v;self.At+=1;return true;}
+    fn Emit(code:int32,width:int32)->bool{
+        if(width<3||width>12||code<0||code>=Pow2(width)||!self.Spend(1)){return false;}
+        self.Acc+=code*Pow2(self.Bits);self.Bits+=width;
+        while(self.Bits>=8){if(!self.Byte(self.Acc%256)){return false;}self.Acc/=256;self.Bits-=8;}return true;
+    }
+    // 8192 slots, maximum 4090 dynamic entries. Epoch reset avoids clearing
+    // the table. Key is prefix*256+literal+1; zero is not a live key.
+    fn Find(prefix:int32,literal:int32)->int32{
+        const key=prefix*256+literal+1;var at=(((key as int64)*2654435761/65536)%8192) as int32;
+        for i in 0..8192{
+            if(!self.Spend(1)){return -2;}
+            if(Binary.read_le(self.Epochs,at*4,4)!=self.Epoch as int64){self.Slot=at;return -1;}
+            if(Binary.read_le(self.Keys,at*4,4)==key as int64){return Binary.read_le(self.Values,at*2,2) as int32;}at=(at+1)%8192;
+        }return -2;
+    }
+    fn Insert(prefix:int32,literal:int32,code:int32){
+        Binary.write_le(self.Keys,self.Slot*4,4,prefix*256+literal+1);Binary.write_le(self.Values,self.Slot*2,2,code);Binary.write_le(self.Epochs,self.Slot*4,4,self.Epoch);
+    }
+    fn Run(indices:bytes,min:int32,limit:int64)->GifLzwEncoded{
+        const clear=Pow2(min);const eoi=clear+1;var next=clear+2;var width=min+1;
+        if(!self.Emit(clear,width)){return BadLzw();}var prefix=indices[0] as int32;
+        for i in 1..indices.Len(){
+            const literal=indices[i] as int32;const matchCode=self.Find(prefix,literal);if(matchCode== -2){return BadLzw();}
+            if(matchCode>=0){prefix=matchCode;continue;}
+            if(!self.Emit(prefix,width)){return BadLzw();}
+            // Encoder's dictionary leads decoder by one code. Grow only
+            // after emitting the data code that brings decoder to boundary.
+            if(width<12&&next==Pow2(width)){width+=1;}
+            if(next<4096){self.Insert(prefix,literal,next);next+=1;}
+            else{if(!self.Emit(clear,width)){return BadLzw();}self.Epoch+=1;next=clear+2;width=min+1;}
+            prefix=literal;
+        }
+        if(!self.Emit(prefix,width)){return BadLzw();}if(width<12&&next==Pow2(width)){width+=1;}
+        if(!self.Emit(eoi,width)){return BadLzw();}if(self.Bits>0&&!self.Byte(self.Acc)){return BadLzw();}
+        return new GifLzwEncoded{Ok:true,Data:self.Output.Slice(0,self.At),Work:limit-self.Work};
+    }
+}
+fn EncodeLzw(indices:bytes,min:int32,maxBytes:int32,maxWork:int64)->GifLzwEncoded{
+    if(indices.Len()<1||min<2||min>8||maxBytes<1||maxWork<1){return BadLzw();}
+    // At most one data code and one amortized clear per input symbol.
+    // 12-bit conservative upper bound; actual subblock framing separate.
+    const worst=((indices.Len() as int64)*2+2)*12;var capacity=maxBytes;if((worst+7)/8<capacity as int64){capacity=((worst+7)/8) as int32;}
+    const w=new GifLzwWriter{Output:Bytes.New(capacity),At:0,Acc:0,Bits:0,Keys:Bytes.New(32768),Values:Bytes.New(16384),Epochs:Bytes.New(32768),Epoch:1,Work:maxWork,Slot:0};return w.Run(indices,min,maxWork);
+}
+pub class GifEncoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;FrameCount:int32;LoopCount:int32;}
+fn BadGifEncoded(e:string)->GifEncoded{return new GifEncoded{Ok:false,Error:e,Data:Bytes.New(0),Width:0,Height:0,FrameCount:0,LoopCount:0};}
+pub class GifIndexedWriter{
+    private Output:bytes;private W:int32;private H:int32;private Count:int32;private Loop:int32;private Entries:int32;private Min:int32;
+    private Index:int32;private At:int32;private Work:int64;private State:int32;private Reason:string;
+    pub fn Ready()->bool{return self.State==1;}
+    pub fn Error()->string{return self.Reason.AsBytes().AsString();}
+    pub fn Appended()->int32{return self.Index;}
+    pub fn Cancel(){self.State=3;self.Output=Bytes.New(0);self.Reason="Cancelled";}
+    fn Header(palette:bytes,bits:int32){
+        Binary.copy(self.Output,0,b"GIF89a",0,6);Binary.write_le(self.Output,6,2,self.W);Binary.write_le(self.Output,8,2,self.H);self.Output[10]=128+112+bits-1;
+        Binary.copy(self.Output,13,palette,0,palette.Len());self.At=13+palette.Len();
+        const p=self.At;self.Output[p]=33;self.Output[p+1]=255;self.Output[p+2]=11;Binary.copy(self.Output,p+3,b"NETSCAPE2.0",0,11);self.Output[p+14]=3;self.Output[p+15]=1;Binary.write_le(self.Output,p+16,2,self.Loop);self.At+=19;
+    }
+    // Retryable caller refusal. Compress privately and verify exact frame size
+    // before writing any output. No palette mapping, transparency or disposal.
+    pub fn Append(indices:bytes,delayCs:int32)->bool{
+        if(self.State!=1||self.Index>=self.Count||delayCs<0||delayCs>65535||indices.Len()!=self.W*self.H){return false;}
+        const pixels=indices.Len() as int64;if(pixels>=self.Work){return false;}
+        for i in 0..indices.Len(){if(indices[i] as int32>=self.Entries){return false;}}
+        const room=self.Output.Len()-self.At-1-20;if(room<1){return false;}
+        const encoded=EncodeLzw(indices,self.Min,room,self.Work-pixels);if(!encoded.Ok){return false;}
+        const n=encoded.Data.Len();const blocks=(n+254)/255;const frame=20+n+blocks;const cost=pixels+encoded.Work+(frame as int64);
+        if(frame>self.Output.Len()-self.At-1||cost>self.Work){return false;}
+        const p=self.At;self.Output[p]=33;self.Output[p+1]=249;self.Output[p+2]=4;self.Output[p+3]=4;Binary.write_le(self.Output,p+4,2,delayCs);
+        const q=p+8;self.Output[q]=44;Binary.write_le(self.Output,q+5,2,self.W);Binary.write_le(self.Output,q+7,2,self.H);self.Output[q+10]=self.Min;
+        var at=q+11;var pos:int32=0;while(pos<n){var take=n-pos;if(take>255){take=255;}self.Output[at]=take;Binary.copy(self.Output,at+1,encoded.Data,pos,take);pos+=take;at+=take+1;}
+        self.Output[at]=0;self.At+=frame;self.Work-=cost;self.Index+=1;return true;
+    }
+    pub fn Finish()->GifEncoded{
+        if(self.State!=1){return BadGifEncoded("ClosedOrInvalid");}if(self.Index!=self.Count){return BadGifEncoded("IncompleteFrames");}
+        if(self.At>=self.Output.Len()){return BadGifEncoded("OutputLimit");}self.Output[self.At]=59;const data=self.Output.Slice(0,self.At+1);self.Output=Bytes.New(0);self.State=2;
+        return new GifEncoded{Ok:true,Error:"",Data:data,Width:self.W,Height:self.H,FrameCount:self.Count,LoopCount:self.Loop};
+    }
+}
+fn BadGifWriter(code:string)->GifIndexedWriter{return new GifIndexedWriter{Output:Bytes.New(0),W:0,H:0,Count:0,Loop:0,Entries:0,Min:0,Index:0,At:0,Work:0,State:0,Reason:code.AsBytes().AsString()};}
+// Existing animation decoder cap16MiB and work100m retained. Known frame
+// count, exact opaque global palette with power-of-two entry count.
+pub fn NewGifIndexedWriter(w:int32,h:int32,frames:int32,loop:int32,palette:bytes,maxOutputBytes:int32,maxWork:int64)->GifIndexedWriter{
+    if(w<1||w>16384||h<1||h>16384||frames<1||frames>256||loop<0||loop>65535||maxOutputBytes<1||maxOutputBytes>16777216||maxWork<1||maxWork>100000000){return BadGifWriter("InvalidLimit");}
+    const pixels=(w as int64)*(h as int64);if(pixels>4194304){return BadGifWriter("PixelLimit");}
+    if(palette.Len()<6||palette.Len()>768||palette.Len()%3!=0){return BadGifWriter("PaletteExtent");}
+    const entries=palette.Len()/3;var bits:int32=1;while(bits<8&&Pow2(bits)<entries){bits+=1;}if(Pow2(bits)!=entries){return BadGifWriter("PaletteExtent");}
+    var min=bits;if(min<2){min=2;}
+    const header=13+palette.Len()+19;if(header+1+frames*22>maxOutputBytes){return BadGifWriter("OutputLimit");}
+    // Reserve encoded buffer and terminal detached publication units once;
+    // frame work uses actual symbol/probe/byte count and output copy.
+    const reserve=2*(maxOutputBytes as int64)+(header as int64);if(reserve>=maxWork){return BadGifWriter("WorkLimit");}
+    const writer=new GifIndexedWriter{Output:Bytes.New(maxOutputBytes),W:w,H:h,Count:frames,Loop:loop,Entries:entries,Min:min,Index:0,At:0,Work:maxWork-reserve,State:1,Reason:""};writer.Header(palette,bits);return writer;
 }
