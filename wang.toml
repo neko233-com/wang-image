@@ -1,8 +1,8 @@
 [package]
 name = "wang-image"
-version = "0.1.0"
+version = "0.2.0"
 entry = "src/Image.wang"
-description = "Image header inspection for PNG/JPEG/GIF/BMP byte streams, built on wang-bytes"
+description = "Image header inspection for PNG/JPEG/GIF/BMP, baseline JPEG and literal-only lossless WebP encoding"
 authors = ["Neko"]
 
 [dependencies]
