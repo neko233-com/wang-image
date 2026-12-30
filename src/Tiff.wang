@@ -1,6 +1,7 @@
 // Original bounded TIFF 6.0 classic uncompressed/PackBits chunky strip decoder.
 // Single IFD; 8-bit grayscale/RGB/explicit unassociated RGBA, stored order.
 import Zlib;
+import Binary;
 pub class TiffDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;HasAlpha:bool;Photometric:int32;Orientation:int32;OrientationPresent:bool;}
 fn Bad(code:string)->TiffDecoded{return new TiffDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,HasAlpha:false,Photometric:0,Orientation:0,OrientationPresent:false};}
 fn U16(b:bytes,p:int32,little:bool)->int32{if(little){return (b[p] as int32)+(b[p+1] as int32)*256;}return (b[p] as int32)*256+b[p+1] as int32;}
@@ -122,4 +123,39 @@ fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,deflate
         }if(packed&&!reader.Finish(data)){return Bad("PackBitsRowExtent");}row0+=count;
     }
     return new TiffDecoded{Ok:true,Error:"",Data:out,Width:width as int32,Height:height as int32,HasAlpha:samples==4,Photometric:photo as int32,Orientation:orientation as int32,OrientationPresent:orientationPresent};
+}
+
+// Explicit classic TIFF 6.0 uncompressed chunky straight RGBA8 export.
+// Sorted single IFD, orientation1, no associated alpha or other metadata.
+pub class TiffEncoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;}
+fn BadEncode(code:string)->TiffEncoded{return new TiffEncoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0};}
+pub fn EncodeTiffRgba8(rgba:bytes,w:int32,h:int32,little:bool,rowsPerStrip:int32,maxPixels:int64,maxOutputBytes:int32,maxStrips:int32)->TiffEncoded{
+    if(w<1||w>16384||h<1||h>16384||maxPixels<1||maxPixels>4194304||maxOutputBytes<1||maxOutputBytes>33554432||maxStrips<1||maxStrips>4096||rowsPerStrip<1||rowsPerStrip>h){return BadEncode("InvalidLimitOrGeometry");}
+    const pixels=(w as int64)*(h as int64);if(pixels>maxPixels||rgba.Len() as int64!=pixels*4){return BadEncode("RgbaExtent");}
+    const strips=(h+rowsPerStrip-1)/rowsPerStrip;if(strips>maxStrips){return BadEncode("StripLimit");}
+    // Header8 + IFD150 + BitsPerSample8 + optional two LONG arrays.
+    var metadata:int64=166;if(strips>1){metadata+=(strips as int64)*8;}
+    const total=metadata+pixels*4;if(total>maxOutputBytes as int64){return BadEncode("OutputLimit");}
+    const start=metadata as int32;const out=Bytes.New(total as int32);
+    if(little){out[0]=73;out[1]=73;Binary.write_le(out,2,2,42);Binary.write_le(out,4,4,8);Binary.write_le(out,8,2,12);}
+    else{out[0]=77;out[1]=77;Binary.write_be(out,2,2,42);Binary.write_be(out,4,4,8);Binary.write_be(out,8,2,12);}
+    var offsetValue=start;var countValue=rgba.Len();if(strips>1){offsetValue=166;countValue=166+4*strips;}
+    const tags:[int32]=[256,257,258,259,262,273,274,277,278,279,284,338];
+    const kinds:[int32]=[4,4,3,3,3,4,3,3,4,4,3,3];
+    const counts:[int32]=[1,1,4,1,1,strips,1,1,1,strips,1,1];
+    const values:[int32]=[w,h,158,1,2,offsetValue,1,4,rowsPerStrip,countValue,1,2];
+    for i in 0..12{
+        const e=10+i*12;var size:int32=4;if(kinds[i]==3&&counts[i]==1){size=2;}
+        if(little){Binary.write_le(out,e,2,tags[i]);Binary.write_le(out,e+2,2,kinds[i]);Binary.write_le(out,e+4,4,counts[i]);Binary.write_le(out,e+8,size,values[i]);}
+        else{Binary.write_be(out,e,2,tags[i]);Binary.write_be(out,e+2,2,kinds[i]);Binary.write_be(out,e+4,4,counts[i]);Binary.write_be(out,e+8,size,values[i]);}
+    }
+    for i in 0..4{if(little){Binary.write_le(out,158+i*2,2,8);}else{Binary.write_be(out,158+i*2,2,8);}}
+    if(strips>1){var row:int32=0;var pos=start;
+        for i in 0..strips{var n=rowsPerStrip;if(n>h-row){n=h-row;}const size=n*w*4;
+            if(little){Binary.write_le(out,166+i*4,4,pos);Binary.write_le(out,166+strips*4+i*4,4,size);}
+            else{Binary.write_be(out,166+i*4,4,pos);Binary.write_be(out,166+strips*4+i*4,4,size);}
+            row+=n;pos+=size;
+        }
+    }
+    Binary.copy(out,start,rgba,0,rgba.Len());return new TiffEncoded{Ok:true,Error:"",Data:out,Width:w,Height:h};
 }

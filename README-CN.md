@@ -253,3 +253,7 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ### v0.11.0 资格验证
 
 新增显式顺序 intrinsic RGBA8 PNG 行流与纯虚拟最高8K landscape plan；共享 fixed compressor/filter/checksum/header，空 stored 仅对齐，受限前一行/工作空间、独立 chunks/预算/序号/Finish，调用方完整 IEND 后另行事务提交，无文件或采集动作。4K/8K仅抽象数学，无大图/磁盘/真机；官方1.0.11 Linux held writer 要求预知精确总长度，Mac/Win unsupported，旧整图限制/字节及 v0.10.0范围保留。官方 Wang1.0.11 Apple ARM64 CWANG=0 Git-only PATH 禁止传输，严格490/25零诊断，35测试文件源/WBC/原生各195（585次实际全过，无失败、跳过或不支持）。64源码测试闭包及 manifest/toolchain/lock前后一致，原始回执 `feff7fbd9fb9331d98ae43a94a75f8e543a1d1dfed7ee9db5ff59949158263a4`。独立 zlib/Pillow 合成完整 RGBA，小样本153/121/76字节，无通用压缩比、性能、设备、其他平台或外部运行时声明。独立不可变tag安装消费后才 stable，原 v0.10.0不变。
+
+## 显式经典 TIFF RGBA8 导出（开发源码）
+`Image.EncodeTiffRgba8` 显式指定大小端、每 strip 行数及像素/输出/strip 上限；仅经典 TIFF6.0 单 IFD、未压缩紧密 RGBA8、独立 alpha (ExtraSamples=2)、Orientation=1，保留透明像素隐藏 RGB，不自动旋转。12 个排序标签，单条 strip 内联偏移和长度，多条使用两个独立 LONG 数组，最后短 strip 长度严格检查。输出大小单 strip 为 166+4*w*h，多 strip 为 166+8*strips+4*w*h。最多 4,194,304 像素、32MiB 输出、4096 strips，预检失败无部分结果。复用 stock Binary 和现有 TIFF 解码权威；不含 BigTIFF、ICC、压缩、文件发布、捕获或吞吐承诺。
+独立 Python struct + Pillow + 开发机 FFmpeg 四个完整 RGBA 样本（218/218/202/170 字节），原 image2pipe 工具调用 rc234 保留，只修正开发用临时路径调用。官方 Wang1.0.11 Mac ARM64 strict493/25，5 新用例+46 旧用例各 Source/WBC/native 全过（153），无跳过或不支持。原始记录 `0d754f0cd027ed38afe7ca2ebab13323f947909f4ba3087dd6347ceed21dbc99`，独立参考 `554b67cf2e682adabef973688e30dd9695156a33f0406230dbfe0e5855f97ceb`。稳定 v0.11.0 不变。

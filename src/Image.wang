@@ -173,3 +173,6 @@ pub fn NewApngCompressedWriter(w:int32,h:int32,frames:int32,loop:int64,maxPixels
 // Explicit bounded PNG row streaming, caller-owned output chunks.
 pub fn PlanPngRows(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxWork:int64)->PngRows.PngRowPlan{return PngRows.PlanPngRows(w,h,maxPixels,maxOutputBytes,maxWork);}
 pub fn NewPngRowWriter(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxWork:int64)->PngRows.PngRowWriter{return PngRows.NewPngRowWriter(w,h,maxPixels,maxOutputBytes,maxWork);}
+
+// Explicit classic TIFF single-IFD, uncompressed straight RGBA8 export.
+pub fn EncodeTiffRgba8(rgba:bytes,w:int32,h:int32,little:bool,rowsPerStrip:int32,maxPixels:int64,maxOutputBytes:int32,maxStrips:int32)->Tiff.TiffEncoded{return Tiff.EncodeTiffRgba8(rgba,w,h,little,rowsPerStrip,maxPixels,maxOutputBytes,maxStrips);}
