@@ -2,6 +2,7 @@
 // Single IFD; 8-bit grayscale/RGB/explicit unassociated RGBA, stored order.
 import Zlib;
 import Binary;
+import "./DeflateEncode.wang" as DeflateEncode;
 pub class TiffDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;HasAlpha:bool;Photometric:int32;Orientation:int32;OrientationPresent:bool;}
 fn Bad(code:string)->TiffDecoded{return new TiffDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,HasAlpha:false,Photometric:0,Orientation:0,OrientationPresent:false};}
 fn U16(b:bytes,p:int32,little:bool)->int32{if(little){return (b[p] as int32)+(b[p+1] as int32)*256;}return (b[p] as int32)*256+b[p+1] as int32;}
@@ -129,33 +130,77 @@ fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,deflate
 // Sorted single IFD, orientation1, no associated alpha or other metadata.
 pub class TiffEncoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;}
 fn BadEncode(code:string)->TiffEncoded{return new TiffEncoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0};}
+
 pub fn EncodeTiffRgba8(rgba:bytes,w:int32,h:int32,little:bool,rowsPerStrip:int32,maxPixels:int64,maxOutputBytes:int32,maxStrips:int32)->TiffEncoded{
+    return EncodeTiff(rgba,w,h,little,rowsPerStrip,maxPixels,maxOutputBytes,maxStrips,false,1,0);
+}
+// Explicit compression8, one independent fixed-Huffman zlib stream per
+// strip, optional row-reset same-channel horizontal predictor2.
+pub fn EncodeTiffDeflateRgba8(rgba:bytes,w:int32,h:int32,little:bool,rowsPerStrip:int32,predictor:int32,maxPixels:int64,maxOutputBytes:int32,maxStrips:int32,maxWork:int64)->TiffEncoded{
+    if((predictor!=1&&predictor!=2)||maxWork<1||maxWork>2000000000){return BadEncode("DeflateLimitOrPredictor");}
+    return EncodeTiff(rgba,w,h,little,rowsPerStrip,maxPixels,maxOutputBytes,maxStrips,true,predictor,maxWork);
+}
+fn EncodeTiff(rgba:bytes,w:int32,h:int32,little:bool,rowsPerStrip:int32,maxPixels:int64,maxOutputBytes:int32,maxStrips:int32,deflate:bool,predictor:int32,maxWork:int64)->TiffEncoded{
     if(w<1||w>16384||h<1||h>16384||maxPixels<1||maxPixels>4194304||maxOutputBytes<1||maxOutputBytes>33554432||maxStrips<1||maxStrips>4096||rowsPerStrip<1||rowsPerStrip>h){return BadEncode("InvalidLimitOrGeometry");}
     const pixels=(w as int64)*(h as int64);if(pixels>maxPixels||rgba.Len() as int64!=pixels*4){return BadEncode("RgbaExtent");}
     const strips=(h+rowsPerStrip-1)/rowsPerStrip;if(strips>maxStrips){return BadEncode("StripLimit");}
-    // Header8 + IFD150 + BitsPerSample8 + optional two LONG arrays.
-    var metadata:int64=166;if(strips>1){metadata+=(strips as int64)*8;}
-    const total=metadata+pixels*4;if(total>maxOutputBytes as int64){return BadEncode("OutputLimit");}
-    const start=metadata as int32;const out=Bytes.New(total as int32);
-    if(little){out[0]=73;out[1]=73;Binary.write_le(out,2,2,42);Binary.write_le(out,4,4,8);Binary.write_le(out,8,2,12);}
-    else{out[0]=77;out[1]=77;Binary.write_be(out,2,2,42);Binary.write_be(out,4,4,8);Binary.write_be(out,8,2,12);}
-    var offsetValue=start;var countValue=rgba.Len();if(strips>1){offsetValue=166;countValue=166+4*strips;}
-    const tags:[int32]=[256,257,258,259,262,273,274,277,278,279,284,338];
-    const kinds:[int32]=[4,4,3,3,3,4,3,3,4,4,3,3];
-    const counts:[int32]=[1,1,4,1,1,strips,1,1,1,strips,1,1];
-    const values:[int32]=[w,h,158,1,2,offsetValue,1,4,rowsPerStrip,countValue,1,2];
-    for i in 0..12{
-        const e=10+i*12;var size:int32=4;if(kinds[i]==3&&counts[i]==1){size=2;}
-        if(little){Binary.write_le(out,e,2,tags[i]);Binary.write_le(out,e+2,2,kinds[i]);Binary.write_le(out,e+4,4,counts[i]);Binary.write_le(out,e+8,size,values[i]);}
-        else{Binary.write_be(out,e,2,tags[i]);Binary.write_be(out,e+2,2,kinds[i]);Binary.write_be(out,e+4,4,counts[i]);Binary.write_be(out,e+8,size,values[i]);}
-    }
-    for i in 0..4{if(little){Binary.write_le(out,158+i*2,2,8);}else{Binary.write_be(out,158+i*2,2,8);}}
-    if(strips>1){var row:int32=0;var pos=start;
+    var entries:int32=12;var compression:int32=1;if(deflate){entries=13;compression=8;}
+    const bitsAt=14+entries*12;const tablesAt=bitsAt+8;
+    var metadata=tablesAt as int64;if(strips>1){metadata+=(strips as int64)*8;}
+    var extent=metadata+pixels*4;
+    // Before allocating, reserve conservative per-strip compression, sample
+    // copy/prediction, CRC-independent framing and final detached slice.
+    // The output cap is hard, even when a fixed stream expands.
+    if(deflate){
+        if(metadata+(strips as int64)*8>maxOutputBytes as int64){return BadEncode("OutputLimit");}
+        extent=metadata;var work=metadata*2;var row:int32=0;
         for i in 0..strips{var n=rowsPerStrip;if(n>h-row){n=h-row;}const size=n*w*4;
-            if(little){Binary.write_le(out,166+i*4,4,pos);Binary.write_le(out,166+strips*4+i*4,4,size);}
-            else{Binary.write_be(out,166+i*4,4,pos);Binary.write_be(out,166+strips*4+i*4,4,size);}
-            row+=n;pos+=size;
+            const bound=DeflateEncode.EncodedBound(size);const cost=DeflateEncode.WorkBound(size);
+            if(bound<8||cost<1){return BadEncode("DeflateExtent");}
+            extent+=(bound as int64);if(i+1<strips){extent+=1;}
+            work+=cost+3*(size as int64)+2*(bound as int64)+32;row+=n;
         }
+        if(work>maxWork){return BadEncode("WorkLimit");}if(extent>maxOutputBytes as int64){extent=maxOutputBytes as int64;}
+    }else if(extent>maxOutputBytes as int64){return BadEncode("OutputLimit");}
+    const start=metadata as int32;const out=Bytes.New(extent as int32);
+    if(little){out[0]=73;out[1]=73;Binary.write_le(out,2,2,42);Binary.write_le(out,4,4,8);Binary.write_le(out,8,2,entries);}
+    else{out[0]=77;out[1]=77;Binary.write_be(out,2,2,42);Binary.write_be(out,4,4,8);Binary.write_be(out,8,2,entries);}
+    var offsetValue=start;var countValue=rgba.Len();if(strips>1){offsetValue=tablesAt;countValue=tablesAt+4*strips;}
+    // Shared sorted IFD authority; old raw skips tag317 and its layout is
+    // exactly the previous twelve entries and inline one-strip values.
+    const tags:[int32]=[256,257,258,259,262,273,274,277,278,279,284,317,338];
+    const kinds:[int32]=[4,4,3,3,3,4,3,3,4,4,3,3,3];
+    const counts:[int32]=[1,1,4,1,1,strips,1,1,1,strips,1,1,1];
+    const values:[int32]=[w,h,bitsAt,compression,2,offsetValue,1,4,rowsPerStrip,countValue,1,predictor,2];
+    for i in 0..entries{
+        var j=i;if(!deflate&&i==11){j=12;}const e=10+i*12;var size:int32=4;if(kinds[j]==3&&counts[j]==1){size=2;}
+        if(little){Binary.write_le(out,e,2,tags[j]);Binary.write_le(out,e+2,2,kinds[j]);Binary.write_le(out,e+4,4,counts[j]);Binary.write_le(out,e+8,size,values[j]);}
+        else{Binary.write_be(out,e,2,tags[j]);Binary.write_be(out,e+2,2,kinds[j]);Binary.write_be(out,e+4,4,counts[j]);Binary.write_be(out,e+8,size,values[j]);}
     }
-    Binary.copy(out,start,rgba,0,rgba.Len());return new TiffEncoded{Ok:true,Error:"",Data:out,Width:w,Height:h};
+    for i in 0..4{if(little){Binary.write_le(out,bitsAt+i*2,2,8);}else{Binary.write_be(out,bitsAt+i*2,2,8);}}
+    var row:int32=0;var pos=start;
+    for i in 0..strips{
+        var n=rowsPerStrip;if(n>h-row){n=h-row;}const size=n*w*4;const src=row*w*4;var count=size;
+        if(deflate){
+            // Leave at least eight complete zlib bytes per future strip.
+            const available=out.Len()-pos-(strips-i-1)*8;if(available<8){return BadEncode("OutputLimit");}
+            const strip=Bytes.New(size);const rowBytes=w*4;
+            if(predictor==1){Binary.copy(strip,0,rgba,src,size);}
+            else{for yy in 0..n{for k in 0..rowBytes{const q=yy*rowBytes+k;var value=rgba[src+q] as int32;if(k>=4){value=(value-(rgba[src+q-4] as int32)+256)%256;}strip[q]=value;}}}
+            const z=DeflateEncode.EncodeZlibFixed(strip,available,DeflateEncode.WorkBound(size));if(!z.Ok){return BadEncode(z.Error);}count=z.Data.Len();
+            var pad:int32=0;if(i+1<strips&&(pos+count)%2!=0){pad=1;}
+            if(count<8||count>available-pad){return BadEncode("OutputLimit");}
+            Binary.copy(out,pos,z.Data,0,count);
+        }else{Binary.copy(out,pos,rgba,src,size);}
+        if(strips>1){
+            if(little){Binary.write_le(out,tablesAt+i*4,4,pos);Binary.write_le(out,tablesAt+strips*4+i*4,4,count);}
+            else{Binary.write_be(out,tablesAt+i*4,4,pos);Binary.write_be(out,tablesAt+strips*4+i*4,4,count);}
+        }else if(deflate){
+            // StripByteCounts tag279 is the tenth entry (index9).
+            if(little){Binary.write_le(out,10+9*12+8,4,count);}else{Binary.write_be(out,10+9*12+8,4,count);}
+        }
+        row+=n;pos+=count;if(deflate&&i+1<strips&&pos%2!=0){pos+=1;}
+    }
+    if(deflate){return new TiffEncoded{Ok:true,Error:"",Data:out.Slice(0,pos),Width:w,Height:h};}
+    return new TiffEncoded{Ok:true,Error:"",Data:out,Width:w,Height:h};
 }

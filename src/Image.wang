@@ -176,3 +176,6 @@ pub fn NewPngRowWriter(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxW
 
 // Explicit classic TIFF single-IFD, uncompressed straight RGBA8 export.
 pub fn EncodeTiffRgba8(rgba:bytes,w:int32,h:int32,little:bool,rowsPerStrip:int32,maxPixels:int64,maxOutputBytes:int32,maxStrips:int32)->Tiff.TiffEncoded{return Tiff.EncodeTiffRgba8(rgba,w,h,little,rowsPerStrip,maxPixels,maxOutputBytes,maxStrips);}
+
+// Explicit compression8 fixed-Huffman TIFF; predictor1 or2, no fallback.
+pub fn EncodeTiffDeflateRgba8(rgba:bytes,w:int32,h:int32,little:bool,rowsPerStrip:int32,predictor:int32,maxPixels:int64,maxOutputBytes:int32,maxStrips:int32,maxWork:int64)->Tiff.TiffEncoded{return Tiff.EncodeTiffDeflateRgba8(rgba,w,h,little,rowsPerStrip,predictor,maxPixels,maxOutputBytes,maxStrips,maxWork);}

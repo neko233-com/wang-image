@@ -260,3 +260,7 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 
 ## v0.12.0 源码验证
 新增上文明确的经典 TIFF RGBA8 导出，v0.11.0 既有能力范围不变。官方 Wang1.0.11 Apple ARM64 CWANG=0 strict493/25 零诊断，36 个文件各 Source/WBC/native 共200用例（600 次实际执行），无失败、跳过、不支持。源码/测试闭包、manifest/toolchain/lock 前后一致，实际记录 SHA256 `b8afd5fe182cca049931edf671787fcec548ca4741a3e047a86c14ae6c3b8023`。仅限独立合成样本，不宣称广义 TIFF、平台、实时、文件或设备支持。v0.11.0 不变，独立 tag 安装消费者通过后才发布。
+
+## 显式 Deflate TIFF RGBA8 导出（开发源码）
+`Image.EncodeTiffDeflateRgba8` 显式 compression8，独立每 strip 固定 Huffman zlib，Predictor1 原样或 Predictor2 同通道水平模256差分、每行重置；复用唯一固定压缩器、同一 IFD owner/stock Binary。旧未压缩 API 12 tag 字节不变，新排序加入 Predictor317。大小端、独立alpha、Orientation1、inline 单条或 LONG 数组、最后短 strip。奇数末端只在下一个 strip 前补1个零（不计入 StripByteCounts），无尾部补齐。边界≤4,194,304像素、32MiB、4096 strips、抽象work≤2b，预检累计上界/工作量/未来至少8字节每strip，当前 strip 暂存+私有输出，全部完成后返回独立精确切片。无隐藏回退、其他TIFF格式、ICC/元数据转换、文件/捕获、一般压缩率或吞吐承诺。
+独立5个合成线格式246/246/193/190/221字节，最后两条13字节 strip 偏移194/208，207补零，完整 RGBA（隐藏颜色）Pillow/开发用 FFmpeg 一致。官方1.0.11 Mac ARM64 strict496/25，5新+51旧TIFF+34 PNG/APNG 每三模式270次，随后新增奇数对齐用例，原5个测试字节未变，6个用例每三模式18次含5重复，无失败/跳过/不支持。记录 `6a052a784332fc0bb226db122828222830ea3c018d657e9622e51a5891cf29dd`、`03dbcb8c876048048c3ab9df168ebd8f5549a4cb2a7fc9b3a10697c5581264e9`，独立参考 `05829092c82d9a225663c2192e7da98a795828a275c4be60fa3ec824ed9d6ce2`。稳定0.12不变。
