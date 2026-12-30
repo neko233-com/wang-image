@@ -1,5 +1,5 @@
 // Independent bounded RFC9649 lossless entropy/LZ/cache decoder.
-// Simple VP8L container; bounded four inverse transforms, one spatial group.
+// Simple VP8L container; bounded four inverse transforms and spatial groups.
 pub class WebpDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;HasAlpha:bool;}
 fn Bad(code:string)->WebpDecoded{return new WebpDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,HasAlpha:false};}
 fn Pow(n:int32)->int64{var v:int64=1;for i in 0..n{v*=2;}return v;}
@@ -87,25 +87,48 @@ fn CacheSlot(out:bytes,at:int32,divisor:int64)->int32{
 }
 class EntropyImage{Ok:bool;Error:string;Data:bytes;}
 fn EntropyBad(code:string)->EntropyImage{return new EntropyImage{Ok:false,Error:code,Data:Bytes.New(0)};}
-// Nested transform images omit the spatial meta-group flag. One common
-// bounded entropy decoder shares one bit cursor/work budget; no recursion.
+// Nested transform and meta images omit the spatial flag. The body is
+// nonrecursive and shares one exact reader/work authority across all images.
+fn CacheBits(data:bytes,r:Reader)->int32{
+    if(r.Read(data,1)==0){if(r.Ok){return 0;}return -1;}
+    const bits=r.Read(data,4);if(!r.Ok||bits<1||bits>11){return -1;}return bits;
+}
 fn DecodeEntropy(data:bytes,r:Reader,w:int32,h:int32,spatial:bool)->EntropyImage{
     if(w<1||w>16384||h<1||h>16384||(w as int64)*(h as int64)>4194304){return EntropyBad("EntropyGeometry");}
-    var cacheBits:int32=0;if(r.Read(data,1)==1){cacheBits=r.Read(data,4);if(cacheBits<1||cacheBits>11){return EntropyBad("CacheBits");}}
+    const bits=CacheBits(data,r);if(bits<0){return EntropyBad("CacheBits");}
+    if(!spatial||r.Read(data,1)==0){if(!r.Ok){return EntropyBad("EntropyHeader");}return EntropyBody(data,r,w,h,bits,0,Bytes.New(0));}
+    const block=Pow(r.Read(data,3)+2) as int32;const mw=(w+block-1)/block;const mh=(h+block-1)/block;
+    const metaBits=CacheBits(data,r);if(!r.Ok||metaBits<0){return EntropyBad("MetaHeader");}
+    const meta=EntropyBody(data,r,mw,mh,metaBits,0,Bytes.New(0));if(!meta.Ok){return meta;}
+    return EntropyBody(data,r,w,h,bits,block,meta.Data);
+}
+fn EntropyBody(data:bytes,r:Reader,w:int32,h:int32,cacheBits:int32,block:int32,map:bytes)->EntropyImage{
     var cacheSize:int32=0;var divisor:int64=1;if(cacheBits>0){cacheSize=Pow(cacheBits) as int32;divisor=Pow(32-cacheBits);}
-    if(spatial&&r.Read(data,1)!=0){return EntropyBad("UnsupportedMetaGroups");}if(!r.Ok){return EntropyBad("EntropyHeader");}
-    const green=Tree(data,r,280+cacheSize);const red=Tree(data,r,256);const blue=Tree(data,r,256);const alpha=Tree(data,r,256);const distance=Tree(data,r,40);
-    if(!r.Ok||!green.Ok||!red.Ok||!blue.Ok||!alpha.Ok||!distance.Ok){return EntropyBad("HuffmanTree");}
+    var groups:int32=1;var mapWidth:int32=0;
+    if(block>0){
+        mapWidth=(w+block-1)/block;const mapHeight=(h+block-1)/block;
+        if(map.Len()!=mapWidth*mapHeight*4||!r.Spend((mapWidth as int64)*(mapHeight as int64))){return EntropyBad("MetaExtentOrLimit");}
+        for i in 0..mapWidth*mapHeight{const at=i*4;const id=(map[at] as int32)*256+(map[at+1] as int32);if(id>=128){return EntropyBad("MetaGroupLimit");}if(id>=groups){groups=id+1;}}
+        // Bound the new spatial table construction independently of encoded
+        // symbol counts; conservative per-group scan bound, all alphabet rows.
+        if(!r.Spend((groups as int64)*16*(280+cacheSize+3*256+40+5*19))){return EntropyBad("MetaTableWorkLimit");}
+    }
+    const trees:List<Huff> = List.New();
+    for g in 0..groups{
+        const green=Tree(data,r,280+cacheSize);const red=Tree(data,r,256);const blue=Tree(data,r,256);const alpha=Tree(data,r,256);const distance=Tree(data,r,40);
+        if(!r.Ok||!green.Ok||!red.Ok||!blue.Ok||!alpha.Ok||!distance.Ok){return EntropyBad("HuffmanTree");}
+        trees.Push(green);trees.Push(red);trees.Push(blue);trees.Push(alpha);trees.Push(distance);
+    }
     const out=Bytes.New(w*h*4);const cache=Bytes.New(cacheSize*4);const plane=Plane();if(plane.Len()!=240){return EntropyBad("InternalDistanceMap");}
     var at:int32=0;const total=w*h;
     while(at<total){
-        if(!r.Spend(1)){return EntropyBad("WorkLimit");}const code=r.Symbol(data,green);if(!r.Ok){return EntropyBad("EntropySymbol");}
+        if(!r.Spend(1)){return EntropyBad("WorkLimit");}var group:int32=0;if(block>0){const m=(((at/w)/block)*mapWidth+(at%w)/block)*4;group=((map[m] as int32)*256+(map[m+1] as int32))*5;}const code=r.Symbol(data,trees.Get(group));if(!r.Ok){return EntropyBad("EntropySymbol");}
         var count:int32=1;var dist:int32=0;
-        if(code>=256&&code<280){count=r.Prefix(data,code-256);const d=r.Prefix(data,r.Symbol(data,distance));dist=Distance(d,w,plane);if(!r.Ok||count<1||count>4096||count>total-at||dist<1||dist>at){return EntropyBad("InvalidBackwardReference");}}
+        if(code>=256&&code<280){count=r.Prefix(data,code-256);const d=r.Prefix(data,r.Symbol(data,trees.Get(group+4)));dist=Distance(d,w,plane);if(!r.Ok||count<1||count>4096||count>total-at||dist<1||dist>at){return EntropyBad("InvalidBackwardReference");}}
         if(!r.Spend(count as int64)){return EntropyBad("WorkLimit");}
         for i in 0..count{
             const dst=at*4;
-            if(code<256){const rr=r.Symbol(data,red);const bb=r.Symbol(data,blue);const aa=r.Symbol(data,alpha);if(!r.Ok||rr>255||bb>255||aa>255){return EntropyBad("Literal");}out[dst]=rr;out[dst+1]=code;out[dst+2]=bb;out[dst+3]=aa;}
+            if(code<256){const rr=r.Symbol(data,trees.Get(group+1));const bb=r.Symbol(data,trees.Get(group+2));const aa=r.Symbol(data,trees.Get(group+3));if(!r.Ok||rr>255||bb>255||aa>255){return EntropyBad("Literal");}out[dst]=rr;out[dst+1]=code;out[dst+2]=bb;out[dst+3]=aa;}
             else if(code<280){const from=(at-dist)*4;for j in 0..4{out[dst+j]=out[from+j];}}
             else{const slot=code-280;if(slot>=cacheSize){return EntropyBad("ColorCacheIndex");}for j in 0..4{out[dst+j]=cache[slot*4+j];}}
             if(cacheSize>0){const slot=CacheSlot(out,dst,divisor);for j in 0..4{cache[slot*4+j]=out[dst+j];}}
