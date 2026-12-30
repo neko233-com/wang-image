@@ -8,12 +8,12 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.5.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.6.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
 - Read `wang.toml`, `src/Image.wang`, and `README.md` before implementing a consumer; exact signatures and limitations live there. Relative imports are case-sensitive.
-- For a new consumer, the published immutable-tag descriptor for this release is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.5.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
+- For a new consumer, the immutable-tag descriptor for this release, after qualification, is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.6.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
 
 ## Choose the API
 
@@ -108,3 +108,5 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
 - Development `Image.DecodeTiffDeflate` explicit compression8/Predictor1 on existing classic ordered 8-bit chunky strip profile, sole stock Zlib exact window and sample extent, parent range/work preflight, per-strip validation and no partial output. Old DecodeTiff scope unchanged. Actual13+28 ×3, independent3 complete FFmpeg RGBA; no LZW/Predictor2/32946/tiles/other TIFF or runtime external claim. Stable v0.5.0 unchanged.
 
 - Development TIFF8 `DecodeTiffDeflate` now supports Predictor2 horizontal per-channel modulo256 row-reset on existing 8-bit chunky scope, exact additional sample-work precharge and one shared row scratch/colour authority. Legacy API unchanged; actual5+41 ×3 and independent4 full RGBA, no other predictors/compression/codec or runtime dependency. Stable v0.5.0 unchanged.
+
+- v0.6.0 exact aggregate qualification: official Wang1.0.11 Mac ARM64 CWANG=0 strict369/22 zero; all27 files162 each Source/WBC/native (486), zero failed/skipped/unsupported, receipt SHA256 `b2ab2f7a88eab5182a86560219c8250fdb5fb8f9c6707e019369fb44e7a4d281`. New lossless animated WebP and TIFF compression8 predictor1/2 scopes only; separately installed tag consumer needed for release record, prior v0.5.0 immutable. Keep all prior codec bounds and external tool verification-only.

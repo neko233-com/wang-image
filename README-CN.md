@@ -180,3 +180,8 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## TIFF8 水平 Predictor2（开发源码）
 
 明确的`Image.DecodeTiffDeflate`仅新增8位chunky compression8条带的水平差分Predictor2，原Predictor1不变；旧`DecodeTiff`仍拒绝Predictor2。每行首像素重置，各分量从同一行上一像素对应通道模256恢复，覆盖单像素行及最后短条带。复用最多65,536字节单行缓冲与原唯一行颜色转换；分配前精确额外样本工作预算。无其他预测器/32946/LZW/16位/瓦片/平面/预乘Alpha/通用TIFF与吞吐承诺。实际Wang1.0.11 Mac ARM64 CWANG=0 strict369/22零诊断，新5+旧TIFF41各Source/WBC/native共138无失败/跳过/不支持。独立221/248/268/222字节合成大小端灰/RGB/RGBA及1×3单像素行RGBA四份完整RGBA与维护者FFmpeg逐字节一致；精确工作量界限、原API拒绝、Predictor1和非法预测器验证。无运行时外部工具，稳定v0.5.0不变。
+
+
+## v0.6.0 源码资格
+
+保留v0.5.0已验证配置，新增有界无损动画WebP与共享画布/sRGB表（旧APNG及变换政策保持）、明确TIFF compression8 Predictor1及8位水平Predictor2。实际官方Wang1.0.11 Apple ARM64 CWANG=0 strict369函数22模块零诊断，最终版本关联27个测试文件，各Source/WBC/native严格模式162，共486实际执行无失败/跳过/不支持。原始聚合凭据SHA256 `b2ab2f7a88eab5182a86560219c8250fdb5fb8f9c6707e019369fb44e7a4d281`。独立维护者WebP真实编码与精确政策参考（外部舍入/隐藏色及背景区别明确披露），TIFF zlib/Deflate/Predictor2完整像素独立验证。无外部运行时、其他平台、硬件、完整通用编解码或吞吐承诺。仅源码稳定发布记录需独立精确标签安装及消费者验证，稳定v0.5.0保持不变。

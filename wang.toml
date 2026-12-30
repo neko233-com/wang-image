@@ -1,8 +1,8 @@
 [package]
 name = "wang-image"
-version = "0.5.0"
+version = "0.6.0"
 entry = "src/Image.wang"
-description = "Bounded Wang image codecs: PNG/APNG, BMP/TGA, GIF cursor, JPEG, VP8L, TIFF, RGBA transforms"
+description = "Bounded Wang image codecs: PNG/APNG, BMP/TGA, GIF cursor, JPEG, lossless WebP still/animation, TIFF Deflate/PackBits, RGBA transforms"
 authors = ["Neko"]
 
 [dependencies]
