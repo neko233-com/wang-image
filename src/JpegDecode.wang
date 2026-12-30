@@ -1,0 +1,153 @@
+// Bounded baseline sequential JPEG decoder, independent implementation.
+// JFIF centered chroma; eight-bit gray or YCbCr 444/422/420. No restart,
+// progressive, ICC, EXIF, Adobe/CMYK or other interpretation metadata.
+import "./JpegMath.wang" as JpegMath;
+pub class JpegDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;Components:int32;SamplingX:int32;SamplingY:int32;}
+fn Bad(code:string)->JpegDecoded{return new JpegDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,Components:0,SamplingX:0,SamplingY:0};}
+fn U16(b:bytes,at:int32)->int32{return (b[at] as int32)*256+b[at+1] as int32;}
+class Header{
+    Ok:bool;Error:string;Width:int32;Height:int32;Components:int32;SX:int32;SY:int32;At:int32;
+    Quant:bytes;QIds:bytes;DCIds:bytes;ACIds:bytes;Counts:bytes;First:bytes;Offsets:bytes;Symbols:bytes;
+}
+fn BadHeader(code:string)->Header{return new Header{Ok:false,Error:code,Width:0,Height:0,Components:0,SX:0,SY:0,At:0,Quant:Bytes.New(0),QIds:Bytes.New(0),DCIds:Bytes.New(0),ACIds:Bytes.New(0),Counts:Bytes.New(0),First:Bytes.New(0),Offsets:Bytes.New(0),Symbols:Bytes.New(0)};}
+fn Parse(data:bytes,maxPixels:int64)->Header{
+    const quant=Bytes.New(4*64);const qPresent=Bytes.New(4);const qids=Bytes.New(3);const dc=Bytes.New(3);const ac=Bytes.New(3);
+    const counts=Bytes.New(8*16);const first=Bytes.New(8*16*2);const offsets=Bytes.New(8*16*2);const symbols=Bytes.New(8*256);const present=Bytes.New(8);
+    const zz=JpegMath.Zigzag();var w:int32=0;var h:int32=0;var components:int32=0;var sx:int32=0;var sy:int32=0;var jfif=false;var at:int32=2;var segments:int32=0;
+    while(at<data.Len()){
+        if(segments>=128||at>data.Len()-4||data[at]!=255){return BadHeader("MarkerExtent");}segments+=1;at+=1;
+        while(at<data.Len()&&data[at]==255){at+=1;}if(at>data.Len()-3){return BadHeader("MarkerExtent");}
+        const marker=data[at] as int32;at+=1;const length=U16(data,at);if(length<2||length>data.Len()-at){return BadHeader("SegmentExtent");}
+        const p=at+2;const end=at+length;
+        if(marker==224){
+            // Exact JFIF, density only; no embedded thumbnail.
+            if(jfif||length!=16||data[p]!=74||data[p+1]!=70||data[p+2]!=73||data[p+3]!=70||data[p+4]!=0||data[p+5]!=1||data[p+6]>2||data[p+7]>2||U16(data,p+8)==0||U16(data,p+10)==0||data[p+12]!=0||data[p+13]!=0){return BadHeader("UnsupportedJfif");}jfif=true;
+        }else if(marker==254){
+            // Explicitly ignored bounded COM, never used to interpret pixels.
+        }else if(marker==219){
+            if(p==end){return BadHeader("QuantExtent");}var q=p;while(q<end){
+                if(q>end-65){return BadHeader("QuantExtent");}const id=data[q] as int32;q+=1;if(id>3||qPresent[id]!=0){return BadHeader("UnsupportedQuant");}qPresent[id]=1;
+                for i in 0..64{const v=data[q+i] as int32;if(v==0){return BadHeader("ZeroQuant");}quant[id*64+zz.Get(i)]=v;}q+=64;
+            }
+        }else if(marker==196){
+            if(p==end){return BadHeader("HuffmanExtent");}var q=p;while(q<end){
+                if(q>end-17){return BadHeader("HuffmanExtent");}const tag=data[q] as int32;q+=1;const kind=tag/16;const id=tag%16;
+                if(kind>1||id>3){return BadHeader("HuffmanId");}const table=kind*4+id;if(present[table]!=0){return BadHeader("DuplicateHuffman");}present[table]=1;
+                var total:int32=0;var code:int32=0;
+                for i in 0..16{
+                    const n=data[q+i] as int32;if(n>256-total||code+n>JpegMath.Pow2(i+1)-1){return BadHeader("HuffmanCode");}
+                    const k=table*16+i;counts[k]=n;first[k*2]=code/256;first[k*2+1]=code%256;offsets[k*2]=total/256;offsets[k*2+1]=total%256;total+=n;code=(code+n)*2;
+                }
+                q+=16;if(total<1||total>end-q){return BadHeader("HuffmanExtent");}
+                const seen=Bytes.New(256);for i in 0..total{const symbol=data[q+i] as int32;if(seen[symbol]!=0){return BadHeader("DuplicateHuffmanSymbol");}seen[symbol]=1;
+                    if((kind==0&&symbol>11)||(kind==1&&symbol!=0&&symbol!=240&&(symbol%16==0||symbol%16>10))){return BadHeader("HuffmanSymbol");}symbols[table*256+i]=symbol;
+                }q+=total;
+            }
+        }else if(marker==192){
+            if(components!=0||length<11||data[p]!=8){return BadHeader("UnsupportedFrame");}
+            h=U16(data,p+1);w=U16(data,p+3);components=data[p+5] as int32;
+            if(w<1||w>16384||h<1||h>16384||(w as int64)*(h as int64)>maxPixels||(components!=1&&components!=3)||length!=8+3*components){return BadHeader("FrameExtent");}
+            for i in 0..components{const q=p+6+i*3;const samp=data[q+1] as int32;const qid=data[q+2] as int32;if(data[q] as int32!=i+1||qid>3){return BadHeader("ComponentIdentity");}qids[i]=qid;
+                if(i==0){sx=samp/16;sy=samp%16;if((sx!=1&&sx!=2)||(sy!=1&&sy!=2)||(sx==1&&sy==2)||(components==1&&(sx!=1||sy!=1))){return BadHeader("UnsupportedSampling");}}
+                else if(samp!=17){return BadHeader("UnsupportedSampling");}
+            }
+        }else if(marker==218){
+            if(components==0||(components==3&&!jfif)||length!=6+2*components||data[p] as int32!=components){return BadHeader("UnsupportedScan");}
+            for i in 0..components{const q=p+1+2*i;const tag=data[q+1] as int32;const did=tag/16;const aid=tag%16;
+                if(data[q] as int32!=i+1||did>3||aid>3||present[did]==0||present[4+aid]==0||qPresent[qids[i] as int32]==0){return BadHeader("ScanTables");}dc[i]=did;ac[i]=4+aid;
+            }
+            if(data[end-3]!=0||data[end-2]!=63||data[end-1]!=0){return BadHeader("UnsupportedSpectralScan");}
+            return new Header{Ok:true,Error:"",Width:w,Height:h,Components:components,SX:sx,SY:sy,At:end,Quant:quant,QIds:qids,DCIds:dc,ACIds:ac,Counts:counts,First:first,Offsets:offsets,Symbols:symbols};
+        }else{return BadHeader("UnsupportedMarker");}
+        at=end;
+    }
+    return BadHeader("MissingScan");
+}
+fn RoundSigned(v:int64,den:int64)->int64{if(v<0){return -((-v+den/2)/den);}return (v+den/2)/den;}
+fn Clip(v:int64)->int32{if(v<0){return 0;}if(v>255){return 255;}return v as int32;}
+fn Scratch()->List<int64>{const out:List<int64> = List.New();for i in 0..64{out.Push(0);}return out;}
+class Decoder{
+    At:int32;Bits:int32;Acc:int32;Ok:bool;DC0:int32;DC1:int32;DC2:int32;
+    Coeff:List<int64>;Work:List<int64>;Block:bytes;
+    pub fn Read(raw:bytes,width:int32)->int32{
+        if(!self.Ok||width<0||width>16){self.Ok=false;return 0;}if(width==0){return 0;}
+        while(self.Bits<width){
+            if(self.At>=raw.Len()){self.Ok=false;return 0;}const b=raw[self.At] as int32;self.At+=1;
+            if(b==255){if(self.At>=raw.Len()||raw[self.At]!=0){self.Ok=false;return 0;}self.At+=1;}
+            self.Acc=self.Acc*256+b;self.Bits+=8;
+        }
+        const p=JpegMath.Pow2(self.Bits-width);const value=self.Acc/p;self.Acc=self.Acc%p;self.Bits-=width;return value;
+    }
+    pub fn Symbol(raw:bytes,h:Header,table:int32)->int32{
+        var value:int32=0;for i in 0..16{value=value*2+self.Read(raw,1);if(!self.Ok){return 0;}const k=table*16+i;
+            const f=U16(h.First,k*2);const n=h.Counts[k] as int32;if(value>=f&&value-f<n){return h.Symbols[table*256+U16(h.Offsets,k*2)+value-f] as int32;}}
+        self.Ok=false;return 0;
+    }
+    pub fn Signed(raw:bytes,n:int32)->int32{if(n==0){return 0;}const v=self.Read(raw,n);if(v<JpegMath.Pow2(n-1)){return v-JpegMath.Pow2(n)+1;}return v;}
+    pub fn DecodeBlock(raw:bytes,h:Header,c:int32,zz:[int32],basis:[int32]){
+        if(!self.Ok){return;}
+        for i in 0..64{self.Coeff.Set(i,0);}
+        const dc=self.Symbol(raw,h,h.DCIds[c] as int32);if(!self.Ok||dc>11){self.Ok=false;return;}
+        var prev=self.DC0;if(c==1){prev=self.DC1;}else if(c==2){prev=self.DC2;}
+        const value=prev+self.Signed(raw,dc);if(!self.Ok||value< -2048||value>2047){self.Ok=false;return;}
+        if(c==0){self.DC0=value;}else if(c==1){self.DC1=value;}else{self.DC2=value;}
+        const qt=(h.QIds[c] as int32)*64;
+        self.Coeff.Set(0,(value as int64)*(h.Quant[qt] as int64));
+        var k:int32=1;var hasAc=false;while(k<64){
+            const s=self.Symbol(raw,h,h.ACIds[c] as int32);if(!self.Ok){return;}if(s==0){break;}
+            if(s==240){if(k>48){self.Ok=false;return;}k+=16;continue;}
+            const n=s%16;const run=s/16;if(n<1||n>10||run>=64-k){self.Ok=false;return;}
+            k+=run;const v=self.Signed(raw,n);if(!self.Ok||v==0){self.Ok=false;return;}const pos=zz.Get(k);self.Coeff.Set(pos,(v as int64)*(h.Quant[qt+pos] as int64));hasAc=true;k+=1;
+        }
+        // All-zero AC exactly matches the same separable DC basis. No
+        // extra transform work for flat blocks or alternate rounding.
+        if(!hasAc){const q=self.Coeff.Get(0)*(basis.Get(0) as int64)*(basis.Get(0) as int64);const sample=Clip(RoundSigned(q,268435456)+128);for i in 0..64{self.Block[i]=sample;}return;}
+        // Shared Q14 orthonormal rows; inverse separable transform.
+        // Max coefficient 2048*255, first sum <2^36, second <2^53.
+        for v in 0..8{for x in 0..8{var sum:int64=0;for u in 0..8{sum+=self.Coeff.Get(v*8+u)*(basis.Get(u*8+x) as int64);}self.Work.Set(v*8+x,sum);}}
+        for y in 0..8{for x in 0..8{var sum:int64=0;for v in 0..8{sum+=self.Work.Get(v*8+x)*(basis.Get(v*8+y) as int64);}self.Block[y*8+x]=Clip(RoundSigned(sum,268435456)+128);}}
+    }
+    pub fn End(raw:bytes)->bool{
+        return self.Ok&&self.Bits<=7&&self.Acc==JpegMath.Pow2(self.Bits)-1&&self.At==raw.Len()-2&&raw[self.At]==255&&raw[self.At+1]==217;
+    }
+}
+// JFIF centered bilinear chroma, clamped at actual sample-plane edges.
+// Use integer weights 1/3 of4 for subpixel quarter sampling, round once.
+fn Chroma(p:bytes,stride:int32,width:int32,height:int32,x:int32,y:int32,sx:int32,sy:int32)->int32{
+    const ix=x/sx;const iy=y/sy;var nx=ix;var ny=iy;var wx:int32=0;var wy:int32=0;
+    if(sx==2){wx=1;if(x%2==0){nx=ix-1;}else{nx=ix+1;}}
+    if(sy==2){wy=1;if(y%2==0){ny=iy-1;}else{ny=iy+1;}}
+    nx=Math.Imax(0,Math.Imin(nx,width-1)) as int32;ny=Math.Imax(0,Math.Imin(ny,height-1)) as int32;
+    const a=p[iy*stride+ix] as int32;const b=p[iy*stride+nx] as int32;const c=p[ny*stride+ix] as int32;const d=p[ny*stride+nx] as int32;
+    return (a*(4-wx)*(4-wy)+b*wx*(4-wy)+c*(4-wx)*wy+d*wx*wy+8)/16;
+}
+pub fn DecodeJpeg(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)->JpegDecoded{
+    if(maxPixels<1||maxPixels>4194304||maxInputBytes<4||maxInputBytes>33554432||maxMcus<1||maxMcus>65536){return Bad("InvalidLimit");}
+    if(data.Len()<4||data.Len()>maxInputBytes||data[0]!=255||data[1]!=216){return Bad("JpegHeaderOrLimit");}
+    const h=Parse(data,maxPixels);if(!h.Ok){return Bad(h.Error);}
+    const cols=(h.Width+8*h.SX-1)/(8*h.SX);const rows=(h.Height+8*h.SY-1)/(8*h.SY);if((cols as int64)*(rows as int64)>maxMcus as int64){return Bad("McuLimit");}
+    const yw=cols*8*h.SX;const yh=rows*8*h.SY;const cw=cols*8;const ch=rows*8;
+    const yn=(yw as int64)*(yh as int64);const cn=(cw as int64)*(ch as int64);
+    if(yn>8388608||cn>4194304||yn+2*cn>12582912){return Bad("PlaneLimit");}
+    const yplane=Bytes.New(yn as int32);var cb=Bytes.New(0);var cr=Bytes.New(0);if(h.Components==3){cb=Bytes.New(cn as int32);cr=Bytes.New(cn as int32);}
+    const d=new Decoder{At:h.At,Bits:0,Acc:0,Ok:true,DC0:0,DC1:0,DC2:0,Coeff:Scratch(),Work:Scratch(),Block:Bytes.New(64)};
+    const zz=JpegMath.Zigzag();const basis=JpegMath.Basis();
+    for my in 0..rows{for mx in 0..cols{
+        for by in 0..h.SY{for bx in 0..h.SX{d.DecodeBlock(data,h,0,zz,basis);if(!d.Ok){return Bad("EntropyY");}
+            for y in 0..8{for x in 0..8{yplane[((my*h.SY+by)*8+y)*yw+(mx*h.SX+bx)*8+x]=d.Block[y*8+x];}}
+        }}
+        if(h.Components==3){
+            d.DecodeBlock(data,h,1,zz,basis);if(!d.Ok){return Bad("EntropyCb");}for y in 0..8{for x in 0..8{cb[(my*8+y)*cw+mx*8+x]=d.Block[y*8+x];}}
+            d.DecodeBlock(data,h,2,zz,basis);if(!d.Ok){return Bad("EntropyCr");}for y in 0..8{for x in 0..8{cr[(my*8+y)*cw+mx*8+x]=d.Block[y*8+x];}}
+        }
+    }}
+    if(!d.End(data)){return Bad("EntropyEoi");}
+    const out=Bytes.New(h.Width*h.Height*4);const actualCw=(h.Width+h.SX-1)/h.SX;const actualCh=(h.Height+h.SY-1)/h.SY;
+    for y in 0..h.Height{for x in 0..h.Width{const yy=yplane[y*yw+x] as int64;var r=yy;var g=yy;var b=yy;
+        if(h.Components==3){const u=Chroma(cb,cw,actualCw,actualCh,x,y,h.SX,h.SY) as int64-128;const v=Chroma(cr,cw,actualCw,actualCh,x,y,h.SX,h.SY) as int64-128;
+            r+=RoundSigned(91881*v,65536);g+=RoundSigned(-22554*u-46802*v,65536);b+=RoundSigned(116130*u,65536);
+        }
+        const at=(y*h.Width+x)*4;out[at]=Clip(r);out[at+1]=Clip(g);out[at+2]=Clip(b);out[at+3]=255;
+    }}
+    return new JpegDecoded{Ok:true,Error:"",Data:out,Width:h.Width,Height:h.Height,Components:h.Components,SamplingX:h.SX,SamplingY:h.SY};
+}

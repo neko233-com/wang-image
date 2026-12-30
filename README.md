@@ -185,3 +185,9 @@ Independent oracle receipt SHA256
 `e20dee18440e82281443c2dff607d00b7f39843cd5e3d313169b232f32e1f307`.
 No runtime external program, general GIF/animated decode or other-platform
 claim. See [0.3.0 scoped verification](docs/Release0.3.0.md).
+
+## Baseline JPEG decode (development checkpoint after v0.3.0)
+
+`Image.DecodeJpeg(data,maxPixels,maxInputBytes,maxMcus)` owns tight top-down opaque RGBA8 and reports dimensions, components and luma sampling. Bounded baseline 8-bit grayscale or JFIF YCbCr 4:4:4/4:2:2/4:2:0, single interleaved scan, DQT and canonical DHT, stuffed entropy and exact EOI. Non-JFIF color, progressive, restart markers, multiscan, EXIF/ICC/Adobe/CMYK and unknown markers refuse. Bounded comments ignored, no metadata preservation. At most 4,194,304 pixels, bounded compressed input and MCU work; centered bilinear chroma reconstruction and the shared fixed-point DCT basis, no external program. Not general JPEG compliance or lossless pixel equivalence across decoder kernels.
+
+Actual official Wang 1.0.11 Apple ARM64 CWANG=0 strict package ownership zero (257 functions/15 modules); existing three encoder regression tests and five new decoder cases each Source VM/WBC/native. Four analytically constructed gray/444/422/420 reference images compare exact independent mathematical pixels, and VM/native fixture outputs match. Independent FFmpeg gray/444 RGB exact; analytic subsampled fixtures differ by up to 27 due to decoder kernel/rounding. Two genuine 17×9 baseline JFIF images generated independently with libjpeg-turbo 3.2.2 (`scripts/JpegExternalReference.py`, maintainer-only), 444 690 B and 420 678 B, decode to identical Wang VM/native RGBA and compare to independent FFmpeg output: RGB MAE 0.01961/max 2 and MAE 2.77560/max 9 respectively, alpha all255, exact extent. FFmpeg and cjpeg are verification tools only, not runtime dependencies. No wider platform/throughput/metadata support claim. Previous v0.3.0 tag remains immutable.

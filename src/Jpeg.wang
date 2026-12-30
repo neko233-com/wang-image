@@ -1,3 +1,4 @@
+import "./JpegMath.wang" as JpegMath;
 // Baseline sequential JFIF RGB matte encoder, 4:4:4; pure Wang.
 // Standard numeric quantization/Huffman example tables from ITU-T T.81 Annex K.
 // No copied implementation code. Fixed Q14 orthonormal transform and exact bounds.
@@ -16,16 +17,7 @@ fn rejected(code:string)->JpegEncoded {
 
 // Internal caller bounds every exponent to 0..16. Four fixed tests,
 // no per-symbol table allocation and no signed overflow.
-fn pow2(width:int32)->int32 {
-    if(width<0||width>16){Panic("JPEG internal bit width");}
-    if(width==16){return 65536;}
-    var rest=width;var value:int32=1;
-    if(rest>=8){value*=256;rest-=8;}
-    if(rest>=4){value*=16;rest-=4;}
-    if(rest>=2){value*=4;rest-=2;}
-    if(rest==1){value*=2;}
-    return value;
-}
+
 
 class JpegWriter {
     data:bytes;
@@ -52,19 +44,19 @@ class JpegWriter {
     pub fn bits(value:int32,width:int32){
         if(self.failure!=""){return;}
         if(width<0||width>16||value<0){self.failure="InternalRange";return;}
-        const power:int32=pow2(width);
+        const power:int32=JpegMath.Pow2(width);
         if(value>=power){self.failure="InternalRange";return;}
         // At most 7 pending bits plus a 16-bit canonical code.
         self.accumulator=self.accumulator*power+value;self.pending+=width;
         while(self.pending>=8){
             self.pending-=8;
-            const divisor:int32=pow2(self.pending);
+            const divisor:int32=JpegMath.Pow2(self.pending);
             self.entropyByte(self.accumulator/divisor);
             self.accumulator=self.accumulator%divisor;
         }
     }
     pub fn finish(){
-        if(self.pending!=0){const n=8-self.pending;self.bits((pow2(n))-1,n);}
+        if(self.pending!=0){const n=8-self.pending;self.bits((JpegMath.Pow2(n))-1,n);}
         self.marker(217);
     }
     fn emit(table:JpegHuffman,symbol:int32){
@@ -173,7 +165,7 @@ fn huffman(counts:bytes,symbols:bytes)->JpegHuffman {
     if(valid){
         for width in 1..17{
             const count=counts[width-1] as int32;
-            const limit:int32=(pow2(width))-1; // all-ones codes are forbidden
+            const limit:int32=(JpegMath.Pow2(width))-1; // all-ones codes are forbidden
             if(count>symbols.Len()-at||code+count>limit){valid=false;break;}
             for j in 0..count{
                 const symbol=symbols[at] as int32;
@@ -203,9 +195,7 @@ fn acC()->JpegHuffman{
         "000102031104052131061241510761711322328108144291a1b1c109233352f0156272d10a162434e125f11718191a262728292a35363738393a434445464748494a535455565758595a636465666768696a737475767778797a82838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9fa"));
 }
 
-fn zigzag()->[int32]{
-    return [0,1,8,16,9,2,3,10,17,24,32,25,18,11,4,5,12,19,26,33,40,48,41,34,27,20,13,6,7,14,21,28,35,42,49,56,57,50,43,36,29,22,15,23,30,37,44,51,58,59,52,45,38,31,39,46,53,60,61,54,47,55,62,63];
-}
+
 fn baseY()->[int32]{
     return [16,11,10,16,24,40,51,61,12,12,14,19,26,58,60,55,14,13,16,24,40,57,69,56,14,17,22,29,51,87,80,62,18,22,37,56,68,109,103,77,24,35,55,64,81,104,113,92,49,64,78,87,103,121,120,101,72,92,95,98,112,100,103,99];
 }
@@ -231,16 +221,7 @@ fn quantization(base:[int32],quality:int32)->List<int32>{
 }
 
 // Rows are frequency u, columns are sample x; nearest signed Q14.
-fn basis()->[int32]{
-    return [5793,5793,5793,5793,5793,5793,5793,5793,
-        8035,6811,4551,1598,-1598,-4551,-6811,-8035,
-        7568,3135,-3135,-7568,-7568,-3135,3135,7568,
-        6811,-1598,-8035,-4551,4551,8035,1598,-6811,
-        5793,-5793,-5793,5793,5793,-5793,-5793,5793,
-        4551,-8035,1598,6811,-6811,-1598,8035,-4551,
-        3135,-7568,7568,-3135,-3135,7568,-7568,3135,
-        1598,-4551,6811,-8035,8035,-6811,4551,-1598];
-}
+
 fn zeroBlock(count:int32)->List<int64>{
     const result:List<int64> = List.New();
     for i in 0..count{result.Push(0);}
@@ -260,7 +241,7 @@ fn category(value:int64)->int32{
 }
 fn amplitude(value:int64,n:int32)->int32{
     if(value>=0){return value as int32;}
-    return ((pow2(n))-1)+(value as int32);
+    return ((JpegMath.Pow2(n))-1)+(value as int32);
 }
 // RGB24 names the opaque result color depth, not the RGBA8 input stride.
 // Scratch/output total is bounded by caller cap and fixed-size working sets;
@@ -284,7 +265,7 @@ pub fn EncodeJpegRgb24(rgba:bytes,width:int32,height:int32,quality:int32,matteRg
     const writer=new JpegWriter{data:Bytes.New(reserve),at:0,accumulator:0,pending:0,failure:"",samples:zeroBlock(192),work:zeroBlock(64),coeff:zeroBlock(64)};
     const dy=dcY();const ay=acY();const dc=dcC();const ac=acC();
     if(!dy.valid||!ay.valid||!dc.valid||!ac.valid){return rejected("InvalidHuffman");}
-    const zz=zigzag();const matrix=basis();
+    const zz=JpegMath.Zigzag();const matrix=JpegMath.Basis();
     const qy=quantization(baseY(),quality);const qc=quantization(baseC(),quality);
     writer.writeHeader(width,height,zz,qy,qc,dy,ay,dc,ac);
     var py:int64=0;var pcb:int64=0;var pcr:int64=0;

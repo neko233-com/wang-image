@@ -99,3 +99,9 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 65×65字典满/重置样本与参考像素一致。维护者 FFmpeg 实际解码透明度、可见RGB
 全一致；透明 GIF 的隐藏RGB处理不同，Wang保留原始调色板RGB。无外部运行时
 依赖、不宣称动画或其他平台支持。
+
+## Baseline JPEG 解码（v0.3.0 后开发阶段）
+
+`Image.DecodeJpeg(data,maxPixels,maxInputBytes,maxMcus)` 返回独立拥有、自顶向下、不透明 RGBA8。支持有界 Baseline 8位灰度及 JFIF YCbCr 4:4:4、4:2:2、4:2:0 单交错扫描，校验 DQT/DHT、熵字节填充、完整 EOI，中心双线性色度重建。拒绝非 JFIF 彩色、渐进、重启标记、多扫描、EXIF/ICC/Adobe/CMYK 等未支持格式；仅忽略有界注释。最多4,194,304像素及显式输入/MCU工作预算，无外部运行时程序。
+
+官方 Wang1.0.11 Apple ARM64 CWANG=0 严格零诊断，既有三项编码和新增五项解码在 VM/WBC/native 全部通过。四个人工数学参考样本逐像素一致。另两张实际 libjpeg-turbo 3.2.2 编码的 17×9 JFIF 样本在 Wang VM/native 完全一致；与独立 FFmpeg 比较 RGB MAE分别0.01961、2.77560，最大差2、9，透明度皆255、尺寸一致，不宣称不同色度内核逐位相同。维护者验证工具不是运行时依赖，不宣称完整 JPEG 或其他平台支持，旧 v0.3.0 不改动。

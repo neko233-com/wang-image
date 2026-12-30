@@ -74,3 +74,5 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
   refuse. Preserve alpha-zero palette RGB; FFmpeg hidden fill can differ.
   Actual six tests each VM/WBC/native, independent synthetic 7×5 and
   65×65 dictionary/reset references. No animation or external runtime.
+
+- `Image.DecodeJpeg` is bounded baseline gray/JFIF YCbCr 444/422/420, single scan, strict input/pixel/MCU caps and opaque owned RGBA8. Reject non-JFIF color, progressive, restart, EXIF/ICC/Adobe/CMYK and unknown markers. Share JpegMath with encoder; do not duplicate transform constants or invoke external codec at runtime. Actual Mac strict0 + old3/new5 each3, independent analytic pixels and real external JFIF fixture VM/native exact; cross-decoder RGB differences explicitly measured, not general JPEG parity.
