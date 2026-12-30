@@ -218,18 +218,19 @@ pub class GifEncoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;Fr
 fn BadGifEncoded(e:string)->GifEncoded{return new GifEncoded{Ok:false,Error:e,Data:Bytes.New(0),Width:0,Height:0,FrameCount:0,LoopCount:0};}
 pub class GifIndexedWriter{
     private Output:bytes;private W:int32;private H:int32;private Count:int32;private Loop:int32;private Entries:int32;private Min:int32;
-    private Index:int32;private At:int32;private Work:int64;private State:int32;private Reason:string;
+    private Index:int32;private At:int32;private Work:int64;private State:int32;private Reason:string;private Transparent:int32;
     pub fn Ready()->bool{return self.State==1;}
     pub fn Error()->string{return self.Reason.AsBytes().AsString();}
     pub fn Appended()->int32{return self.Index;}
     pub fn Cancel(){self.State=3;self.Output=Bytes.New(0);self.Reason="Cancelled";}
     fn Header(palette:bytes,bits:int32){
-        Binary.copy(self.Output,0,b"GIF89a",0,6);Binary.write_le(self.Output,6,2,self.W);Binary.write_le(self.Output,8,2,self.H);self.Output[10]=128+112+bits-1;
+        Binary.copy(self.Output,0,b"GIF89a",0,6);Binary.write_le(self.Output,6,2,self.W);Binary.write_le(self.Output,8,2,self.H);self.Output[10]=128+112+bits-1;if(self.Transparent>=0){self.Output[11]=self.Transparent;}
         Binary.copy(self.Output,13,palette,0,palette.Len());self.At=13+palette.Len();
         const p=self.At;self.Output[p]=33;self.Output[p+1]=255;self.Output[p+2]=11;Binary.copy(self.Output,p+3,b"NETSCAPE2.0",0,11);self.Output[p+14]=3;self.Output[p+15]=1;Binary.write_le(self.Output,p+16,2,self.Loop);self.At+=19;
     }
     // Retryable caller refusal. Compress privately and verify exact frame size
-    // before writing any output. No palette mapping, transparency or disposal.
+    // before writing any output. Explicit opaque or binary-transparent
+    // full-frame policy; no palette mapping or partial alpha.
     pub fn Append(indices:bytes,delayCs:int32)->bool{
         if(self.State!=1||self.Index>=self.Count||delayCs<0||delayCs>65535||indices.Len()!=self.W*self.H){return false;}
         const pixels=indices.Len() as int64;if(pixels>=self.Work){return false;}
@@ -238,7 +239,7 @@ pub class GifIndexedWriter{
         const encoded=EncodeLzw(indices,self.Min,room,self.Work-pixels);if(!encoded.Ok){return false;}
         const n=encoded.Data.Len();const blocks=(n+254)/255;const frame=20+n+blocks;const cost=pixels+encoded.Work+(frame as int64);
         if(frame>self.Output.Len()-self.At-1||cost>self.Work){return false;}
-        const p=self.At;self.Output[p]=33;self.Output[p+1]=249;self.Output[p+2]=4;self.Output[p+3]=4;Binary.write_le(self.Output,p+4,2,delayCs);
+        const p=self.At;self.Output[p]=33;self.Output[p+1]=249;self.Output[p+2]=4;self.Output[p+3]=4;if(self.Transparent>=0){self.Output[p+3]=9;self.Output[p+6]=self.Transparent;}Binary.write_le(self.Output,p+4,2,delayCs);
         const q=p+8;self.Output[q]=44;Binary.write_le(self.Output,q+5,2,self.W);Binary.write_le(self.Output,q+7,2,self.H);self.Output[q+10]=self.Min;
         var at=q+11;var pos:int32=0;while(pos<n){var take=n-pos;if(take>255){take=255;}self.Output[at]=take;Binary.copy(self.Output,at+1,encoded.Data,pos,take);pos+=take;at+=take+1;}
         self.Output[at]=0;self.At+=frame;self.Work-=cost;self.Index+=1;return true;
@@ -249,18 +250,26 @@ pub class GifIndexedWriter{
         return new GifEncoded{Ok:true,Error:"",Data:data,Width:self.W,Height:self.H,FrameCount:self.Count,LoopCount:self.Loop};
     }
 }
-fn BadGifWriter(code:string)->GifIndexedWriter{return new GifIndexedWriter{Output:Bytes.New(0),W:0,H:0,Count:0,Loop:0,Entries:0,Min:0,Index:0,At:0,Work:0,State:0,Reason:code.AsBytes().AsString()};}
+fn BadGifWriter(code:string)->GifIndexedWriter{return new GifIndexedWriter{Output:Bytes.New(0),W:0,H:0,Count:0,Loop:0,Entries:0,Min:0,Index:0,At:0,Work:0,State:0,Reason:code.AsBytes().AsString(),Transparent:-1};}
 // Existing animation decoder cap16MiB and work100m retained. Known frame
 // count, exact opaque global palette with power-of-two entry count.
-pub fn NewGifIndexedWriter(w:int32,h:int32,frames:int32,loop:int32,palette:bytes,maxOutputBytes:int32,maxWork:int64)->GifIndexedWriter{
+pub fn NewGifIndexedWriter(w:int32,h:int32,frames:int32,loop:int32,palette:bytes,maxOutputBytes:int32,maxWork:int64)->GifIndexedWriter{return NewIndexedWriter(w,h,frames,loop,palette,-1,maxOutputBytes,maxWork);}
+// Explicit canonical binary-transparent global palette entry. Full-canvas
+// disposal2 clears the previous frame (decoder backgroundMode0); the
+// transparent index also names the global background for interoperability.
+pub fn NewGifTransparentIndexedWriter(w:int32,h:int32,frames:int32,loop:int32,palette:bytes,transparentIndex:int32,maxOutputBytes:int32,maxWork:int64)->GifIndexedWriter{
+    if(transparentIndex<0){return BadGifWriter("TransparentIndex");}return NewIndexedWriter(w,h,frames,loop,palette,transparentIndex,maxOutputBytes,maxWork);
+}
+fn NewIndexedWriter(w:int32,h:int32,frames:int32,loop:int32,palette:bytes,transparent:int32,maxOutputBytes:int32,maxWork:int64)->GifIndexedWriter{
     if(w<1||w>16384||h<1||h>16384||frames<1||frames>256||loop<0||loop>65535||maxOutputBytes<1||maxOutputBytes>16777216||maxWork<1||maxWork>100000000){return BadGifWriter("InvalidLimit");}
     const pixels=(w as int64)*(h as int64);if(pixels>4194304){return BadGifWriter("PixelLimit");}
     if(palette.Len()<6||palette.Len()>768||palette.Len()%3!=0){return BadGifWriter("PaletteExtent");}
     const entries=palette.Len()/3;var bits:int32=1;while(bits<8&&Pow2(bits)<entries){bits+=1;}if(Pow2(bits)!=entries){return BadGifWriter("PaletteExtent");}
+    if(transparent>=entries){return BadGifWriter("TransparentIndex");}if(transparent>=0){const at=transparent*3;if(palette[at]!=0||palette[at+1]!=0||palette[at+2]!=0){return BadGifWriter("TransparentColor");}}
     var min=bits;if(min<2){min=2;}
     const header=13+palette.Len()+19;if(header+1+frames*22>maxOutputBytes){return BadGifWriter("OutputLimit");}
     // Reserve encoded buffer and terminal detached publication units once;
     // frame work uses actual symbol/probe/byte count and output copy.
     const reserve=2*(maxOutputBytes as int64)+(header as int64);if(reserve>=maxWork){return BadGifWriter("WorkLimit");}
-    const writer=new GifIndexedWriter{Output:Bytes.New(maxOutputBytes),W:w,H:h,Count:frames,Loop:loop,Entries:entries,Min:min,Index:0,At:0,Work:maxWork-reserve,State:1,Reason:""};writer.Header(palette,bits);return writer;
+    const writer=new GifIndexedWriter{Output:Bytes.New(maxOutputBytes),W:w,H:h,Count:frames,Loop:loop,Entries:entries,Min:min,Index:0,At:0,Work:maxWork-reserve,State:1,Reason:"",Transparent:transparent};writer.Header(palette,bits);return writer;
 }

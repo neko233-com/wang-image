@@ -154,3 +154,6 @@ pub fn NewGifIndexedWriter(w:int32,h:int32,frames:int32,loop:int32,palette:bytes
 
 // Native bounded full-canvas lossless WebP writer, explicit metadata.
 pub fn NewWebpAnimationWriter(w:int32,h:int32,frames:int32,loop:int32,backgroundRgba:bytes,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->WebpAnimation.WebpAnimationWriter{return WebpAnimation.NewWebpAnimationWriter(w,h,frames,loop,backgroundRgba,maxPixels,maxOutputBytes,maxWork);}
+
+// Explicit binary-transparent indexed GIF89a, canonical transparent black.
+pub fn NewGifTransparentIndexedWriter(w:int32,h:int32,frames:int32,loop:int32,palette:bytes,transparentIndex:int32,maxOutputBytes:int32,maxWork:int64)->Gif.GifIndexedWriter{return Gif.NewGifTransparentIndexedWriter(w,h,frames,loop,palette,transparentIndex,maxOutputBytes,maxWork);}
