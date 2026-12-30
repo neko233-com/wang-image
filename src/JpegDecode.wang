@@ -1,19 +1,39 @@
 // Bounded baseline sequential JPEG decoder, independent implementation.
-// JFIF centered chroma; eight-bit gray or YCbCr 444/422/420. No restart,
-// progressive, ICC, EXIF, Adobe/CMYK or other interpretation metadata.
+// JFIF centered chroma; eight-bit gray or YCbCr 444/422/420, optional DRI/RST.
+// No progressive, ICC, Adobe/CMYK or alternate colour interpretation.
+// Explicit bounded EXIF IFD0 orientation metadata; never rotate pixels.
 import "./JpegMath.wang" as JpegMath;
-pub class JpegDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;Components:int32;SamplingX:int32;SamplingY:int32;}
-fn Bad(code:string)->JpegDecoded{return new JpegDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,Components:0,SamplingX:0,SamplingY:0};}
+pub class JpegDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;Components:int32;SamplingX:int32;SamplingY:int32;ExifOrientationPresent:bool;ExifOrientation:int32;}
+fn Bad(code:string)->JpegDecoded{return new JpegDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,Components:0,SamplingX:0,SamplingY:0,ExifOrientationPresent:false,ExifOrientation:0};}
 fn U16(b:bytes,at:int32)->int32{return (b[at] as int32)*256+b[at+1] as int32;}
 class Header{
-    Ok:bool;Error:string;Width:int32;Height:int32;Components:int32;SX:int32;SY:int32;At:int32;
+    Ok:bool;Error:string;Width:int32;Height:int32;Components:int32;SX:int32;SY:int32;At:int32;RestartInterval:int32;ExifOrientation:int32;
     Quant:bytes;QIds:bytes;DCIds:bytes;ACIds:bytes;Counts:bytes;First:bytes;Offsets:bytes;Symbols:bytes;
 }
-fn BadHeader(code:string)->Header{return new Header{Ok:false,Error:code,Width:0,Height:0,Components:0,SX:0,SY:0,At:0,Quant:Bytes.New(0),QIds:Bytes.New(0),DCIds:Bytes.New(0),ACIds:Bytes.New(0),Counts:Bytes.New(0),First:Bytes.New(0),Offsets:Bytes.New(0),Symbols:Bytes.New(0)};}
+fn BadHeader(code:string)->Header{return new Header{Ok:false,Error:code,Width:0,Height:0,Components:0,SX:0,SY:0,At:0,RestartInterval:0,ExifOrientation:0,Quant:Bytes.New(0),QIds:Bytes.New(0),DCIds:Bytes.New(0),ACIds:Bytes.New(0),Counts:Bytes.New(0),First:Bytes.New(0),Offsets:Bytes.New(0),Symbols:Bytes.New(0)};}
+fn Tiff16(b:bytes,at:int32,little:bool)->int32{if(little){return (b[at] as int32)+(b[at+1] as int32)*256;}return U16(b,at);}
+fn Tiff32(b:bytes,at:int32,little:bool)->int64{
+    if(little){return (b[at] as int64)+(b[at+1] as int64)*256+(b[at+2] as int64)*65536+(b[at+3] as int64)*16777216;}
+    return (b[at] as int64)*16777216+(b[at+1] as int64)*65536+(b[at+2] as int64)*256+b[at+3] as int64;
+}
+// Return -1 malformed/unsupported APP1, 0 no orientation, 1..8 explicit.
+// Only bounded IFD0 table is inspected; other entries/offsets are ignored,
+// never dereferenced or retained. Raw decoded dimensions/order unchanged.
+fn ParseExifOrientation(b:bytes,at:int32,end:int32)->int32{
+    if(at<0||end> b.Len()||end-at<14||b[at]!=69||b[at+1]!=120||b[at+2]!=105||b[at+3]!=102||b[at+4]!=0||b[at+5]!=0){return -1;}
+    const t=at+6;var little=false;if(b[t]==73&&b[t+1]==73){little=true;}else if(b[t]!=77||b[t+1]!=77){return -1;}
+    if(Tiff16(b,t+2,little)!=42){return -1;}const off=Tiff32(b,t+4,little);
+    if(off<8||off>(end-t-2) as int64){return -1;}const pos=t+off as int32;const n=Tiff16(b,pos,little);
+    if(n>128||end-pos<6||n>(end-pos-6)/12){return -1;}var orientation:int32=0;
+    for i in 0..n{const e=pos+2+i*12;if(Tiff16(b,e,little)==274){
+        if(orientation!=0||Tiff16(b,e+2,little)!=3||Tiff32(b,e+4,little)!=1){return -1;}
+        orientation=Tiff16(b,e+8,little);if(orientation<1||orientation>8){return -1;}
+    }}return orientation;
+}
 fn Parse(data:bytes,maxPixels:int64)->Header{
     const quant=Bytes.New(4*64);const qPresent=Bytes.New(4);const qids=Bytes.New(3);const dc=Bytes.New(3);const ac=Bytes.New(3);
     const counts=Bytes.New(8*16);const first=Bytes.New(8*16*2);const offsets=Bytes.New(8*16*2);const symbols=Bytes.New(8*256);const present=Bytes.New(8);
-    const zz=JpegMath.Zigzag();var w:int32=0;var h:int32=0;var components:int32=0;var sx:int32=0;var sy:int32=0;var jfif=false;var at:int32=2;var segments:int32=0;
+    const zz=JpegMath.Zigzag();var w:int32=0;var h:int32=0;var components:int32=0;var sx:int32=0;var sy:int32=0;var jfif=false;var haveDri=false;var restartInterval:int32=0;var haveExif=false;var orientation:int32=0;var at:int32=2;var segments:int32=0;
     while(at<data.Len()){
         if(segments>=128||at>data.Len()-4||data[at]!=255){return BadHeader("MarkerExtent");}segments+=1;at+=1;
         while(at<data.Len()&&data[at]==255){at+=1;}if(at>data.Len()-3){return BadHeader("MarkerExtent");}
@@ -22,6 +42,8 @@ fn Parse(data:bytes,maxPixels:int64)->Header{
         if(marker==224){
             // Exact JFIF, density only; no embedded thumbnail.
             if(jfif||length!=16||data[p]!=74||data[p+1]!=70||data[p+2]!=73||data[p+3]!=70||data[p+4]!=0||data[p+5]!=1||data[p+6]>2||data[p+7]>2||U16(data,p+8)==0||U16(data,p+10)==0||data[p+12]!=0||data[p+13]!=0){return BadHeader("UnsupportedJfif");}jfif=true;
+        }else if(marker==225){
+            if(haveExif){return BadHeader("DuplicateExif");}haveExif=true;orientation=ParseExifOrientation(data,p,end);if(orientation<0){return BadHeader("ExifOrientation");}
         }else if(marker==254){
             // Explicitly ignored bounded COM, never used to interpret pixels.
         }else if(marker==219){
@@ -29,6 +51,8 @@ fn Parse(data:bytes,maxPixels:int64)->Header{
                 if(q>end-65){return BadHeader("QuantExtent");}const id=data[q] as int32;q+=1;if(id>3||qPresent[id]!=0){return BadHeader("UnsupportedQuant");}qPresent[id]=1;
                 for i in 0..64{const v=data[q+i] as int32;if(v==0){return BadHeader("ZeroQuant");}quant[id*64+zz.Get(i)]=v;}q+=64;
             }
+        }else if(marker==221){
+            if(haveDri||length!=4){return BadHeader("RestartInterval");}haveDri=true;restartInterval=U16(data,p);
         }else if(marker==196){
             if(p==end){return BadHeader("HuffmanExtent");}var q=p;while(q<end){
                 if(q>end-17){return BadHeader("HuffmanExtent");}const tag=data[q] as int32;q+=1;const kind=tag/16;const id=tag%16;
@@ -57,7 +81,7 @@ fn Parse(data:bytes,maxPixels:int64)->Header{
                 if(data[q] as int32!=i+1||did>3||aid>3||present[did]==0||present[4+aid]==0||qPresent[qids[i] as int32]==0){return BadHeader("ScanTables");}dc[i]=did;ac[i]=4+aid;
             }
             if(data[end-3]!=0||data[end-2]!=63||data[end-1]!=0){return BadHeader("UnsupportedSpectralScan");}
-            return new Header{Ok:true,Error:"",Width:w,Height:h,Components:components,SX:sx,SY:sy,At:end,Quant:quant,QIds:qids,DCIds:dc,ACIds:ac,Counts:counts,First:first,Offsets:offsets,Symbols:symbols};
+            return new Header{Ok:true,Error:"",Width:w,Height:h,Components:components,SX:sx,SY:sy,At:end,RestartInterval:restartInterval,ExifOrientation:orientation,Quant:quant,QIds:qids,DCIds:dc,ACIds:ac,Counts:counts,First:first,Offsets:offsets,Symbols:symbols};
         }else{return BadHeader("UnsupportedMarker");}
         at=end;
     }
@@ -107,6 +131,11 @@ class Decoder{
         for v in 0..8{for x in 0..8{var sum:int64=0;for u in 0..8{sum+=self.Coeff.Get(v*8+u)*(basis.Get(u*8+x) as int64);}self.Work.Set(v*8+x,sum);}}
         for y in 0..8{for x in 0..8{var sum:int64=0;for v in 0..8{sum+=self.Work.Get(v*8+x)*(basis.Get(v*8+y) as int64);}self.Block[y*8+x]=Clip(RoundSigned(sum,268435456)+128);}}
     }
+    // Only at a checked MCU boundary. No entropy scanner or marker recovery.
+    pub fn Restart(raw:bytes,expected:int32)->bool{
+        if(!self.Ok||expected<0||expected>7||self.Bits>7||self.Acc!=JpegMath.Pow2(self.Bits)-1||self.At>raw.Len()-2||raw[self.At]!=255||(raw[self.At+1] as int32)!=208+expected){self.Ok=false;return false;}
+        self.At+=2;self.Bits=0;self.Acc=0;self.DC0=0;self.DC1=0;self.DC2=0;return true;
+    }
     pub fn End(raw:bytes)->bool{
         return self.Ok&&self.Bits<=7&&self.Acc==JpegMath.Pow2(self.Bits)-1&&self.At==raw.Len()-2&&raw[self.At]==255&&raw[self.At+1]==217;
     }
@@ -133,6 +162,8 @@ pub fn DecodeJpeg(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)-
     const d=new Decoder{At:h.At,Bits:0,Acc:0,Ok:true,DC0:0,DC1:0,DC2:0,Coeff:Scratch(),Work:Scratch(),Block:Bytes.New(64)};
     const zz=JpegMath.Zigzag();const basis=JpegMath.Basis();
     for my in 0..rows{for mx in 0..cols{
+        const mcu=my*cols+mx;
+        if(h.RestartInterval>0&&mcu>0&&mcu%h.RestartInterval==0){const marker=(mcu/h.RestartInterval-1)%8;if(!d.Restart(data,marker)){return Bad("RestartMarker");}}
         for by in 0..h.SY{for bx in 0..h.SX{d.DecodeBlock(data,h,0,zz,basis);if(!d.Ok){return Bad("EntropyY");}
             for y in 0..8{for x in 0..8{yplane[((my*h.SY+by)*8+y)*yw+(mx*h.SX+bx)*8+x]=d.Block[y*8+x];}}
         }}
@@ -149,5 +180,5 @@ pub fn DecodeJpeg(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)-
         }
         const at=(y*h.Width+x)*4;out[at]=Clip(r);out[at+1]=Clip(g);out[at+2]=Clip(b);out[at+3]=255;
     }}
-    return new JpegDecoded{Ok:true,Error:"",Data:out,Width:h.Width,Height:h.Height,Components:h.Components,SamplingX:h.SX,SamplingY:h.SY};
+    return new JpegDecoded{Ok:true,Error:"",Data:out,Width:h.Width,Height:h.Height,Components:h.Components,SamplingX:h.SX,SamplingY:h.SY,ExifOrientationPresent:h.ExifOrientation!=0,ExifOrientation:h.ExifOrientation};
 }

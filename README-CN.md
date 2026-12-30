@@ -100,9 +100,9 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 全一致；透明 GIF 的隐藏RGB处理不同，Wang保留原始调色板RGB。无外部运行时
 依赖、不宣称动画或其他平台支持。
 
-## Baseline JPEG 解码（v0.3.0 后开发阶段）
+## Baseline JPEG 解码（v0.3.0 后初始无重启检查点）
 
-`Image.DecodeJpeg(data,maxPixels,maxInputBytes,maxMcus)` 返回独立拥有、自顶向下、不透明 RGBA8。支持有界 Baseline 8位灰度及 JFIF YCbCr 4:4:4、4:2:2、4:2:0 单交错扫描，校验 DQT/DHT、熵字节填充、完整 EOI，中心双线性色度重建。拒绝非 JFIF 彩色、渐进、重启标记、多扫描、EXIF/ICC/Adobe/CMYK 等未支持格式；仅忽略有界注释。最多4,194,304像素及显式输入/MCU工作预算，无外部运行时程序。
+`Image.DecodeJpeg(data,maxPixels,maxInputBytes,maxMcus)` 返回独立拥有、自顶向下、不透明 RGBA8。支持有界 Baseline 8位灰度及 JFIF YCbCr 4:4:4、4:2:2、4:2:0 单交错扫描，校验 DQT/DHT、熵字节填充、完整 EOI，中心双线性色度重建。该初始阶段拒绝非 JFIF 彩色、渐进、重启标记、多扫描、EXIF/ICC/Adobe/CMYK 等未支持格式（后续DRI/EXIF见下文）；仅忽略有界注释。最多4,194,304像素及显式输入/MCU工作预算，无外部运行时程序。
 
 官方 Wang1.0.11 Apple ARM64 CWANG=0 严格零诊断，既有三项编码和新增五项解码在 VM/WBC/native 全部通过。四个人工数学参考样本逐像素一致。另两张实际 libjpeg-turbo 3.2.2 编码的 17×9 JFIF 样本在 Wang VM/native 完全一致；与独立 FFmpeg 比较 RGB MAE分别0.01961、2.77560，最大差2、9，透明度皆255、尺寸一致，不宣称不同色度内核逐位相同。维护者验证工具不是运行时依赖，不宣称完整 JPEG 或其他平台支持，旧 v0.3.0 不改动。
 
@@ -127,3 +127,7 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## GIF 有界动画游标（当前开发范围）
 
 `Image.NewGifAnimation(data,maxPixels,maxInputBytes,maxWork,maxFrames,backgroundMode)` 拥有独立有界GIF源；Ready/Next/Close 逐帧返回独立完整画布RGBA、零起索引、精确厘秒延时及开始时间、Netscape循环元数据（-1无、0无限、正数次数），不自动播放/循环或改延迟。复用唯一静态LZW/调色板/隔行解码；原DecodeGif仍仅静态全画布。支持局部帧、透明像素保留原画布、处置0/1保留、2背景恢复、3此前矩形恢复；调用者明确选择背景0透明黑或1全局调色板不透明背景，不猜测。损坏或未知扩展等明确拒绝，错误终止游标，先前独立帧仍有效。最多4,194,304画布像素、16MiB输入、100,000,000累计工作及4096帧，不累积全帧；不承诺进程RSS。实际官方Wang1.0.11 Mac ARM64 CWANG=0 独立源码和最终公共包旧6及新增3项各VM/WBC/Native全部通过（9×3），最终包严格306函数17模块零诊断。126字节7×5三帧合成参考两个背景模式逐RGBA精确，延时3/7/11厘秒、循环2；维护者独立FFmpeg透明模式3帧所有alpha及可见RGB一致，隐藏RGB不同且不采用明确不透明策略。无GIF编码、任意元数据、播放器/实时或外部运行时，不改旧v0.3.0。
+
+## Baseline JPEG 重启间隔及 EXIF 方向（当前开发阶段）
+
+`Image.DecodeJpeg` 增加严格单DRI间隔、实际MCU边界循环RST0–7、全一填充检查和DC预测重置；错误/顺序/填充拒绝，不做损坏恢复、任意重复标记填充、渐进或多扫描。新增有界EXIF IFD0方向 `ExifOrientationPresent`/`ExifOrientation`（SHORT count1 1–8，缺失为0），TIFF大小端/范围/最多128项，重复或非法方向、未知APP1拒绝；不解引用其他条目，无隐式旋转、ICC/Adobe/CMYK或色彩配置支持，输出原始宽高及像素。官方Wang1.0.11 Mac ARM64 CWANG=0 包严格310函数17模块零诊断，旧编码3/解码5、重启4、方向4各VM/WBC/Native 16/16，共48。独立灰度73×9二十MCU循环及17×9采样444/420数学参考；实际libjpeg-turbo3.2.2 `-restart 1B` 444/420 710/689字节，独立同源码VM/native逐RGBA一致，FFmpeg独立RGB MAE0.01961/最大2、2.77560/最大9，透明度255。维护者工具非运行时依赖，不宣称完整JPEG、其他元数据/平台或吞吐，旧v0.3.0不变。
