@@ -60,7 +60,10 @@ def main():
             assert all(prog[end-1]==0 for _,end in segs)
             rec.append(dict(name=name,bytes=len(prog),scans=len(segs),progressive_sha256=hashlib.sha256(prog).hexdigest(),baseline_sha256=hashlib.sha256(base).hexdigest(),ffmpeg_sha256=hashlib.sha256(rgba).hexdigest(),djpeg_sha256=hashlib.sha256(centered).hexdigest(),both_baseline_equal=True))
             lines.append(f'@Test fn {name}(){{const p=Image.DecodeJpegProgressive(Crypto.HexDecodeBytes("{prog.hex()}"),{w*h},8192,128,32768,65536);const b=Image.DecodeJpeg(Crypto.HexDecodeBytes("{base.hex()}"),{w*h},8192,128);Assert(p.Ok);Assert(b.Ok);AssertEq(p.Width,{w});AssertEq(p.Height,{h});AssertEq(Crypto.HexEncode(p.Data),Crypto.HexEncode(b.Data));const r=Crypto.HexDecodeBytes("{centered.hex()}");var sum:int64=0;var maximum:int32=0;for i in 0..r.Len(){{const a=p.Data[i] as int32;const z=r[i] as int32;var diff=a-z;if(diff<0){{diff=-diff;}}sum+=diff as int64;if(diff>maximum){{maximum=diff;}}}}Assert(maximum<=2);Assert(sum<=r.Len() as int64/4*3);Io.Println("{name} max="+ToString(maximum)+" sum="+ToString(sum)+" rgba="+ToString(r.Len()));}}')
-            lines.append(f'@Test fn {name}RefinementRefused(){{const p=Image.DecodeJpegProgressive(Crypto.HexDecodeBytes("{default.hex()}"),{w*h},8192,128,32768,65536);Assert(!p.Ok);AssertEq(p.Data.Len(),0);}}')
+            # Valid default successive streams now have an independent positive
+            # suite; retain the refusal case as an explicitly malformed relation.
+            invalid=bytearray(default);invalid[scans(default)[0][1]-1]=0x20
+            lines.append(f'@Test fn {name}InvalidApproximationRefused(){{const p=Image.DecodeJpegProgressive(Crypto.HexDecodeBytes("{invalid.hex()}"),{w*h},8192,128,32768,65536);Assert(!p.Ok);AssertEq(p.Error,"UnsupportedSpectralScan");AssertEq(p.Data.Len(),0);}}')
             if name=='Gray':
                 missing=prog[:segs[-1][0]]+b'\xff\xd9';dup=bytearray(prog);dup[segs[-1][1]-3]=1
                 for n,buf,err in [('MissingBand',missing,'IncompleteSpectralBands'),('DuplicateBand',bytes(dup),'DuplicateSpectralBand'),('PartialEoi',prog[:-1],'SpectralScanEnd')]:

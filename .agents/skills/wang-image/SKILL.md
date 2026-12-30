@@ -93,6 +93,8 @@ Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exa
 
 - TIFF classic `DecodeTiff` is explicit uncompressed single-IFD 8-bit gray/RGB/unassociated RGBA, ordered strips and strict bounds/nonoverlap; orientation metadata only. Do not claim generic TIFF, compressed/associated alpha/BigTIFF/ICC or automatic sniff. Retain independent five synthetic complete RGBA fixtures and exact malformed tests; no external runtime.
 
-- Explicit JPEG SOF2 `DecodeJpegProgressive` spectral-only Ah=Al0 profile shares baseline parser/reader/IDCT and centered chroma; bounded complete band/EOB/restart and no partial preview, successive approximation or arbitrary progressive claim. Retain exact 12+16 regression and independent djpeg/FFmpeg reconstruction differences; no external runtime.
+- Historical initial SOF2 Ah=Al0 profile shares baseline parser/reader/IDCT and centered chroma; bounded complete band/EOB/restart and no partial preview or arbitrary progressive claim in that initial scope. Retain exact 12+16 regression and independent djpeg/FFmpeg reconstruction differences; no external runtime.
 
 - APNG `NewApngAnimation` strict default-included intrinsic RGBA8, exact chunk CRC/seq/geometry/count, bounded per-frame minimal PNG via sole existing PngCodec, detached canvas/source/affected PREVIOUS backup and explicit code-value SOURCE/OVER/disposal. Delays/loop metadata only; no excluded default/ancillary/ICC/other pixels, encoding or external runtime claim. Preserve independent four exact RGBA scenes and malformed/work checks.
+
+- Current explicit SOF2 `DecodeJpegProgressive` adds bounded ordered Ah/Al successive approximation through full Al0 using the same coefficient/entropy/IDCT authority. Preserve DC signed low bit, AC existing magnitude/new sign/ZRL/EOBRUN/restart, complete coverage and exact independent default/hand cases; no partial preview, general JPEG, arithmetic/12-bit/ICC or external runtime. Current 10+12+16 ×3 actual scope.
