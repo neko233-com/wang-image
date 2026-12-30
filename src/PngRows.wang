@@ -1,0 +1,78 @@
+// Explicit bounded landscape up-to-8K logical row stream. Returned chunks
+// belong to caller; only Header + all IDAT rows + Finish IEND is a PNG.
+// A transactional caller must discard incomplete/cancelled streams.
+import Checksum;
+import "./PngCodec.wang" as PngCodec;
+import "./DeflateEncode.wang" as DeflateEncode;
+pub class PngRowPlan{Ok:bool;Error:string;Width:int32;Height:int32;RowBytes:int32;Pixels:int64;MinimumBytes:int64;WorstBytes:int64;WorkBound:int64;MaxChunkBytes:int32;}
+fn BadPlan(e:string)->PngRowPlan{return new PngRowPlan{Ok:false,Error:e,Width:0,Height:0,RowBytes:0,Pixels:0,MinimumBytes:0,WorstBytes:0,WorkBound:0,MaxChunkBytes:0};}
+fn RowWork(row:int32,final:bool)->int64{
+    const n=row+1;const block=DeflateEncode.RowBlockBound(n,final);
+    return 6*(row as int64)+1+DeflateEncode.WorkBound(n)+2*(n as int64)+3*((block+6) as int64)+12;
+}
+// Pure virtual arithmetic, no allocation proportional to image geometry.
+// Upper bound assumes 9 bits/literal, one fixed EOB, byte alignment with
+// an empty nonfinal stored block on all but final rows, exact framing.
+pub fn PlanPngRows(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxWork:int64)->PngRowPlan{
+    if(w<1||w>7680||h<1||h>4320||maxPixels<1||maxPixels>33177600||maxOutputBytes<1||maxOutputBytes>167772160||maxWork<1||maxWork>8000000000){return BadPlan("InvalidLimit");}
+    const pixels=(w as int64)*(h as int64);if(pixels>maxPixels){return BadPlan("PixelLimit");}
+    const row=w*4;const n=row+1;const non=DeflateEncode.RowBlockBound(n,false);const fin=DeflateEncode.RowBlockBound(n,true);
+    if(non<1||fin<1){return BadPlan("RowBound");}
+    const min=47+18*(h as int64);const worst=51+(h as int64-1)*(12+non as int64)+12+fin as int64;
+    const work=45+(h as int64-1)*RowWork(row,false)+RowWork(row,true);
+    var chunk=non+14;if(fin+16>chunk){chunk=fin+16;}if(h==1){chunk=fin+18;}
+    if(min>maxOutputBytes){return BadPlan("OutputLimit");}if(work>maxWork){return BadPlan("WorkLimit");}
+    return new PngRowPlan{Ok:true,Error:"",Width:w,Height:h,RowBytes:row,Pixels:pixels,MinimumBytes:min,WorstBytes:worst,WorkBound:work,MaxChunkBytes:chunk};
+}
+pub class PngRowChunk{Ok:bool;Error:string;Data:bytes;Row:int32;Complete:bool;TotalBytes:int64;}
+fn BadChunk(e:string)->PngRowChunk{return new PngRowChunk{Ok:false,Error:e,Data:Bytes.New(0),Row:-1,Complete:false,TotalBytes:0};}
+pub class PngRowWriter{
+    private W:int32;private H:int32;private RowBytes:int32;private Index:int32;private State:int32;
+    private Used:int64;private Cap:int64;private Work:int64;private Previous:bytes;private Adler:Checksum.Adler32;private Reason:string;
+    pub fn Ready()->bool{return self.State>=1&&self.State<=3;}
+    pub fn Error()->string{return self.Reason.AsBytes().AsString();}
+    pub fn RowsAccepted()->int32{return self.Index;}
+    pub fn TotalBytes()->int64{return self.Used;}
+    pub fn Cancel(){self.State=5;self.Previous=Bytes.New(0);self.Adler.reset();self.Reason="Cancelled";}
+    pub fn Header()->PngRowChunk{
+        if(self.State!=1){return BadChunk("State");}
+        const data=PngCodec.BuildRgba8Header(self.W,self.H,33177600);if(data.Len()!=33){return BadChunk("Header");}
+        self.State=2;self.Used=33;self.Work-=33;
+        return new PngRowChunk{Ok:true,Error:"",Data:data,Row:-1,Complete:false,TotalBytes:self.Used};
+    }
+    pub fn Append(rowIndex:int32,rgba:bytes)->PngRowChunk{
+        if(self.State!=2||rowIndex!=self.Index||rowIndex<0||rowIndex>=self.H){return BadChunk("State");}
+        if(rgba.Len()!=self.RowBytes){return BadChunk("RowExtent");}
+        const first=rowIndex==0;const last=rowIndex==self.H-1;
+        var prefix:int32=0;var suffix:int32=0;if(first){prefix=2;}if(last){suffix=4;}
+        // Future rows always need at least18 bytes each including last
+        // zlib trailer; retain IEND12. Actual output cap enforced in writer.
+        const future=(self.H-rowIndex-1) as int64*18;
+        const room=self.Cap-self.Used-12-future-12-(prefix as int64)-(suffix as int64);
+        const bound=DeflateEncode.RowBlockBound(self.RowBytes+1,last);if(room<1||bound<1){return BadChunk("OutputLimit");}
+        var limit=bound;if(room<limit as int64){limit=room as int32;}
+        const cost=RowWork(self.RowBytes,last);if(cost>self.Work-12){return BadChunk("WorkLimit");}
+        const filtered=PngCodec.FilterDetachedRow(rgba,self.Previous,self.W,!first);if(filtered.Len()!=self.RowBytes+1){return BadChunk("Filter");}
+        const block=DeflateEncode.EncodeFixedRowBlock(filtered,last,limit,DeflateEncode.WorkBound(filtered.Len()));if(!block.Ok){return BadChunk(block.Error);}
+        var adler:int64=0;if(last){adler=self.Adler.combine(Checksum.adler32(filtered),filtered.Len() as int64);if(adler<0){return BadChunk("Checksum");}}
+        const chunk=PngCodec.BuildRowIdat(block.Data,first,last,adler);const expected=12+prefix+block.Data.Len()+suffix;
+        if(chunk.Len()!=expected||chunk.Len() as int64>self.Cap-self.Used-12-future){return BadChunk("OutputLimit");}
+        // All source/output/CRC/budget checks are complete before any effect.
+        self.Adler.write(filtered);if(last){self.Previous=Bytes.New(0);self.State=3;}else{self.Previous=rgba.Slice(0,rgba.Len());}
+        self.Index+=1;self.Used+=chunk.Len() as int64;self.Work-=cost;
+        return new PngRowChunk{Ok:true,Error:"",Data:chunk,Row:rowIndex,Complete:false,TotalBytes:self.Used};
+    }
+    pub fn Finish()->PngRowChunk{
+        if(self.State!=3||self.Index!=self.H){return BadChunk("IncompleteOrClosed");}
+        if(self.Used>self.Cap-12||self.Work<12){return BadChunk("OutputOrWorkLimit");}
+        const chunk=PngCodec.BuildIend();if(chunk.Len()!=12){return BadChunk("Iend");}
+        self.Used+=12;self.Work-=12;self.State=4;self.Previous=Bytes.New(0);self.Adler.reset();
+        return new PngRowChunk{Ok:true,Error:"",Data:chunk,Row:-1,Complete:true,TotalBytes:self.Used};
+    }
+}
+pub fn NewPngRowWriter(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxWork:int64)->PngRowWriter{
+    const p=PlanPngRows(w,h,maxPixels,maxOutputBytes,maxWork);
+    if(!p.Ok){return new PngRowWriter{W:0,H:0,RowBytes:0,Index:0,State:0,Used:0,Cap:0,Work:0,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:p.Error.AsBytes().AsString()};}
+    // No image-sized allocation. Previous row acquired only after first row.
+    return new PngRowWriter{W:w,H:h,RowBytes:p.RowBytes,Index:0,State:1,Used:0,Cap:maxOutputBytes,Work:maxWork,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:""};
+}

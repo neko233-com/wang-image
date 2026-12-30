@@ -1,0 +1,33 @@
+import "../src/Image.wang" as Image;
+import "../src/DeflateEncode.wang" as Deflate;
+import Binary;
+fn First()->bytes{return Crypto.HexDecodeBytes("111fbeff111fbe00111fbeff111fbe00111fbeff111fbe00111fbeff111fbe00");}
+fn Noise()->bytes{return Crypto.HexDecodeBytes("f2d622edc41737495a9d082e7cd80fbdef0fbac8382a79ee58ace48911a153aa");}
+@Test fn ExactDetachedThreeRowsAndCombinedAdler(){
+ const p=Image.NewPngRowWriter(8,3,24,153,204135);Assert(p.Ready());Assert(!p.Append(0,First()).Ok);Assert(!p.Finish().Ok);
+ const head=p.Header();Assert(head.Ok&&!head.Complete);AssertEq(head.Row,-1);AssertEq(Crypto.HexEncode(head.Data),"89504e470d0a1a0a0000000d4948445200000008000000030806000000aec84e48");AssertEq(head.TotalBytes,33);Assert(!p.Header().Ok);
+ const raw=First();const r0=p.Append(0,raw);Assert(r0.Ok&&!r0.Complete);AssertEq(r0.Row,0);AssertEq(Crypto.HexEncode(r0.Data),"00000015494441547801621494dff79f8181811188b1d200000000ffff7e507a8d");AssertEq(p.RowsAccepted(),1);raw[0]=255;
+ Assert(!p.Append(0,First()).Ok);Assert(!p.Append(2,First()).Ok);Assert(!p.Append(1,Bytes.New(31)).Ok);AssertEq(p.RowsAccepted(),1);
+ const r1=p.Append(1,First());Assert(r1.Ok&&!r1.Complete);AssertEq(r1.Row,1);AssertEq(Crypto.HexEncode(r1.Data),"0000000a494441546262200000000000ffffc016d2b4");AssertEq(p.RowsAccepted(),2);
+ const r2=p.Append(2,Noise());Assert(r2.Ok&&!r2.Complete);AssertEq(r2.Row,2);AssertEq(Crypto.HexEncode(r2.Data),"000000294944415463f8744de9ed117173cfa8b91c7a3537f8f7bee7df75c242abf25dc49a279d820b83570100ad5b14da0ef4878f");AssertEq(p.RowsAccepted(),3);
+ Assert(!p.Append(3,First()).Ok);const end=p.Finish();Assert(end.Ok&&end.Complete&&!p.Ready());AssertEq(Crypto.HexEncode(end.Data),"0000000049454e44ae426082");AssertEq(end.TotalBytes,153);AssertEq(p.TotalBytes(),153);Assert(!p.Finish().Ok);
+ const whole=Bytes.New(153);var at:int32=0;Assert(Binary.copy(whole,at,head.Data,0,head.Data.Len()));at+=head.Data.Len();Assert(Binary.copy(whole,at,r0.Data,0,r0.Data.Len()));at+=r0.Data.Len();Assert(Binary.copy(whole,at,r1.Data,0,r1.Data.Len()));at+=r1.Data.Len();Assert(Binary.copy(whole,at,r2.Data,0,r2.Data.Len()));at+=r2.Data.Len();Assert(Binary.copy(whole,at,end.Data,0,end.Data.Len()));at+=end.Data.Len();AssertEq(at,153);AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(whole)),"b774c52c37946b49507ea1a7039c9eb9c78216a20d40b4cc295f62fab712ff82");
+ const d=Image.DecodePngRgba8(whole,24,153,1000000);Assert(d.Ok);AssertEq(Crypto.HexEncode(d.Data),"111fbeff111fbe00111fbeff111fbe00111fbeff111fbe00111fbeff111fbe00111fbeff111fbe00111fbeff111fbe00111fbeff111fbe00111fbeff111fbe00f2d622edc41737495a9d082e7cd80fbdef0fbac8382a79ee58ace48911a153aa");p.Cancel();AssertEq(Crypto.HexEncode(r0.Data),"00000015494441547801621494dff79f8181811188b1d200000000ffff7e507a8d");
+}
+@Test fn ExactCapRetryAndCancel(){
+ const p=Image.NewPngRowWriter(8,3,24,152,204135);Assert(p.Ready());Assert(p.Header().Ok);Assert(p.Append(0,First()).Ok);Assert(p.Append(1,First()).Ok);
+ const used=p.TotalBytes();const bad=p.Append(2,Noise());Assert(!bad.Ok&&bad.Data.Len()==0);AssertEq(p.RowsAccepted(),2);AssertEq(p.TotalBytes(),used);Assert(!p.Finish().Ok);
+ const r=p.Append(2,First());Assert(r.Ok&&!r.Complete);AssertEq(r.Row,2);AssertEq(Crypto.HexEncode(r.Data),"00000009494441546362200000a70c04f49eb7b9b1");const end=p.Finish();Assert(end.Ok&&end.Complete);AssertEq(end.TotalBytes,121);
+ const q=Image.NewPngRowWriter(8,3,24,153,204135);Assert(q.Ready());Assert(q.Header().Ok);const first=q.Append(0,First());Assert(first.Ok);q.Cancel();Assert(!q.Ready());Assert(!q.Append(1,First()).Ok);Assert(!q.Finish().Ok);AssertEq(Crypto.HexEncode(first.Data),"00000015494441547801621494dff79f8181811188b1d200000000ffff7e507a8d");
+}
+@Test fn ExactSingleRowHeaderAndFinalBlock(){
+ const q=Image.NewPngRowWriter(3,1,3,76,67198);Assert(q.Ready());const head=q.Header();Assert(head.Ok&&!head.Complete);AssertEq(head.Row,-1);AssertEq(Crypto.HexEncode(head.Data),"89504e470d0a1a0a0000000d49484452000000030000000108060000001be014b4");
+ const row=q.Append(0,Crypto.HexDecodeBytes("000900ff49091300920926ff"));Assert(row.Ok&&!row.Complete);AssertEq(row.Row,0);AssertEq(Crypto.HexEncode(row.Data),"000000134944415478016364e064f8efc920cc08c4ff010e7c02c239f08aa0");const end=q.Finish();Assert(end.Ok&&end.Complete);AssertEq(end.TotalBytes,76);AssertEq(Crypto.HexEncode(end.Data),"0000000049454e44ae426082");
+}
+@Test fn Virtual4K8KArithmeticOnly(){
+ const a=Image.PlanPngRows(3840,2160,8294400,37365887,1583033793);Assert(a.Ok);AssertEq(a.Pixels,8294400);AssertEq(a.RowBytes,15360);AssertEq(a.MinimumBytes,38927);AssertEq(a.WorstBytes,37365887);AssertEq(a.WorkBound,1583033793);AssertEq(a.MaxChunkBytes,17301);
+ const b=Image.PlanPngRows(7680,4320,33177600,149381327,6044224353);Assert(b.Ok);AssertEq(b.Pixels,33177600);AssertEq(b.RowBytes,30720);AssertEq(b.MinimumBytes,77807);AssertEq(b.WorstBytes,149381327);AssertEq(b.WorkBound,6044224353);AssertEq(b.MaxChunkBytes,34581);
+ AssertEq(Image.PlanPngRows(7680,4320,33177600,149381327,6044224352).Error,"WorkLimit");AssertEq(Image.PlanPngRows(7680,4320,33177600,77806,6044224353).Error,"OutputLimit");AssertEq(Image.PlanPngRows(7680,4320,33177599,149381327,6044224353).Error,"PixelLimit");Assert(!Image.PlanPngRows(7681,4320,33177600,167772160,8000000000).Ok);
+ AssertEq(Deflate.RowBlockBound(30721,false),34567);AssertEq(Deflate.RowBlockBound(30721,true),34563);AssertEq(Deflate.RowBlockBound(30722,true),-1);
+ const low=Image.NewPngRowWriter(8,3,24,153,204134);Assert(!low.Ready());AssertEq(low.Error(),"WorkLimit");const min=Image.NewPngRowWriter(8,3,24,101,204135);Assert(min.Ready());Assert(min.Header().Ok);Assert(!min.Append(0,First()).Ok);AssertEq(min.RowsAccepted(),0);AssertEq(min.TotalBytes(),33);
+}

@@ -28,6 +28,16 @@ pub fn DecodePngRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int
     return new PngDecoded{Ok:true,Error:"",Data:out.data,Width:out.width,Height:out.height};
 }
 
+// Shared canonical intrinsic RGBA8 signature/IHDR framing, stock CRC.
+pub fn BuildRgba8Header(w:int32,h:int32,maxPixels:int64)->bytes{
+    if(w<1||w>16384||h<1||h>16384||maxPixels<1||maxPixels>33177600||(w as int64)*(h as int64)>maxPixels){return Bytes.New(0);}
+    const out=Bytes.New(33);Binary.write_be(out,0,4,0x89504e47);Binary.write_be(out,4,4,0x0d0a1a0a);
+    Binary.write_be(out,8,4,13);Binary.write_be(out,12,4,0x49484452);Binary.write_be(out,16,4,w);Binary.write_be(out,20,4,h);out[24]=8;out[25]=6;
+    const crc=Checksum.new_crc32();crc.write_window(out,12,17);Binary.write_be(out,29,4,crc.sum());return out;
+}
+pub fn BuildIend()->bytes{
+    const out=Bytes.New(12);Binary.write_be(out,4,4,0x49454e44);const crc=Checksum.new_crc32();crc.write_window(out,4,4);Binary.write_be(out,8,4,crc.sum());return out;
+}
 // Shared minimal intrinsic frame PNG framing, extracted from APNG's existing
 // standalone frame reconstruction. Owns one fresh final output locally.
 // Mode0 exact raw zlib window; mode1 consecutive IDAT chunks; mode2 fdAT
@@ -46,9 +56,8 @@ pub fn BuildFramePng(data:bytes,start:int32,end:int32,w:int32,h:int32,compressed
         }
         if(at!=end||total!=compressed){return Bytes.New(0);}
     }
-    const out=Bytes.New(57+compressed);Binary.write_be(out,0,4,0x89504e47);Binary.write_be(out,4,4,0x0d0a1a0a);
-    Binary.write_be(out,8,4,13);Binary.write_be(out,12,4,0x49484452);Binary.write_be(out,16,4,w);Binary.write_be(out,20,4,h);out[24]=8;out[25]=6;
-    const crc=Checksum.new_crc32();crc.write_window(out,12,17);Binary.write_be(out,29,4,crc.sum());
+    const out=Bytes.New(57+compressed);const header=BuildRgba8Header(w,h,4194304);if(header.Len()!=33){return Bytes.New(0);}Binary.copy(out,0,header,0,33);
+    const crc=Checksum.new_crc32();
     Binary.write_be(out,33,4,compressed);Binary.write_be(out,37,4,0x49444154);
     if(mode==0){Binary.copy(out,41,data,start,compressed);}
     else{
@@ -56,7 +65,7 @@ pub fn BuildFramePng(data:bytes,start:int32,end:int32,w:int32,h:int32,compressed
         while(at<end){const n=Binary.read_be(data,at,4) as int32;const size=n-skip;Binary.copy(out,dst,data,at+8+skip,size);dst+=size;at+=12+n;}
     }
     crc.reset();crc.write_window(out,37,4+compressed);Binary.write_be(out,41+compressed,4,crc.sum());
-    const last=45+compressed;Binary.write_be(out,last+4,4,0x49454e44);crc.reset();crc.write_window(out,last+4,4);Binary.write_be(out,last+8,4,crc.sum());return out;
+    const last=45+compressed;const iend=BuildIend();Binary.copy(out,last,iend,0,12);return out;
 }
 fn Abs(v:int32)->int32{if(v<0){return -v;}return v;}
 fn Predict(filter:int32,a:int32,b:int32,c:int32)->int32{
@@ -64,10 +73,23 @@ fn Predict(filter:int32,a:int32,b:int32,c:int32)->int32{
     if(filter==4){const p=a+b-c;const pa=Abs(p-a);const pb=Abs(p-b);const pc=Abs(p-c);if(pa<=pb&&pa<=pc){return a;}if(pb<=pc){return b;}return c;}
     return 0;
 }
-fn Residual(rgba:bytes,y:int32,x:int32,row:int32,filter:int32)->int32{
-    const i=y*row+x;var a:int32=0;var b:int32=0;var c:int32=0;
-    if(x>=4){a=rgba[i-4] as int32;}if(y>0){b=rgba[i-row] as int32;if(x>=4){c=rgba[i-row-4] as int32;}}
-    return ((rgba[i] as int32)-Predict(filter,a,b,c)+256)%256;
+fn Residual(current:bytes,offset:int32,previous:bytes,previousAt:int32,x:int32,hasPrevious:bool,filter:int32)->int32{
+    const i=offset+x;var a:int32=0;var b:int32=0;var c:int32=0;
+    if(x>=4){a=current[i-4] as int32;}if(hasPrevious){b=previous[previousAt+x] as int32;if(x>=4){c=previous[previousAt+x-4] as int32;}}
+    return ((current[i] as int32)-Predict(filter,a,b,c)+256)%256;
+}
+fn ChooseFilter(current:bytes,offset:int32,previous:bytes,previousAt:int32,row:int32,hasPrevious:bool)->int32{
+    var best:int64=9223372036854775807;var chosen:int32=0;
+    for f in 0..5{
+        var score:int64=0;for x in 0..row{const v=Residual(current,offset,previous,previousAt,x,hasPrevious,f);var magnitude=v;if(v>128){magnitude=256-v;}score+=magnitude as int64;}
+        if(score<best){best=score;chosen=f;}
+    }return chosen;
+}
+// Exactly one RGBA8 row and optional prior row, detached filtered bytes.
+pub fn FilterDetachedRow(current:bytes,previous:bytes,width:int32,hasPrevious:bool)->bytes{
+    if(width<1||width>7680||current.Len()!=width*4||(hasPrevious&&previous.Len()!=current.Len())){return Bytes.New(0);}
+    const row=current.Len();const chosen=ChooseFilter(current,0,previous,0,row,hasPrevious);const out=Bytes.New(row+1);out[0]=chosen;
+    for x in 0..row{out[x+1]=Residual(current,0,previous,0,x,hasPrevious,chosen);}return out;
 }
 // Shared exact conservative cap/work model for the explicit still and
 // animated compressed writer. Invalid geometry/cap refuses before math.
@@ -94,15 +116,23 @@ pub fn EncodePngCompressedRgba8(rgba:bytes,width:int32,height:int32,maxPixels:in
     const available=bound-57;const deflateWork=DeflateEncode.WorkBound(filteredSize);
     const filtered=Bytes.New(filteredSize);
     for y in 0..height{
-        var best:int64=9223372036854775807;var chosen:int32=0;
-        for f in 0..5{
-            var score:int64=0;for x in 0..row{const v=Residual(rgba,y,x,row,f);var magnitude=v;if(v>128){magnitude=256-v;}score+=magnitude as int64;}
-            if(score<best){best=score;chosen=f;}
-        }
-        const dst=y*(row+1);filtered[dst]=chosen;for x in 0..row{filtered[dst+1+x]=Residual(rgba,y,x,row,chosen);}
+        const offset=y*row;var previousAt:int32=0;if(y>0){previousAt=offset-row;}
+        const chosen=ChooseFilter(rgba,offset,rgba,previousAt,row,y>0);const dst=y*(row+1);filtered[dst]=chosen;
+        for x in 0..row{filtered[dst+1+x]=Residual(rgba,offset,rgba,previousAt,x,y>0,chosen);}
     }
     const z=DeflateEncode.EncodeZlibFixed(filtered,available,deflateWork);if(!z.Ok){return BadEncode(z.Error);}
     const n=z.Data.Len();if(n<8||n>maxOutputBytes-57){return BadEncode("OutputLimit");}
     const out=BuildFramePng(z.Data,0,n,width,height,n,0);if(out.Len()!=n+57){return BadEncode("FrameHeader");}
     return new PngEncoded{Ok:true,Error:"",Data:out,Width:width,Height:height};
+}
+
+// Bounded row IDAT chunk with the one zlib header/Adler trailer placed
+// only at stream boundaries. Stock CRC over type and payload.
+pub fn BuildRowIdat(block:bytes,first:bool,last:bool,adler:int64)->bytes{
+    if(block.Len()<1||block.Len()>34567||(last&&(adler<0||adler>4294967295))){return Bytes.New(0);}
+    var prefix:int32=0;var suffix:int32=0;if(first){prefix=2;}if(last){suffix=4;}
+    const n=prefix+block.Len()+suffix;const out=Bytes.New(12+n);Binary.write_be(out,0,4,n);Binary.write_be(out,4,4,0x49444154);
+    if(first){out[8]=0x78;out[9]=0x01;}Binary.copy(out,8+prefix,block,0,block.Len());
+    if(last){Binary.write_be(out,8+prefix+block.Len(),4,adler);}
+    const crc=Checksum.new_crc32();crc.write_window(out,4,n+4);Binary.write_be(out,8+n,4,crc.sum());return out;
 }

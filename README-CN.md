@@ -241,3 +241,11 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ### v0.10.0 资格验证
 
 新增显式 fixed-Huffman 压缩 RGBA8 PNG/可变 full-canvas SOURCE/NONE APNG writer；确定性 filter、受限验证 LZ77、stock checksum/decoder 和共享帧构建，旧 stored 字节不变，无自动回退，保留 v0.9.0 已验证范围。官方 Wang1.0.11 Apple ARM64 CWANG=0，Git-only PATH 禁止传输，严格465/24零诊断，34测试文件源/WBC/原生各191（573次实际全过，无失败、跳过或不支持）。62源码测试闭包与 manifest/toolchain/lock 前后一致；原始回执 `1bb535756c83f63c83c95b674a308778b80264a8740bf6e150dab28901d6813e`。独立 zlib/Pillow 合成 RGBA 精确，平色/渐变/噪声/透明隐藏 PNG 和三帧 APNG 仅限样本比率（噪声可更大），极小实际原生耗时压缩较慢；无通用吞吐/画质/真实设备/其他平台或 runtime 外部依赖承诺。独立不可变 tag 安装消费通过后才稳定发布，原 v0.9.0 不变。
+
+### 显式顺序 PNG 行流（开发源码）
+
+`Image.PlanPngRows` 只计算虚拟界限，`Image.NewPngRowWriter` 依次 Header、Append 精确零基行号及紧密 RGBA8、全部行后 Finish 返回 IEND/Complete=true；每步独立 chunk 由调用方持有，失败不推进、可重试、Cancel 已输出片段仍不构成完整 PNG，调用方必须完整成功后另行事务提交。不缓存整图/整输出、不做文件或屏幕采集操作。复用相同 fixed-Huffman/LZ77 Body、filter0–4及 stock Adler/CRC，逐行独立 fixed block，非末行空 stored 块仅字节对齐（无像素 stored 回退），首行一次 zlib header，末行 global Adler/BFINAL1。前一 RGBA 行≤30,720B、过滤行30,721B、临时256KiB哈希/858B码表/≤34,567B bitstream与独立 block、chunk≤34,581B。无整图内存、零复制/RSS、吞吐或设备声明。
+
+纯数学上限 landscape 7680×4320、33,177,600像素，160MiB逻辑输出、8e9抽象工作；4K worst37,365,887B/单chunk17,301B/工作1,583,033,793；8K worst149,381,327B/单chunk34,581B/工作6,044,224,353。仅虚拟计算，无实际4K/8K大图/磁盘/硬件。原整图 PNG 4M/32MiB限制与 old stored/compressed PNG/APNG 字节不变。官方 Wang1.0.11 文件系统 held writer 仅 Linux x64 且预先知道精确总长度，Mac/Win Unsupported；旧 atomic-new 整 bytes 8MiB。本 API 不声称桌面一次性高分辨率文件提交或采集。可重放双遍/独立未知长度事务 sink 另行验证。
+
+官方 Wang1.0.11 Apple ARM64 CWANG=0严格490/25零诊断，4新+30旧各3模式102实际全过，回执 `733ced4b1b87c2c92fb6ff702f4b75ea2240de54158347832dfa708f15d94e79`。独立 Python zlib/Pillow 确认完整合成 RGBA incl 隐藏 alpha；8×3三行完整153B，cap−1末行拒绝后重试121B，单行76B；序号、独立输出、预算、Cancel/Finish及虚拟边界。参考 `bd97a4595f23061e29e460e5cd1b204e64db4635e0171158fc24fdf8642e5e68`。无外部 runtime，v0.10.0稳定版本不变。
