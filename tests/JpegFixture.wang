@@ -1,0 +1,25 @@
+import "../src/Image.wang" as Image;
+fn Frame(width:int32,height:int32,variant:int32)->bytes{
+    const pixels=Bytes.New(width*height*4);
+    const alpha=[0,64,128,255];
+    for y in 0..height{
+        for x in 0..width{
+            const at=(y*width+x)*4;
+            pixels[at]=(17+71*variant+29*x+11*y)%256;
+            pixels[at+1]=(39+43*variant+7*x+37*y)%256;
+            pixels[at+2]=(101+19*variant+13*x+23*y)%256;
+            pixels[at+3]=alpha.Get((x+y+variant)%4);
+        }
+    }
+    return pixels;
+}
+fn main(){
+    const a=Image.EncodeJpegRgb24(Frame(7,5,0),7,5,100,0x204060,10000,1);
+    const b=Image.EncodeJpegRgb24(Frame(9,9,1),9,9,100,0x204060,10000,4);
+    const c=Image.EncodeJpegRgb24(Crypto.HexDecodeBytes("ff00ff00"),1,1,100,0x204060,10000,1);
+    const d=Image.EncodeJpegRgb24(Frame(9,9,1),9,9,90,0x204060,10000,4);
+    const e=Image.EncodeJpegRgb24(Frame(9,9,1),9,9,1,0x204060,10000,4);
+    Assert(a.Ok&&b.Ok&&c.Ok&&d.Ok&&e.Ok);
+    Io.Println(Crypto.HexEncode(a.Data));Io.Println(Crypto.HexEncode(b.Data));Io.Println(Crypto.HexEncode(c.Data));
+    Io.Println(Crypto.HexEncode(d.Data));Io.Println(Crypto.HexEncode(e.Data));
+}

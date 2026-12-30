@@ -1,0 +1,305 @@
+// Baseline sequential JFIF RGB matte encoder, 4:4:4; pure Wang.
+// Standard numeric quantization/Huffman example tables from ITU-T T.81 Annex K.
+// No copied implementation code. Fixed Q14 orthonormal transform and exact bounds.
+pub class JpegEncoded {
+    Ok:bool;
+    Error:string;
+    Data:bytes;
+    Width:int32;
+    Height:int32;
+    Quality:int32;
+}
+
+fn rejected(code:string)->JpegEncoded {
+    return new JpegEncoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,Quality:0};
+}
+
+// Internal caller bounds every exponent to 0..16. Four fixed tests,
+// no per-symbol table allocation and no signed overflow.
+fn pow2(width:int32)->int32 {
+    if(width<0||width>16){Panic("JPEG internal bit width");}
+    if(width==16){return 65536;}
+    var rest=width;var value:int32=1;
+    if(rest>=8){value*=256;rest-=8;}
+    if(rest>=4){value*=16;rest-=4;}
+    if(rest>=2){value*=4;rest-=2;}
+    if(rest==1){value*=2;}
+    return value;
+}
+
+class JpegWriter {
+    data:bytes;
+    at:int32;
+    accumulator:int32;
+    pending:int32;
+    failure:string;
+    samples:List<int64>;
+    work:List<int64>;
+    coeff:List<int64>;
+
+    pub fn raw(value:int32) {
+        if(self.failure!=""){return;}
+        if(value<0||value>255||self.at>=self.data.Len()){self.failure="OutputLimit";return;}
+        self.data[self.at]=value;self.at+=1;
+    }
+    pub fn word(value:int32) {
+        if(value<0||value>65535){self.failure="InternalRange";return;}
+        self.raw(value/256);self.raw(value%256);
+    }
+    pub fn marker(value:int32){self.raw(255);self.raw(value);}
+    pub fn octets(values:bytes){for i in 0..values.Len(){self.raw(values[i] as int32);}}
+    fn entropyByte(value:int32){self.raw(value);if(value==255){self.raw(0);}}
+    pub fn bits(value:int32,width:int32){
+        if(self.failure!=""){return;}
+        if(width<0||width>16||value<0){self.failure="InternalRange";return;}
+        const power:int32=pow2(width);
+        if(value>=power){self.failure="InternalRange";return;}
+        // At most 7 pending bits plus a 16-bit canonical code.
+        self.accumulator=self.accumulator*power+value;self.pending+=width;
+        while(self.pending>=8){
+            self.pending-=8;
+            const divisor:int32=pow2(self.pending);
+            self.entropyByte(self.accumulator/divisor);
+            self.accumulator=self.accumulator%divisor;
+        }
+    }
+    pub fn finish(){
+        if(self.pending!=0){const n=8-self.pending;self.bits((pow2(n))-1,n);}
+        self.marker(217);
+    }
+    fn emit(table:JpegHuffman,symbol:int32){
+        if(self.error()!=""){return;}
+        if(!table.valid||symbol<0||symbol>=256){self.failure="InvalidHuffman";return;}
+        const n=table.lengths.Get(symbol);
+        if(n<1){self.failure="InvalidHuffman";return;}
+        self.bits(table.codes.Get(symbol),n);
+    }
+    fn writeHuffman(table:JpegHuffman,id:int32){
+        self.raw(id);self.octets(table.counts);self.octets(table.symbols);
+    }
+    pub fn fillMcu(rgba:bytes,width:int32,height:int32,left:int32,top:int32,matte:int64){
+        const mr=matte/65536;const mg=(matte/256)%256;const mb=matte%256;
+        for y in 0..8{
+            var sy=top+y;if(sy>=height){sy=height-1;}
+            for x in 0..8{
+                var sx=left+x;if(sx>=width){sx=width-1;}
+                // Exact full input byte length was checked before narrowing.
+                const at=(sy*width+sx)*4;
+                const a=rgba[at+3] as int64;
+                const r=channel(rgba[at] as int64,a,mr);
+                const g=channel(rgba[at+1] as int64,a,mg);
+                const b=channel(rgba[at+2] as int64,a,mb);
+                const index=y*8+x;
+                const l=(19595*r+38470*g+7471*b+32768)/65536;
+                const u=(-11059*r-21709*g+32768*b+8421376)/65536;
+                const v=(32768*r-27439*g-5329*b+8421376)/65536;
+                self.samples.Set(index,clipped(l)-128);
+                self.samples.Set(64+index,clipped(u)-128);
+                self.samples.Set(128+index,clipped(v)-128);
+            }
+        }
+    }
+    pub fn transform(plane:int32,matrix:[int32],quant:List<int32>){
+        const offset=plane*64;
+        for y in 0..8{
+            for u in 0..8{
+                var sum:int64=0;
+                for x in 0..8{sum+=self.samples.Get(offset+y*8+x)*(matrix.Get(u*8+x) as int64);}
+                self.work.Set(y*8+u,sum);
+            }
+        }
+        for v in 0..8{
+            for u in 0..8{
+                var sum:int64=0;
+                for y in 0..8{sum+=self.work.Get(y*8+u)*(matrix.Get(v*8+y) as int64);}
+                const denominator:int64=(quant.Get(v*8+u) as int64)*268435456;
+                var magnitude=sum;if(magnitude<0){magnitude= -magnitude;}
+                var rounded=(magnitude+denominator/2)/denominator;
+                if(sum<0){rounded= -rounded;}
+                self.coeff.Set(v*8+u,rounded);
+            }
+        }
+    }
+    pub fn encodeBlock(zz:[int32],previous:int64,dc:JpegHuffman,ac:JpegHuffman)->int64{
+        if(self.error()!=""){return previous;}
+        const current=self.coeff.Get(0);const delta=current-previous;const size=category(delta);
+        if(size>11){self.failure="CoefficientRange";return previous;}
+        self.emit(dc,size);self.bits(amplitude(delta,size),size);
+        var zeros:int32=0;
+        for i in 1..64{
+            if(self.error()!=""){return previous;}
+            const value=self.coeff.Get(zz.Get(i));
+            if(value==0){zeros+=1;}else{
+                while(zeros>=16){self.emit(ac,240);zeros-=16;}
+                const n=category(value);
+                if(n>10){self.failure="CoefficientRange";return previous;}
+                self.emit(ac,zeros*16+n);self.bits(amplitude(value,n),n);zeros=0;
+            }
+        }
+        if(zeros>0){self.emit(ac,0);}
+        return current;
+    }
+    pub fn writeHeader(width:int32,height:int32,zz:[int32],qy:List<int32>,qc:List<int32>,
+                   dy:JpegHuffman,ay:JpegHuffman,dc:JpegHuffman,ac:JpegHuffman){
+        self.marker(216);self.marker(224);self.word(16);
+        self.octets(Crypto.HexDecodeBytes("4a46494600010100000100010000"));
+        self.marker(219);self.word(132);self.raw(0);
+        for i in 0..64{self.raw(qy.Get(zz.Get(i)));}
+        self.raw(1);for i in 0..64{self.raw(qc.Get(zz.Get(i)));}
+        self.marker(192);self.word(17);self.raw(8);self.word(height);self.word(width);self.raw(3);
+        self.octets(Crypto.HexDecodeBytes("011100021101031101"));
+        self.marker(196);self.word(418);self.writeHuffman(dy,0);self.writeHuffman(ay,16);self.writeHuffman(dc,1);self.writeHuffman(ac,17);
+        self.marker(218);self.word(12);self.octets(Crypto.HexDecodeBytes("03010002110311003f00"));
+    }
+    pub fn error()->string{return self.failure;}
+    pub fn output()->bytes{return self.data.Slice(0,self.at);}
+}
+
+class JpegHuffman {
+    counts:bytes;
+    symbols:bytes;
+    codes:List<int32>;
+    lengths:List<int32>;
+    valid:bool;
+
+}
+
+fn huffman(counts:bytes,symbols:bytes)->JpegHuffman {
+    const codes:List<int32> = List.New();
+    const lengths:List<int32> = List.New();
+    for i in 0..256{codes.Push(0);lengths.Push(0);}
+    var valid=counts.Len()==16;
+    var code:int32=0;var at:int32=0;
+    if(valid){
+        for width in 1..17{
+            const count=counts[width-1] as int32;
+            const limit:int32=(pow2(width))-1; // all-ones codes are forbidden
+            if(count>symbols.Len()-at||code+count>limit){valid=false;break;}
+            for j in 0..count{
+                const symbol=symbols[at] as int32;
+                if(lengths.Get(symbol)!=0){valid=false;break;}
+                codes.Set(symbol,code);lengths.Set(symbol,width);
+                code+=1;at+=1;
+            }
+            if(!valid){break;}
+            code*=2;
+        }
+    }
+    return new JpegHuffman{counts:counts.Slice(0,counts.Len()),symbols:symbols.Slice(0,symbols.Len()),codes:codes,lengths:lengths,valid:valid&&at==symbols.Len()};
+}
+
+fn dcY()->JpegHuffman{
+    return huffman(Crypto.HexDecodeBytes("00010501010101010100000000000000"),Crypto.HexDecodeBytes("000102030405060708090a0b"));
+}
+fn dcC()->JpegHuffman{
+    return huffman(Crypto.HexDecodeBytes("00030101010101010101010000000000"),Crypto.HexDecodeBytes("000102030405060708090a0b"));
+}
+fn acY()->JpegHuffman{
+    return huffman(Crypto.HexDecodeBytes("0002010303020403050504040000017d"),Crypto.HexDecodeBytes(
+        "01020300041105122131410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9fa"));
+}
+fn acC()->JpegHuffman{
+    return huffman(Crypto.HexDecodeBytes("00020102040403040705040400010277"),Crypto.HexDecodeBytes(
+        "000102031104052131061241510761711322328108144291a1b1c109233352f0156272d10a162434e125f11718191a262728292a35363738393a434445464748494a535455565758595a636465666768696a737475767778797a82838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9fa"));
+}
+
+fn zigzag()->[int32]{
+    return [0,1,8,16,9,2,3,10,17,24,32,25,18,11,4,5,12,19,26,33,40,48,41,34,27,20,13,6,7,14,21,28,35,42,49,56,57,50,43,36,29,22,15,23,30,37,44,51,58,59,52,45,38,31,39,46,53,60,61,54,47,55,62,63];
+}
+fn baseY()->[int32]{
+    return [16,11,10,16,24,40,51,61,12,12,14,19,26,58,60,55,14,13,16,24,40,57,69,56,14,17,22,29,51,87,80,62,18,22,37,56,68,109,103,77,24,35,55,64,81,104,113,92,49,64,78,87,103,121,120,101,72,92,95,98,112,100,103,99];
+}
+fn baseC()->[int32]{
+    return [17,18,24,47,99,99,99,99,
+        18,21,26,66,99,99,99,99,
+        24,26,56,99,99,99,99,99,
+        47,66,99,99,99,99,99,99,
+        99,99,99,99,99,99,99,99,
+        99,99,99,99,99,99,99,99,
+        99,99,99,99,99,99,99,99,
+        99,99,99,99,99,99,99,99];
+}
+fn quantization(base:[int32],quality:int32)->List<int32>{
+    var scale=200-2*quality;if(quality<50){scale=5000/quality;}
+    const result:List<int32> = List.New();
+    for i in 0..64{
+        var q=(base.Get(i)*scale+50)/100;
+        if(q<1){q=1;}if(q>255){q=255;}
+        result.Push(q);
+    }
+    return result;
+}
+
+// Rows are frequency u, columns are sample x; nearest signed Q14.
+fn basis()->[int32]{
+    return [5793,5793,5793,5793,5793,5793,5793,5793,
+        8035,6811,4551,1598,-1598,-4551,-6811,-8035,
+        7568,3135,-3135,-7568,-7568,-3135,3135,7568,
+        6811,-1598,-8035,-4551,4551,8035,1598,-6811,
+        5793,-5793,-5793,5793,5793,-5793,-5793,5793,
+        4551,-8035,1598,6811,-6811,-1598,8035,-4551,
+        3135,-7568,7568,-3135,-3135,7568,-7568,3135,
+        1598,-4551,6811,-8035,8035,-6811,4551,-1598];
+}
+fn zeroBlock(count:int32)->List<int64>{
+    const result:List<int64> = List.New();
+    for i in 0..count{result.Push(0);}
+    return result;
+}
+fn clipped(value:int64)->int64{
+    if(value<0){return 0;}if(value>255){return 255;}return value;
+}
+fn channel(color:int64,alpha:int64,matte:int64)->int64{
+    return (color*alpha+matte*(255-alpha)+127)/255;
+}
+// Compute matte/color conversion once per pixel, then reuse three plane blocks.
+fn category(value:int64)->int32{
+    var magnitude=value;if(magnitude<0){magnitude= -magnitude;}
+    var n:int32=0;while(magnitude!=0){magnitude/=2;n+=1;}
+    return n;
+}
+fn amplitude(value:int64,n:int32)->int32{
+    if(value>=0){return value as int32;}
+    return ((pow2(n))-1)+(value as int32);
+}
+// RGB24 names the opaque result color depth, not the RGBA8 input stride.
+// Scratch/output total is bounded by caller cap and fixed-size working sets;
+// output is a copy of the actual used prefix and the caller owns publication.
+pub fn EncodeJpegRgb24(rgba:bytes,width:int32,height:int32,quality:int32,matteRgb:int64,maxOutputBytes:int32,maxMcus:int32)->JpegEncoded{
+    if(width<1||height<1||width>65535||height>65535){return rejected("InvalidDimensions");}
+    if(quality<1||quality>100){return rejected("InvalidQuality");}
+    if(matteRgb<0||matteRgb>16777215){return rejected("InvalidMatte");}
+    if(maxMcus<1){return rejected("WorkLimit");}
+    if(maxOutputBytes<609){return rejected("OutputLimit");}
+    const inputSize=(width as int64)*(height as int64)*4;
+    if(inputSize>2147483647||inputSize!=(rgba.Len() as int64)){return rejected("InvalidFrameLength");}
+    const columns=(width+7)/8;const rows=(height+7)/8;
+    const mcus=(columns as int64)*(rows as int64);
+    if(mcus>(maxMcus as int64)){return rejected("WorkLimit");}
+    // Per block <=22 DC bits + 63*26 AC bits + 16 EOB bits.
+    // With three blocks, final bit pad, and worst-case FF byte stuffing,
+    // 1260 bytes per MCU is conservative. Header+EOI=609.
+    const worst=609+mcus*1260;
+    var reserve=maxOutputBytes;if(worst<(reserve as int64)){reserve=worst as int32;}
+    const writer=new JpegWriter{data:Bytes.New(reserve),at:0,accumulator:0,pending:0,failure:"",samples:zeroBlock(192),work:zeroBlock(64),coeff:zeroBlock(64)};
+    const dy=dcY();const ay=acY();const dc=dcC();const ac=acC();
+    if(!dy.valid||!ay.valid||!dc.valid||!ac.valid){return rejected("InvalidHuffman");}
+    const zz=zigzag();const matrix=basis();
+    const qy=quantization(baseY(),quality);const qc=quantization(baseC(),quality);
+    writer.writeHeader(width,height,zz,qy,qc,dy,ay,dc,ac);
+    var py:int64=0;var pcb:int64=0;var pcr:int64=0;
+    for my in 0..rows{
+        for mx in 0..columns{
+            if(writer.error()!=""){return rejected(writer.error());}
+            writer.fillMcu(rgba,width,height,mx*8,my*8,matteRgb);
+            writer.transform(0,matrix,qy);py=writer.encodeBlock(zz,py,dy,ay);
+            if(writer.error()!=""){return rejected(writer.error());}
+            writer.transform(1,matrix,qc);pcb=writer.encodeBlock(zz,pcb,dc,ac);
+            if(writer.error()!=""){return rejected(writer.error());}
+            writer.transform(2,matrix,qc);pcr=writer.encodeBlock(zz,pcr,dc,ac);
+        }
+    }
+    writer.finish();
+    if(writer.error()!=""){return rejected(writer.error());}
+    return new JpegEncoded{Ok:true,Error:"",Data:writer.output(),Width:width,Height:height,Quality:quality};
+}

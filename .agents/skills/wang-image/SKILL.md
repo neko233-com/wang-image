@@ -9,7 +9,7 @@ description: "Probe PNG/JPEG/GIF/BMP container headers and dimensions."
 Use the exact package API, not a guessed standard-library equivalent.
 
 - Package: `wang-image`, manifest version `0.1.0`, entry `src/Image.wang`.
-- Source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (reviewed source, not a release tag).
+- Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
 - Read `wang.toml`, `src/Image.wang`, and `README.md` before implementing a consumer; exact signatures and limitations live there. Relative imports are case-sensitive.
@@ -23,14 +23,29 @@ Use the exact package API, not a guessed standard-library equivalent.
 
 ## Boundaries
 
-- Metadata probe only, not full decode, rendering or decompression-bomb defense.
+- `Inspect` is metadata only; `EncodeJpegRgb24` encodes an explicit matte. No full decode, rendering, alpha-preserving JPEG or decompression-bomb defense.
 
 ## Local validation
 
-- Start with `wang check .`; run only the affected existing test group(s): `tests/Image.test.wang`.
+- Start with `CWANG=0 wang check . --ownership`; affected groups are `tests/Image.test.wang` and `tests/Jpeg.test.wang`.
 - Example from repo root: `wang test tests/Image.test.wang --strict -j 1` and `wang test tests/Image.test.wang --strict --native -j 1`. These are commands, not new verification receipts. Use only the changed test group during development; use explicit synthetic/local service fixtures and remove only owned scratch processes/files.
 - If the checked compiler or dependency rejects older syntax, migrate intentionally with tests; never disable ownership to hide a diagnostic. Do not claim TLS, live service, platform or production acceptance beyond actual evidence.
 
-Canonical Pascal entry `src/Image.wang`, current strict stock0 compiler 19f2689062bb ownership0 and focused VM/native 1/1 each. Prior source pins/receipts historical.
+Canonical Pascal entry `src/Image.wang`; older compiler receipts are historical.
 
-Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exact signatures and signed BMP DIB bounds. No full image/pixel decode claim. Current affected VM/native2/2 strict primary.
+Inspect structural header only; PNG IHDR CRC exact, JPEG segment bounds, GIF exact signatures and signed BMP DIB bounds. No full image/pixel decode claim. Historical header-only source/native 2/2; current package evidence below.
+
+## Bounded JPEG baseline
+- `Image.EncodeJpegRgb24` accepts exact contiguous top-down straight RGBA8, width/height,
+  quality 1–100, explicit RGB matte, max output bytes and max 8×8 MCUs. Check Ok before
+  consuming Data; rejected data is empty. No file I/O or hidden alpha retention.
+- Single 8-bit sequential 4:4:4 scan, standard Annex K quantization and DC/AC Huffman tables;
+  no progressive/EXIF/ICC/decode/streaming/throughput claim. Keep the exact ByteCodec lock.
+- For affected maintenance, run `tests/Jpeg.test.wang` and actual portable generated
+  `tests/JpegFixture.wang` through `scripts/verify-jpeg-fixture.py` on genuinely free
+  standard public hosted runner. The latter verifies entropy and FFmpeg decoded RGB; choose explicit `--ffmpeg` and
+  `--ffprobe` paths, or `--structural-only-metadata` (report no ffprobe). Actual official
+  Apple ARM64 stock0 strict ownership, Source/Native 5 package tests each, five direct
+  fixtures byte-identical Source/Native and independently decoded plus ten malformed
+  checks. No WBC/other-platform/performance claim; use bounded fixture and avoid routine
+  local validation or unverified publication.

@@ -1,0 +1,57 @@
+import "../src/Image.wang" as Image;
+
+fn Frame(width:int32,height:int32,variant:int32)->bytes{
+    const pixels=Bytes.New(width*height*4);
+    const alpha=[0,64,128,255];
+    for y in 0..height{
+        for x in 0..width{
+            const at=(y*width+x)*4;
+            pixels[at]=(17+71*variant+29*x+11*y)%256;
+            pixels[at+1]=(39+43*variant+7*x+37*y)%256;
+            pixels[at+2]=(101+19*variant+13*x+23*y)%256;
+            pixels[at+3]=alpha.Get((x+y+variant)%4);
+        }
+    }
+    return pixels;
+}
+
+@Test
+fn JpegBaselineEnvelopeAndDeterminism(){
+    const rgba=Frame(7,5,0);
+    const first=Image.EncodeJpegRgb24(rgba,7,5,100,0x204060,10000,1);
+    Assert(first.Ok);AssertEq(first.Width,7);AssertEq(first.Height,5);AssertEq(first.Quality,100);
+    const hex=Crypto.HexEncode(first.Data);const info=Image.Inspect(hex);
+    Assert(info.Ok);AssertEq(info.Format,"jpeg");AssertEq(info.Width,7);AssertEq(info.Height,5);AssertEq(info.BitDepth,8);Assert(!info.HasAlpha);
+    Assert(hex.StartsWith("ffd8ffe000104a46494600"));
+    Assert(hex.EndsWith("ffd9"));
+    const exact=Image.EncodeJpegRgb24(rgba,7,5,100,0x204060,first.Data.Len(),1);
+    Assert(exact.Ok);AssertEq(Crypto.HexEncode(exact.Data),hex);
+    const short=Image.EncodeJpegRgb24(rgba,7,5,100,0x204060,first.Data.Len()-1,1);
+    Assert(!short.Ok);AssertEq(short.Error,"OutputLimit");AssertEq(short.Data.Len(),0);
+}
+
+@Test
+fn JpegLimitsAndPaddedMultipleMcus(){
+    const rgba=Frame(9,9,1);
+    const result=Image.EncodeJpegRgb24(rgba,9,9,90,0x204060,10000,4);Assert(result.Ok);
+    const low=Image.EncodeJpegRgb24(rgba,9,9,1,0x204060,10000,4);Assert(low.Ok);
+    const work=Image.EncodeJpegRgb24(rgba,9,9,90,0x204060,10000,3);
+    Assert(!work.Ok);AssertEq(work.Error,"WorkLimit");AssertEq(work.Data.Len(),0);
+    Assert(!Image.EncodeJpegRgb24(rgba,9,9,0,0,10000,4).Ok);
+    Assert(!Image.EncodeJpegRgb24(rgba,9,9,101,0,10000,4).Ok);
+    Assert(!Image.EncodeJpegRgb24(rgba,9,9,90,-1,10000,4).Ok);
+    Assert(!Image.EncodeJpegRgb24(rgba,9,9,90,16777216,10000,4).Ok);
+    Assert(!Image.EncodeJpegRgb24(rgba,9,9,90,0,608,4).Ok);
+    Assert(!Image.EncodeJpegRgb24(rgba,9,9,90,0,10000,0).Ok);
+    Assert(!Image.EncodeJpegRgb24(rgba,65535,65535,90,0,10000,4).Ok);
+    Assert(!Image.EncodeJpegRgb24(Bytes.New(323),9,9,90,0,10000,4).Ok);
+}
+
+@Test
+fn JpegHiddenRgbDoesNotAffectOpaqueMatte(){
+    const a=Crypto.HexDecodeBytes("ff00ff00");
+    const b=Crypto.HexDecodeBytes("00ff0000");
+    const first=Image.EncodeJpegRgb24(a,1,1,100,0x204060,4096,1);
+    const second=Image.EncodeJpegRgb24(b,1,1,100,0x204060,4096,1);
+    Assert(first.Ok);Assert(second.Ok);AssertEq(Crypto.HexEncode(first.Data),Crypto.HexEncode(second.Data));
+}

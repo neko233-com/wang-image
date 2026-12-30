@@ -2,7 +2,8 @@
 
 English | [简体中文](README-CN.md)
 
-Image container and dimension probing.
+Image container and dimension probing, bounded opaque JPEG encoding.
+Requires exact Wang 1.0.11 (`v1.0.11`), declared in `wang-toolchain.toml`.
 
 ## APIs
 
@@ -13,10 +14,51 @@ Image container and dimension probing.
 ## Test
 
 ```bash
-wang test libraries/wang-image/tests/*.test.wang
-wang test --native libraries/wang-image/tests/*.test.wang
+CWANG=0 wang check . --ownership
+CWANG=0 wang test . --strict -j 1
+CWANG=0 wang test . --native --strict -j 1
 ```
 
-Canonical Pascal entry `src/Image.wang`, current strict stock0 compiler 19f2689062bb ownership0 and focused VM/native 1/1 each. Prior source pins/receipts historical.
+Canonical Pascal entry `src/Image.wang`; previous compiler/source receipts are historical.
 
 Header inspection only: complete PNG IHDR including CRC, legal depth/color/method/nonzero dimensions; bounded JPEG marker segment and SOF component length; GIF87a/GIF89a logical screen; BMP complete supported Windows DIB, signed top-down height, positive width and declared pixel offset. Malformed hex rejects. No complete image decode, JPEG entropy validation, PNG IDAT, GIF frame or BMP pixel validation; alpha flag only intrinsic PNG alpha channels. Tiny current stock0 header tests exercise valid and malformed forms.
+
+## JPEG RGB24 encoder
+
+`Image.EncodeJpegRgb24(rgba, width, height, quality, matteRgb, maxOutputBytes, maxMcus)`
+returns a checked `JpegEncoded` (Ok/Error/Data/Width/Height/Quality), containing a complete
+baseline sequential JFIF JPEG on success and empty Data on refusal. Input is contiguous
+top-down straight RGBA8; explicitly choose a 24-bit RGB matte. JPEG does not retain alpha.
+Dimensions 1–65535 and exact input length, quality 1–100 and caller-defined MCU/output
+limits are checked before work/allocation. Edge pixels replicate into the final 8×8 block.
+One 4:4:4 scan uses fixed Q14 integer DCT and the T.81 Annex K sample quantization and
+standard luminance/chrominance Huffman tables; byte stuffing and DC/AC run coding are explicit.
+Peak output storage is the smaller of caller cap and a conservative bound plus the actual
+returned owned copy, with a reusable writer-owned 192-sample planar workspace, 64 intermediate and
+64 coefficient entries. No per-symbol power-table allocation. This is not a streaming writer and
+does not write files, decode JPEG, preserve alpha, support progressive JPEG/EXIF/ICC,
+or promise throughput/compression ratios.
+
+References: [ITU-T T.81](https://www.itu.int/rec/T-REC-T.81-199209-I/en),
+[JFIF T.871](https://www.itu.int/dms_pubrec/itu-t/rec/t/T-REC-T.871-201105-I!!SUM-HTM-E.htm).
+The Annex K numeric tables were cross-checked with the independent libjpeg-turbo
+[jcparam.c](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/main/src/jcparam.c)
+and [jstdhuff.c](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/main/src/jstdhuff.c);
+no external implementation code/runtime dependency is shipped.
+
+Actual scoped official Wang 1.0.11 Apple ARM64 CWANG=0 qualification:
+strict ownership 4 modules / 90 functions, all 5 package tests passed in Source and
+Native (2 header + 3 JPEG tests). Five independent tiny direct JPEG fixture streams
+(7×5, 9×9, 1×1, qualities 100/90/1) produced identical Source/Native bytes
+(SHA256 `d5483269bf961199a79f485c53b6d2baadfa1ce50d992b97f8a6684077fe5fd5`).
+Independent structural Huffman/marker validation and FFmpeg RGB decoding passed all
+five, including ten malformed structural refusals; quality-100 mean error ≤0.67
+and maximum ≤3 per channel for these fixtures. FFprobe was not run on this host;
+metadata was checked by the independent structural parser. No WBC, other-platform,
+large-image performance, compression ratio or production-wide claim.
+FFmpeg/ffprobe are optional maintainer-only test tools, not runtime dependencies.
+Use the explicit existing decoder paths, with either `--ffprobe ABSOLUTE_PATH`
+or `--structural-only-metadata`, for `scripts/verify-jpeg-fixture.py`.
+The exact locked ByteCodec source was installed via the official resolver and
+verified without update; runtime checks used Git-only metadata PATH with all
+Git transports disabled (no C toolchain).

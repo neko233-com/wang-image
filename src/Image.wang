@@ -2,6 +2,7 @@
 
 import ByteCodec;
 import Checksum;
+import "./Jpeg.wang" as Jpeg;
 
 pub class ImageInfo {
     Ok: bool;
@@ -72,3 +73,8 @@ pub fn Inspect(hex:string)->ImageInfo{
 pub fn FormatOf(hex: string) -> string { return Inspect(hex).Format; }
 pub fn Width(hex: string) -> int64 { return Inspect(hex).Width; }
 pub fn Height(hex: string) -> int64 { return Inspect(hex).Height; }
+
+// Bounded opaque baseline JFIF encoding from contiguous top-down RGBA8.
+pub fn EncodeJpegRgb24(rgba:bytes,width:int32,height:int32,quality:int32,matteRgb:int64,maxOutputBytes:int32,maxMcus:int32)->Jpeg.JpegEncoded{
+    return Jpeg.EncodeJpegRgb24(rgba,width,height,quality,matteRgb,maxOutputBytes,maxMcus);
+}
