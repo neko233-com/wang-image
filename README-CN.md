@@ -470,3 +470,9 @@ Adobe规范和独立原创微型struct/PackBits开发验证器 `scripts/PsdCompo
 ## WangImage v0.32.0 精确源码验证
 
 官方 Wang1.0.11 Linux x64 stock musl CWANG=0 strict656/36 零诊断，57文件各330 Source/WBC/native（实际990，无失败/跳过/不支持），97源码/测试文件精确及工具链/lock不变。aggregate `68049e7c82cf692aa54cb2a1648f23993caaa167aad31be32358d6b88f7fca9b`，Linux wrapper `bc96a42a6c93e5f99a6767963b65766680f7dbab29182fe0bb0730298b4c8800`。仅明确 KTX1 单2D选定压缩块/原始RGBA8 mip、精确原始字节与类型元数据、大小端头部及 orientation 不翻转；20微型独立容器与40拒绝。保留当前准确引擎 writer 的严格 alias 拒绝，5个拟定 writer 见证暂停且未运行。不声称块解码/验证、转码/KTX2/Basis/GPU/设备/大数据/性能/全平台或运行时外部工具。独立精确tag consumer另验；旧v0.31不变。
+
+## 有界 KTX2 直接选定 mip 导入（开发）
+
+`Image.InspectKtx2` / `Image.ReadKtx2Mip` 显式零起始 mip 索引，单2D面/层、无depth/supercompression、typeSize1，返回精确 VkFormat/尺寸/偏移/长度/BlockBytes（raw=0）与 orientation；读接口返回独立原始选定字节，检查完整文件才复制，不翻转/色彩/alpha 转换。仅 Vulkan 37/43 raw RGBA8、131–138 BC1 RGB/RGBA/BC2/3、145/146 BC7、147–152 ETC2 RGB/punchthrough/RGBA EAC、157/158 ASTC4×4 UNORM/sRGB 精确枚举。80B LE header +24B index，uint64 受限高字为零，规范明确 canonical DFD basic v2（BT709、linear/sRGB、straight、精确 sample/block/plane 字段），不支持其他有效变体。KVD≤64KiB/64个有序不同 ASCII key≤63、值 opaque、严格零填充；保留 KTX/ktx key 仅接受唯一 NUL 结尾 `KTXorientation` rd/ru，未声明返回空字符串，不支持其他保留 key 包括 KTXwriter。无 SGD，index 最大级在前、物理最小级在前、对齐4/8/16和零pad、NONE 下长度与未压缩长度相同、精确 EOF；尺寸≤8192/输入输出≤64MiB/mip1..14，旧 DDS/KTX1 共享几何不变。无 Basis/超压缩/解码/转码/引擎/GPU/设备/glTF完整/运行时外部程序。
+
+独立 Python struct 数值 DFD oracle `scripts/KtxTwoReference.py`，20微型格式（18个不透明存储块+2原始RGBA含隐藏色）及59拒绝含虚拟仅头；BC1 7×5→3×2→1×1 共248B，逻辑偏移216/208/200、长度32/8/8。raw3×2→1×1 共288B 偏移264/260、长度24/4。非实际 dfdutils 二进制/第三方解码或引擎 writer。官方 Wang1.0.11 Linux x64 stock musl CWANG=0 strict665/37 零诊断，新22+旧KTX1 22/DDS17/Image2 各 Source/WBC/native（实际189），99源码/测试精确。receipt `b017ec62b9aa2a383951504030a5117eb81a6f69b8d6f31ee76008ae3070c7b0`，reference `7097964c1ebda575d40280f8fd6e4559892e20de6a69601d1e9b15185fe2fb52`。旧v0.32不变，不声称大数据/物理/性能/广泛兼容。

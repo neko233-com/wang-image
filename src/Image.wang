@@ -21,6 +21,7 @@ import "./Psd.wang" as Psd;
 import "./OpenExr.wang" as OpenExr;
 import "./Dds.wang" as Dds;
 import "./KtxOne.wang" as KtxOne;
+import "./KtxTwo.wang" as KtxTwo;
 import "./FrameCanvas.wang" as FrameCanvas;
 import "./Apng.wang" as Apng;
 import "./WebpAnimation.wang" as WebpAnimation;
@@ -248,3 +249,7 @@ pub fn ReadDdsMip(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,
 // Selected KTX1 compressed block or raw RGBA8 payload; no orientation transform.
 pub fn InspectKtx1(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxMetadataBytes:int32)->KtxOne.KtxMip{return KtxOne.InspectKtx1(data,index,maxInputBytes,maxMipLevels,maxMetadataBytes);}
 pub fn ReadKtx1Mip(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxMetadataBytes:int32,maxOutputBytes:int32)->KtxOne.KtxMip{return KtxOne.ReadKtx1Mip(data,index,maxInputBytes,maxMipLevels,maxMetadataBytes,maxOutputBytes);}
+
+// Canonical KTX2 direct selected mip, no supercompression or transform.
+pub fn InspectKtx2(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxMetadataBytes:int32)->KtxTwo.KtxTwoMip{return KtxTwo.InspectKtx2(data,index,maxInputBytes,maxMipLevels,maxMetadataBytes);}
+pub fn ReadKtx2Mip(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxMetadataBytes:int32,maxOutputBytes:int32)->KtxTwo.KtxTwoMip{return KtxTwo.ReadKtx2Mip(data,index,maxInputBytes,maxMipLevels,maxMetadataBytes,maxOutputBytes); }

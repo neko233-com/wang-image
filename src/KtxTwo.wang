@@ -1,0 +1,95 @@
+// Canonical KTX2 direct 2D typed mip storage, no supercompression or conversion.
+import Binary;
+import "./TextureMipLayout.wang" as TextureMipLayout;
+pub class KtxTwoMip{
+    Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;MipLevels:int32;MipIndex:int32;
+    MipWidth:int32;MipHeight:int32;Offset:int32;Length:int32;VkFormat:int32;BlockBytes:int32;Orientation:string;
+}
+fn Bad(code:string)->KtxTwoMip{return new KtxTwoMip{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,MipLevels:0,MipIndex:0,MipWidth:0,MipHeight:0,Offset:0,Length:0,VkFormat:0,BlockBytes:0,Orientation:""};}
+fn U(data:bytes,p:int32)->int64{return Binary.read_le(data,p,4);}
+// Explicit Vulkan UNORM/sRGB pairs only. The even compressed enum is sRGB.
+fn FormatBlock(v:int64)->int64{
+    if(v==37||v==43){return 0;}
+    if((v>=131&&v<=134)||(v>=147&&v<=150)){return 8;}
+    if((v>=135&&v<=138)||(v>=145&&v<=146)||(v>=151&&v<=152)||(v>=157&&v<=158)){return 16;}
+    return -1;
+}
+fn Dfd(data:bytes,p:int32,n:int64,v:int64,block:int64)->bool{
+    var count:int32=1;var model:int32=0;var first:int32=0;var second:int32=0;var secondOffset:int32=64;
+    if(block==0){model=1;count=4;}
+    else if(v<=134){model=128;if(v>=133){first=1;}}
+    else if(v<=136){model=129;count=2;first=15;}
+    else if(v<=138){model=130;count=2;first=15;}
+    else if(v<=146){model=134;}
+    else if(v<=152){model=161;first=2;if(v>=149&&v<=150){count=2;second=15;secondOffset=0;}else if(v>=151){count=2;first=15;second=2;}}
+    else{model=162;}
+    if(n!=28+16*(count as int64)||U(data,p)!=n||U(data,p+4)!=0||Binary.read_le(data,p+8,2)!=2||Binary.read_le(data,p+10,2)!=24+16*(count as int64)){return false;}
+    var transfer:int32=1;if(v==43||(block!=0&&v%2==0)){transfer=2;}
+    if(data[p+12]!=model||data[p+13]!=1||data[p+14]!=transfer||data[p+15]!=0){return false;}
+    var dim:int64=0;var plane=block;if(block==0){plane=4;}else{dim=0x00000303;}
+    if(U(data,p+16)!=dim||U(data,p+20)!=plane||U(data,p+24)!=0){return false;}
+    for i in 0..count{
+        var channel=first;var off:int32=0;var bits:int32=63;var upper:int64=4294967295;
+        if(block==0){channel=i;if(i==3){channel=15;}off=i*8;bits=7;upper=255;}
+        else if(count==1&&block==16){bits=127;}
+        else if(i==1){channel=second;off=secondOffset;}
+        if(channel==15&&transfer==2){channel+=16;}
+        const q=p+28+i*16;
+        if(Binary.read_le(data,q,2)!=off as int64||data[q+2]!=bits||data[q+3]!=channel||U(data,q+4)!=0||U(data,q+8)!=0||U(data,q+12)!=upper){return false;}
+    }
+    return true;
+}
+fn Parse(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxMetadataBytes:int32)->KtxTwoMip{
+    if(maxInputBytes<104||maxInputBytes>67108864||maxMipLevels<1||maxMipLevels>14||maxMetadataBytes<0||maxMetadataBytes>65536||index<0||data.Len()<104||data.Len()>maxInputBytes){return Bad("InvalidLimitOrExtent");}
+    if(U(data,0)!=0x58544bab||U(data,4)!=0xbb303220||U(data,8)!=0x0a1a0a0d){return Bad("Identifier");}
+    const v=U(data,12);const block=FormatBlock(v);if(block<0||U(data,16)!=1){return Bad("Format");}
+    const w=U(data,20);const h=U(data,24);const levels=U(data,40);const len=data.Len() as int64;
+    if(w<1||w>8192||h<1||h>8192||U(data,28)!=0||U(data,32)!=0||U(data,36)!=1||U(data,44)!=0){return Bad("SurfaceProfile");}
+    if(levels<1||levels>maxMipLevels as int64||index as int64>=levels){return Bad("MipLimitOrIndex");}
+    const dfd=U(data,48);const dfdLen=U(data,52);const kv=U(data,56);const kvLen=U(data,60);const table=80+24*levels;
+    if(U(data,64)!=0||U(data,68)!=0||U(data,72)!=0||U(data,76)!=0||dfd!=table||dfd>len||dfdLen<28||dfdLen>len-dfd){return Bad("SectionExtent");}
+    if(!Dfd(data,dfd as int32,dfdLen,v,block)){return Bad("DataFormat");}
+    var at=dfd+dfdLen;
+    if(kvLen>maxMetadataBytes as int64||kvLen%4!=0||(kvLen==0&&kv!=0)||(kvLen!=0&&kv!=at)||kvLen>len-at){return Bad("MetadataExtent");}
+    const end=(at+kvLen) as int32;var p=at as int32;var orientation="";var count:int32=0;var priorStart:int32=0;var priorLen:int32=0;
+    while(p<end){
+        if(count>=64||p>end-4){return Bad("MetadataLimit");}
+        const n=U(data,p);p+=4;if(n<2||n>(end-p) as int64){return Bad("MetadataEntry");}
+        const stop=p+n as int32;var k=p;
+        while(k<stop&&k-p<=63&&data[k]!=0){if(data[k]<32||data[k]>126){return Bad("MetadataKey");}k+=1;}
+        if(k==p||k>=stop||k-p>63||data[k]!=0){return Bad("MetadataKey");}
+        if(count>0){var i:int32=0;while(i<priorLen&&i<k-p&&data[priorStart+i]==data[p+i]){i+=1;}
+            if(i==k-p||(i<priorLen&&data[priorStart+i]>data[p+i])){return Bad("MetadataOrder");}}
+        priorStart=p;priorLen=k-p;count+=1;
+        const key=data.Slice(p,k).AsString();
+        if(key=="KTXorientation"){
+            const start=k+1;if(stop-start!=3||data[start]!=114||data[stop-1]!=0){return Bad("Orientation");}
+            if(data[start+1]==100){orientation="rd";}else if(data[start+1]==117){orientation="ru";}else{return Bad("Orientation");}
+        }else if(key.StartsWith("KTX")||key.StartsWith("ktx")){return Bad("ReservedMetadata");}
+        const pad=(4-(n as int32)%4)%4;p=stop;if(p>end-pad){return Bad("MetadataExtent");}
+        for i in 0..pad{if(data[p+i]!=0){return Bad("MetadataPadding");}}p+=pad;
+    }
+    // Table is largest-first. Size and dimensions validated before physical walk.
+    const sizes:List<int64> =List.New();const widths:List<int64> =List.New();const heights:List<int64> =List.New();
+    var mw=w;var mh=h;
+    for i in 0..(levels as int32){
+        const q=80+i*24;var size=mw*mh*4;if(block!=0){size=TextureMipLayout.BlockBytes4x4(mw,mh,block);}
+        if(U(data,q+4)!=0||U(data,q+12)!=0||U(data,q+20)!=0||U(data,q+8)!=size||U(data,q+16)!=size){return Bad("LevelExtent");}
+        sizes.Push(size);widths.Push(mw);heights.Push(mh);
+        if(i+1<levels as int32&&mw==1&&mh==1){return Bad("MipGeometry");}
+        mw=TextureMipLayout.NextDimension(mw);mh=TextureMipLayout.NextDimension(mh);
+    }
+    at=end as int64;var align=block;if(align==0){align=4;}var selected:int64=0;var i=levels as int32;
+    while(i>0){i-=1;const pad=(align-at%align)%align;if(pad>len-at){return Bad("LevelPadding");}
+        for j in 0..(pad as int32){if(data[at as int32+j]!=0){return Bad("LevelPadding");}}at+=pad;
+        const size=sizes.Get(i);if(U(data,80+i*24)!=at||size>len-at){return Bad("LevelExtent");}
+        if(i==index){selected=at;}at+=size;
+    }
+    if(at!=len){return Bad("PayloadExtent");}
+    return new KtxTwoMip{Ok:true,Error:"",Data:Bytes.New(0),Width:w as int32,Height:h as int32,MipLevels:levels as int32,MipIndex:index,MipWidth:widths.Get(index) as int32,MipHeight:heights.Get(index) as int32,Offset:selected as int32,Length:sizes.Get(index) as int32,VkFormat:v as int32,BlockBytes:block as int32,Orientation:orientation};
+}
+pub fn InspectKtx2(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxMetadataBytes:int32)->KtxTwoMip{return Parse(data,index,maxInputBytes,maxMipLevels,maxMetadataBytes);}
+pub fn ReadKtx2Mip(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxMetadataBytes:int32,maxOutputBytes:int32)->KtxTwoMip{
+    if(maxOutputBytes<1||maxOutputBytes>67108864){return Bad("OutputLimit");}const info=Parse(data,index,maxInputBytes,maxMipLevels,maxMetadataBytes);if(!info.Ok){return info;}if(info.Length>maxOutputBytes){return Bad("OutputLimit");}
+    const out=Bytes.New(info.Length);for i in 0..info.Length{out[i]=data[info.Offset+i];}info.Data=out;return info;
+}
