@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.30.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.31.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -225,3 +225,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 - v0.30.0 exact Wang1.0.11 Mac ARM64 CWANG=0 strict638/33 zero,55 files291 each Source/WBC/native (873 actual), aggregate `0dee6696fc8fced79a93a65df8ab6ee4b94514cde8756f9cd000ae428408b995`. Explicit OpenEXR2 single-part raw/ZIPS/ZIP HALF/FLOAT RGB(A) original bits, sole stock Zlib, five tiny exact independent bit wires and native HALF36/306B exact vs explicit developer float conversion discrepancy; no conversion/general/GPU/large/perf/runtime external. Exact installed separate; prior0.29 immutable.
 
 - Development `Image.InspectDds` / `ReadDdsMip` explicit selected zero-based mip, canonical single2D compressed DDS legacy DXT1/3/5 exact original FourCc and unreported alpha, DX10 typed BC1/2/3/4/5/7 exact UNORM/sRGB/SNORM codes and alpha0..4. Full header/flags/top linear size, each 4×4 ceil block extent and floor-halved mip/EOF checked before detached selected blocks; dimensions≤8192, input/output≤64MiB and mip≤14. No BC payload content validation/codec/GPU/arrays/cube/volume/typeless/BC6H/runtime external. Actual17+2 each3 strict647/34 receipt `556af8650ce16b1b59b1491fcff2bc37bc691529bc9847b7122b4560dffcdd0b`, 15 tiny exact container witnesses and51 refusal, Pillow13 four genuine BC previews exact, FFmpeg first3 exact and BC7 DXGI98 refused. No physical/perf/large claim. Prior0.30 immutable.
+
+- v0.31.0 exact Official Wang1.0.11 Apple ARM64 CWANG=0 strict647/34 zero diagnostics; 56 files308 each Source/WBC/native (924 actual, no failure/skip/unsupported), exact94 source/test closure and unchanged toolchain/lock. Aggregate `6aa3a66b844987f22e0ebf67eea32485d4923d6371b08aafcbd8577e784c3509`. Explicit compressed DDS canonical single2D selected mip import, preserved legacy DXT1/3/5 or typed DX10 BC1/2/3/4/5/7 metadata and original blocks; full header/mip/extent preflight before detached selected bytes. Fifteen tiny exact container witnesses,51 negatives, Pillow13 four genuine previews exact, developer FFmpeg first3 exact and BC7 DXGI98 refusal. No BC content validation/decode, conversion, GPU, physical, large or performance claim, no external runtime. Independent exact tagged consumer separate; prior0.30 immutable.

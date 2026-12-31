@@ -454,3 +454,7 @@ Adobe规范和独立原创微型struct/PackBits开发验证器 `scripts/PsdCompo
 严格规范化小端 124+32 header、保留字段为0、压缩线性长度准确、单层单面2D 无深度；单级无 mip flag 且 count0/1，多级2..14 使用规范化 flags/caps，每级 ceil(w/4)*ceil(h/4)*块8/16B，向下取整减半至1，不重复1×1。允许不完整 mip chain 但文件精确结束；拒绝数组/立方体/体积/typeless/未知 FourCC/DXT2/4/BC6H/非压缩。尺寸1..8192、输入含头≤64MiB、mip≤14、选定输出≤64MiB。无块解码/验证、GPU 上传、性能、大数据实测。复用游戏已有 BC 编解码职责，不重复实现。
 
 独立原创 Python struct 15 个微型容器、51 拒绝（含8192²仅头，未分配假数据）、精确块、7×5→3×2→1×1偏移128/160/168及长度32/8/8。四个真实合成 BC1/2/3/7 fixture 的 Pillow13 完整 RGBA 一致；开发 FFmpeg 前3一致，BC7 DXGI98 显式不支持（exit69，0字节）；其余 typed 格式仅不透明块存储见证。官方 Wang1.0.11 Apple ARM64 CWANG=0 strict647/34 零诊断，新增17+原 Image2 各 Source/WBC/native（57实际），receipt `556af8650ce16b1b59b1491fcff2bc37bc691529bc9847b7122b4560dffcdd0b`，独立参考 `a86aabbbdfc1f22112c90f9054397a4f0b9cec5d9b9d95568fea304ec4ff4d8c`。无外部运行时依赖；旧 v0.30 不变。
+
+## WangImage v0.31.0 精确源码验证
+
+官方 Wang1.0.11 Apple ARM64 CWANG=0 strict647/34 零诊断；56文件各308 Source/WBC/native（924实际），94源码测试闭包、lock/toolchain不变，aggregate `6aa3a66b844987f22e0ebf67eea32485d4923d6371b08aafcbd8577e784c3509`。仅显式 DDS 单层2D 压缩纹理 mip 导入，原始元数据/压缩块、全文件范围先验检查再独立选级复制。15微型容器、51负例，Pillow13四真实合成块预览精确，开发FFmpeg前三精确、BC7 DXGI98拒绝。无块解码/验证/GPU/物理/大数据/性能/外部运行时依赖。独立精确标签安装验证另计；原0.30不变。
