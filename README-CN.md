@@ -382,3 +382,11 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## WangImage v0.24.0 源码验证
 
 官方 Wang1.0.11 Mac ARM64 CWANG=0 strict576/27零诊断；48测试文件、Source/WBC/native各254（762次真实运行），零失败/跳过/unsupported。汇总凭证 `b3937edd182f871413c5ffd86c31054053cedfcaae165e5499440c37f62c59eb`。仅新增 classic TIFF6 raw/Deflate完整填充tile及可见裁剪，旧strip不变；小样本 Wang/Pillow/libtiff一致，锁定FFmpeg像素不同。无通用TIFF、大文件/设备/性能/外部运行时承诺。稳定源码发行前需独立精确tag安装验证，旧v0.23.0不可变。
+
+## 显式现代 Radiance RGBE 纹理导入（开发源码）
+
+`Image.DecodeRadianceRgbe` 只支持现代分量平面RLE，#?RADIANCE/#?RGBE、单一 FORMAT=32-bit_rle_rgbe、仅注释辅助行和固定 -Y height +X width；可打印LF头含分辨率≤16KiB，最多128行属性，每行≤1024B。宽8..16384、高1..16384，≤4,194,304像素/32MiB输入，逐行四平面精确包长度，分配前校验全部有效负载和尾部，无隐式变换。返回独立紧密交错RGBE8；不支持旧RLE/平直/XYZE/其他方向/曝光、色彩校正、未知属性。
+
+`Image.RadianceRgbeToRgbF32Le` 单独显式转换紧密RGBE至交错RGB float32 LE，≤4,194,304像素/50,331,648B输出。Radiance中点约定 E=0黑，否则(M+0.5)×2^(E−136)，整数精确IEEE位构造，包括次正规数，所有值可精确表示，最高指数126无溢出或舍入。不做tone map、色域、曝光、透明或GPU操作。
+
+官方 Wang1.0.11 Apple ARM64 CWANG=0 strict589/28零诊断，新增4+旧5个Image/transform，每种Source/WBC/native（27次真实运行），凭证 `2bef2eb8272fabaa07e10f98f6fee87874c15bef80021cf29a345c2826bb7d19`。独立155B 8×3和247B 128×1两极小样本，RGBE完整及中点float精确，锁定开发者FFmpeg两例恰好符合独立下端点 M×2^(E−136) 而非中点，约定不同，不声称数值一致。参考 `59b57f36bc37f3ebf1a8efb6aaaa0323194c07c3021726a8185d3e9dbea12c82`。无运行时外部工具/实际纹理上传/渲染器/大文件或性能承诺，旧v0.24不变。

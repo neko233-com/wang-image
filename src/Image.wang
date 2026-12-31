@@ -14,6 +14,7 @@ import "./Tga.wang" as Tga;
 import "./Gif.wang" as Gif;
 import "./GifPalette.wang" as GifPalette;
 import "./Tiff.wang" as Tiff;
+import "./Radiance.wang" as Radiance;
 import "./Apng.wang" as Apng;
 import "./WebpAnimation.wang" as WebpAnimation;
 
@@ -211,3 +212,7 @@ pub fn DecodeJpegExifBaseline(data:bytes,maxPixels:int64,maxInputBytes:int32,max
 // Explicit full-padded TIFF6 tile decode, separate from strip profiles.
 pub fn DecodeTiffRawTiles(data:bytes,maxPixels:int64,maxInputBytes:int32,maxTiles:int32)->Tiff.TiffDecoded{return Tiff.DecodeTiffRawTiles(data,maxPixels,maxInputBytes,maxTiles);}
 pub fn DecodeTiffDeflateTiles(data:bytes,maxPixels:int64,maxInputBytes:int32,maxTiles:int32,maxTileWork:int64,maxTotalWork:int64)->Tiff.TiffDecoded{return Tiff.DecodeTiffDeflateTiles(data,maxPixels,maxInputBytes,maxTiles,maxTileWork,maxTotalWork);}
+
+// Explicit Radiance modern RLE RGBE texture import, separately chosen midpoint linear RGB F32LE.
+pub fn DecodeRadianceRgbe(data:bytes,maxPixels:int64,maxInputBytes:int32)->Radiance.RadianceDecoded{return Radiance.DecodeRadianceRgbe(data,maxPixels,maxInputBytes);}
+pub fn RadianceRgbeToRgbF32Le(rgbe:bytes,w:int32,h:int32,maxPixels:int64,maxOutputBytes:int32)->Radiance.RadianceDecoded{return Radiance.RadianceRgbeToRgbF32Le(rgbe,w,h,maxPixels,maxOutputBytes);}
