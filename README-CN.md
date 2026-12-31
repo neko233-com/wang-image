@@ -338,3 +338,7 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 按TIFF6第13–14节，独立连续MSB码流、clear256/EOI257、9–12位 early-change、解码条目510/1022/2046后增长、表耗尽须Clear或EOI，精确输出/字节边界/末尾零位填充；拒绝旧反向位序、缺EOI、尾随字节，不含LZW编码或通用TIFF。与现有GIF共享唯一有界字典（prefix/suffix/stack、KwKwK、下降链、工作及early/late策略），GIF原子块LSB、满表冻结、调色板/交织/动画输出与错误/工作语义及旧writer保留。无重复字典解码。
 
 官方 Wang1.0.11 Apple ARM64 CWANG=0 实际严格550函数26模块零诊断，新增6+旧GIF20/TIFF57，每种 Source/WBC/native 83项，共249次无失败跳过或不支持；凭据 `4bf04ce09e143a876cb320a6c29a52b082d5c239f9fca652f92269f9ed4e8183`。独立4份微型164/240/5859/9386B完整RGBA均与开发者Pillow和固定FFmpeg精确；KwKwK工作12、BE隐藏alpha预测2/短尾条带、early全位宽与重置、实际自有合成libtiff4.7.2 RGB预测2原9374B后重封严格式，精确条带SHA。最大实际6789样本字节，无大型文件/硬件/典型压缩率/性能或完整格式宣称；九类坏码/边界及旧测试，旧v0.19.0不改。
+
+## v0.20.0 源码验证
+
+官方 Wang1.0.11 Mac ARM64 CWANG=0，strict550/26 零诊断；44 个测试文件，Source/WBC/native 各233（实际699次），无失败、跳过或不支持。精确聚合 SHA256 `69d37de163e3f727af616c68bd671469cdb2a6c851ff9238eeeaafe5bf89816e`。仅新增上述有界 TIFF6 LZW compression5 解码，保留 GIF late-width 和既有 TIFF 线格式及范围；不含 TIFF LZW 编码、通用 TIFF、外部运行时编解码器、硬件或性能承诺。独立精确标签安装是单独发布门槛，历史 v0.19.0 不变。

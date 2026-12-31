@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.19.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.20.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -181,3 +181,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 - v0.19.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict536/25 zero, 43 files227 each three modes (681 actual), no failure/skip/unsupported, receipt `91b6fa4e1d33c0865b2030f4f84d5011a1d68acb6b379279534969df4b41fef0`. Only explicit opaque indexed8 TGA type1/9 caller palette, old gray/truecolor byte/caps preserved. Tiny external reference only; independent tag install separate. Prior0.18 immutable.
 
 - Development `Image.DecodeTiffLzw` exact TIFF6 compression5 MSB-first canonical early-width clear256/EOI257, exact output/end/pad, exhaustion Clear/EOI, no LSB or LZW encoder. Same classic ordered strips gray/RGB/unassociated RGBA8/Predictor1/2 and checked 4M/32MiB/4096, per strip≤500m total≤2b; one ≤16MiB strip scratch + row, no partial. Shared sole GIF dictionary (early/late), original GIF framing/palette/interlace/output/error/work and writer retained. Actual six new+GIF20/TIFF57 each Source/WBC/native strict550/26 zero, four independent complete RGBA incl own libtiff predictor2, tiny only. No general codec/hardware/throughput/runtime external claim.
+
+- v0.20.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict550/26 zero, 44 files233 each Source/WBC/native (699 actual), no failure/skip/unsupported, aggregate `69d37de163e3f727af616c68bd671469cdb2a6c851ff9238eeeaafe5bf89816e`. Only bounded TIFF6 compression5 MSB early-change decode, shared GIF dictionary retains late-width behavior; existing single-IFD chunky gray/RGB/RGBA8 predictor1/2 subset. No TIFF LZW encoder, general TIFF, external runtime/hardware/performance; independent tagged consumer separate. Prior0.19 immutable.
