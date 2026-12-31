@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.29.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.30.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -221,3 +221,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 - v0.29.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict630/32 zero, 54 files284 each Source/WBC/native (852 actual), no failure/skip/unsupported, aggregate `5f099e4d3f07b4a58c38c7f84f0ceb1c90cbb7d38e7b1e90edc085925e4101de`. Explicit reusable static clipped RGBA8 SOURCE/OVER canvas, shared FrameCanvas.PaintPixel+ImageColor, old animation Apply/disposal exact, exact touched/stamp preflight and snapshot detach; tiny Fraction/Decimal including code/linear and hidden policies. No GPU/atlas packing/perf/large/physical/zero-copy. Exact installed separate; prior0.28 immutable.
 
 - Development `Image.DecodeOpenExrChannelBits` explicit single-part v2 flags0 increasing-Y zero-origin same windows, BGR/ABGR common HALF16/FLOAT32 original interleaved LE bits, raw0/ZIPS2/ZIP3 exact offset/extents and shared stock Zlib; equal size stored raw and smaller compressed inverse byte predictor/even-odd. ≤4M/32MiB input/64MiB output and bounded header/chunks/work; opaque optional attr extents only. No float/alpha/gamut conversion, tiles/deep/multipart/general/GPU/perf. Actual7+2 each3 strict638/33 receipt `01098203af702908e4578ec8b4b9acc4fadbba228bd224e4c4a4551ab8e0e9de`, five tiny original bits exact; FFmpeg FLOAT finite2 exact, HALF native gbrpf16le36/306B exact while explicit float conversion differs14/18+105/153, diagnostic `9a7abd1eaf1706d9bee6f7e46f440f0875ccf9a791afaa767d1d071e4ff7f453` no general cause, special raw bits no numeric comparison. Prior0.29 immutable.
+
+- v0.30.0 exact Wang1.0.11 Mac ARM64 CWANG=0 strict638/33 zero,55 files291 each Source/WBC/native (873 actual), aggregate `0dee6696fc8fced79a93a65df8ab6ee4b94514cde8756f9cd000ae428408b995`. Explicit OpenEXR2 single-part raw/ZIPS/ZIP HALF/FLOAT RGB(A) original bits, sole stock Zlib, five tiny exact independent bit wires and native HALF36/306B exact vs explicit developer float conversion discrepancy; no conversion/general/GPU/large/perf/runtime external. Exact installed separate; prior0.29 immutable.
