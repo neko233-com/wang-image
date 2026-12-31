@@ -203,3 +203,5 @@ pub fn EncodeTgaIndexed8(indices:bytes,paletteRgb:bytes,w:int32,h:int32,topDown:
 pub fn DecodeTiffLzw(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,maxStripWork:int64,maxTotalWork:int64)->Tiff.TiffDecoded{return Tiff.DecodeTiffLzw(data,maxPixels,maxInputBytes,maxStrips,maxStripWork,maxTotalWork);}
 
 pub fn EncodeWebpCompressedRgba8(rgba:bytes,w:int32,h:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->Webp.WebpEncoded{return Webp.EncodeWebpCompressedRgba8(rgba,w,h,maxPixels,maxOutputBytes,maxWork);}
+
+pub fn NewWebpCompressedAnimationWriter(w:int32,h:int32,frames:int32,loop:int32,backgroundRgba:bytes,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->WebpAnimation.WebpAnimationWriter{return WebpAnimation.NewWebpCompressedAnimationWriter(w,h,frames,loop,backgroundRgba,maxPixels,maxOutputBytes,maxWork);}

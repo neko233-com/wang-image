@@ -75,7 +75,7 @@ pub class WebpAnimationEncoded{Ok:bool;Error:string;Data:bytes;Width:int32;Heigh
 fn BadWebpEncoded(code:string)->WebpAnimationEncoded{return new WebpAnimationEncoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,FrameCount:0,LoopCount:0,HasAlpha:false};}
 pub class WebpAnimationWriter{
     private Buffer:bytes;private W:int32;private H:int32;private Count:int32;private Loop:int32;private Index:int32;private At:int32;
-    private StillSize:int32;private State:int32;private Why:string;private Alpha:bool;
+    private StillSize:int32;private State:int32;private Why:string;private Alpha:bool;private Compressed:bool;private Work:int64;
     pub fn Ready()->bool{return self.State==1;}
     pub fn Error()->string{return self.Why.AsBytes().AsString();}
     pub fn Appended()->int32{return self.Index;}
@@ -88,28 +88,52 @@ pub class WebpAnimationWriter{
         Binary.write_le(self.Buffer,30,4,0x4d494e41);Binary.write_le(self.Buffer,34,4,6);
         self.Buffer[38]=bg[2];self.Buffer[39]=bg[1];self.Buffer[40]=bg[0];self.Buffer[41]=bg[3];Binary.write_le(self.Buffer,42,2,self.Loop);
     }
+    // One exact frame mux authority. Still is a sole VP8L chunk including
+    // zero odd payload padding. No mutation before full extent/identity.
+    fn WriteFrame(still:Webp.WebpEncoded,durationMs:int32)->bool{
+        const size=still.Data.Len();if(!still.Ok||still.Width!=self.W||still.Height!=self.H||size<25||size%2!=0){self.Fail("Vp8lEncode");return false;}
+        if(!self.Compressed&&size!=self.StillSize){self.Fail("Vp8lEncode");return false;}
+        const payload=Binary.read_le(still.Data,16,4);var header=(self.W as int64)-1+((self.H as int64)-1)*16384;if(still.HasAlpha){header+=268435456;}
+        if(payload<5||payload+payload%2!=size as int64-20||Binary.read_le(still.Data,0,4)!=0x46464952||Binary.read_le(still.Data,4,4)!=size as int64-8||Binary.read_le(still.Data,8,4)!=0x50424557||Binary.read_le(still.Data,12,4)!=0x4c385056||still.Data[20]!=47||Binary.read_le(still.Data,21,4)!=header){self.Fail("Vp8lIdentity");return false;}
+        if(payload%2!=0&&still.Data[size-1]!=0){self.Fail("Vp8lIdentity");return false;}
+        const frameBytes=size+12;if(self.At<44||self.At>self.Buffer.Len()-frameBytes){self.Fail("OutputExtent");return false;}
+        const at=self.At;Binary.write_le(self.Buffer,at,4,0x464d4e41);Binary.write_le(self.Buffer,at+4,4,size+4);
+        Binary.write_le(self.Buffer,at+14,3,self.W-1);Binary.write_le(self.Buffer,at+17,3,self.H-1);Binary.write_le(self.Buffer,at+20,3,durationMs);self.Buffer[at+23]=2;
+        if(!Binary.copy(self.Buffer,at+24,still.Data,12,size-12)){self.Fail("OutputExtent");return false;}if(still.HasAlpha){self.Alpha=true;}
+        self.At+=frameBytes;self.Index+=1;return true;
+    }
+    fn AppendCompressed(rgba:bytes,durationMs:int32)->bool{
+        const minimum=Webp.CompressedStillMinimum();const fixedWork=Webp.CompressedStillWork(self.W,self.H);const future=self.Count-self.Index-1;
+        const minimumFrameWork=fixedWork+2*(minimum as int64)+12;
+        // Reserve minimum bytes/work for every future frame before invoking
+        // the sole encoder. A too-complex frame can be retried without state.
+        const room=self.Buffer.Len()-self.At-12-future*(minimum+12);
+        const remaining=self.Work-(future as int64)*minimumFrameWork-fixedWork-12;
+        if(room<minimum||remaining<2*(minimum as int64)){return false;}
+        var cap=room;const upper=Webp.CompressedStillUpper(self.W,self.H);if(cap>upper){cap=upper;}if(cap as int64>remaining/2){cap=(remaining/2) as int32;}
+        if(cap<minimum){return false;}
+        const still=Webp.EncodeWebpCompressedRgba8(rgba,self.W,self.H,(self.W as int64)*(self.H as int64),cap,fixedWork);
+        if(!still.Ok){return false;}
+        const size=still.Data.Len();const cost=fixedWork+2*(size as int64)+12;
+        if(size<minimum||size>cap||cost>self.Work-(future as int64)*minimumFrameWork){self.Fail("Vp8lExtent");return false;}
+        if(!self.WriteFrame(still,durationMs)){return false;}self.Work-=cost;return true;
+    }
     pub fn Append(rgba:bytes,durationMs:int32)->bool{
         if(self.State!=1||self.Index>=self.Count||durationMs<0||durationMs>16777215||rgba.Len()!=self.W*self.H*4){return false;}
+        if(self.Compressed){return self.AppendCompressed(rgba,durationMs);}
         const frameBytes=self.StillSize+12;if(self.At<44||self.At>self.Buffer.Len()-frameBytes){self.Fail("OutputExtent");return false;}
         const still=Webp.EncodeWebpLosslessRgba8(rgba,self.W,self.H,(self.W as int64)*(self.H as int64),self.StillSize);
-        if(!still.Ok||still.Width!=self.W||still.Height!=self.H||still.Data.Len()!=self.StillSize){self.Fail("Vp8lEncode");return false;}
-        // Fixed literal-only still authority is one exact even VP8L chunk.
-        // Guard the concrete result before copying into the private ANMF.
-        var header=(self.W as int64)-1+((self.H as int64)-1)*16384;if(still.HasAlpha){header+=268435456;}
-        if(Binary.read_le(still.Data,0,4)!=0x46464952||Binary.read_le(still.Data,4,4)!=self.StillSize as int64-8||Binary.read_le(still.Data,8,4)!=0x50424557||Binary.read_le(still.Data,12,4)!=0x4c385056||Binary.read_le(still.Data,16,4)!=self.StillSize as int64-20||still.Data[20]!=47||Binary.read_le(still.Data,21,4)!=header){self.Fail("Vp8lIdentity");return false;}
-        const at=self.At;Binary.write_le(self.Buffer,at,4,0x464d4e41);Binary.write_le(self.Buffer,at+4,4,self.StillSize+4);
-        Binary.write_le(self.Buffer,at+14,3,self.W-1);Binary.write_le(self.Buffer,at+17,3,self.H-1);Binary.write_le(self.Buffer,at+20,3,durationMs);self.Buffer[at+23]=2;
-        Binary.copy(self.Buffer,at+24,still.Data,12,self.StillSize-12);if(still.HasAlpha){self.Alpha=true;}
-        self.At+=frameBytes;self.Index+=1;return true;
+        return self.WriteFrame(still,durationMs);
     }
     pub fn Finish()->WebpAnimationEncoded{
         if(self.State!=1){return BadWebpEncoded("ClosedOrInvalid");}if(self.Index!=self.Count){return BadWebpEncoded("IncompleteFrames");}
-        if(self.At!=self.Buffer.Len()){self.Fail("OutputExtent");return BadWebpEncoded("OutputExtent");}
-        if(self.Alpha){self.Buffer[20]=18;}const data=self.Buffer.Slice(0,self.Buffer.Len());self.Buffer=Bytes.New(0);self.State=2;
+        if(self.At>self.Buffer.Len()||(!self.Compressed&&self.At!=self.Buffer.Len())){self.Fail("OutputExtent");return BadWebpEncoded("OutputExtent");}
+        if(self.Compressed){Binary.write_le(self.Buffer,4,4,self.At-8);}
+        if(self.Alpha){self.Buffer[20]=18;}const data=self.Buffer.Slice(0,self.At);self.Buffer=Bytes.New(0);self.State=2;
         return new WebpAnimationEncoded{Ok:true,Error:"",Data:data,Width:self.W,Height:self.H,FrameCount:self.Count,LoopCount:self.Loop,HasAlpha:self.Alpha};
     }
 }
-fn BadWebpWriter(code:string)->WebpAnimationWriter{return new WebpAnimationWriter{Buffer:Bytes.New(0),W:0,H:0,Count:0,Loop:0,Index:0,At:0,StillSize:0,State:0,Why:code.AsBytes().AsString(),Alpha:false};}
+fn BadWebpWriter(code:string)->WebpAnimationWriter{return new WebpAnimationWriter{Buffer:Bytes.New(0),W:0,H:0,Count:0,Loop:0,Index:0,At:0,StillSize:0,State:0,Why:code.AsBytes().AsString(),Alpha:false,Compressed:false,Work:0};}
 pub fn NewWebpAnimationWriter(w:int32,h:int32,frames:int32,loop:int32,backgroundRgba:bytes,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->WebpAnimationWriter{
     if(w<1||w>16384||h<1||h>16384||frames<1||frames>256||loop<0||loop>65535||backgroundRgba.Len()!=4||maxPixels<1||maxPixels>4194304||maxOutputBytes<1||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return BadWebpWriter("InvalidLimit");}
     const pixels=(w as int64)*(h as int64);if(pixels>maxPixels){return BadWebpWriter("PixelLimit");}
@@ -118,5 +142,17 @@ pub fn NewWebpAnimationWriter(w:int32,h:int32,frames:int32,loop:int32,background
     // Abstract units for bounded literal pixel work, encoded frame handling
     // and final detach; no measured timing, bitrate or memory-peak claim.
     const cost=(frames as int64)*(pixels*4+2*still)+2*total;if(cost>maxWork){return BadWebpWriter("WorkLimit");}
-    const writer=new WebpAnimationWriter{Buffer:Bytes.New(total as int32),W:w,H:h,Count:frames,Loop:loop,Index:0,At:44,StillSize:still as int32,State:1,Why:"",Alpha:false};writer.Header(backgroundRgba);return writer;
+    const writer=new WebpAnimationWriter{Buffer:Bytes.New(total as int32),W:w,H:h,Count:frames,Loop:loop,Index:0,At:44,StillSize:still as int32,State:1,Why:"",Alpha:false,Compressed:false,Work:0};writer.Header(backgroundRgba);return writer;
+}
+
+// Explicit variable extent full-canvas SOURCE/no-dispose writer. Existing
+// literal writer remains separate; no implicit compression/fallback.
+pub fn NewWebpCompressedAnimationWriter(w:int32,h:int32,frames:int32,loop:int32,backgroundRgba:bytes,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->WebpAnimationWriter{
+    if(w<1||w>16384||h<1||h>16384||frames<1||frames>256||loop<0||loop>65535||backgroundRgba.Len()!=4||maxPixels<1||maxPixels>4194304||maxOutputBytes<1||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return BadWebpWriter("InvalidLimit");}
+    const pixels=(w as int64)*(h as int64);if(pixels>maxPixels){return BadWebpWriter("PixelLimit");}
+    const minimum=Webp.CompressedStillMinimum();const fixedWork=Webp.CompressedStillWork(w,h);if(fixedWork<0){return BadWebpWriter("WorkLimit");}
+    if(44+(frames as int64)*(minimum+12)>maxOutputBytes as int64){return BadWebpWriter("OutputLimit");}
+    const reserve=2*(maxOutputBytes as int64)+44;const minimumCost=(frames as int64)*(fixedWork+2*(minimum as int64)+12);
+    if(reserve+minimumCost>maxWork){return BadWebpWriter("WorkLimit");}
+    const writer=new WebpAnimationWriter{Buffer:Bytes.New(maxOutputBytes),W:w,H:h,Count:frames,Loop:loop,Index:0,At:44,StillSize:0,State:1,Why:"",Alpha:false,Compressed:true,Work:maxWork-reserve};writer.Header(backgroundRgba);return writer;
 }

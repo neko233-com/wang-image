@@ -153,6 +153,17 @@ fn CompressPass(rgba:bytes,w:int32,h:int32,total:int32,expected:int32,write:bool
     if(write){if(pos!=expected){return new GreedyPass{Ok:false,Bits:0,Alpha:false,Data:Bytes.New(0)};}const payload=5+(pos+7)/8;WriteHeader(out,w,h,total,payload,alpha);}
     return new GreedyPass{Ok:true,Bits:pos,Alpha:alpha,Data:out};
 }
+// Shared compressed still extent and abstract work authority. First pixel
+// always a literal: 1298+32 bits, payload172, total192. Header plus worst
+// 33 bits per pixel bounds the padded output; no compression ratio claim.
+pub fn CompressedStillMinimum()->int32{return 192;}
+pub fn CompressedStillUpper(w:int32,h:int32)->int32{
+    if(w<1||w>16384||h<1||h>16384){return -1;}const pixels=(w as int64)*(h as int64);if(pixels>4194304){return -1;}
+    const payload=5+(1298+33*pixels+7)/8;return (20+payload+payload%2) as int32;
+}
+pub fn CompressedStillWork(w:int32,h:int32)->int64{
+    if(CompressedStillUpper(w,h)<0){return -1;}return 300000+384*(w as int64)*(h as int64);
+}
 // Explicit bounded lossless greedy still VP8L. No transformed or cache
 // coding, no fallback, no full token history and no ratio guarantee.
 pub fn EncodeWebpCompressedRgba8(rgba:bytes,w:int32,h:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->WebpEncoded{
@@ -162,7 +173,7 @@ pub fn EncodeWebpCompressedRgba8(rgba:bytes,w:int32,h:int32,maxPixels:int64,maxO
     if(maxOutputBytes<1||maxOutputBytes>33554432){return Reject("OutputLimit");}
     // Abstract conservative two-pass pixel/hash/compare/prefix/bit work,
     // plus fixed tree and table initialization; not time or RSS.
-    if(maxWork<300000+384*pixels||maxWork>2000000000){return Reject("WorkLimit");}
+    if(maxWork<CompressedStillWork(w,h)||maxWork>2000000000){return Reject("WorkLimit");}
     const plan=CompressPass(rgba,w,h,0,0,false);if(!plan.Ok||plan.Bits<1298||plan.Bits as int64>1298+33*pixels){return Reject("InternalPlan");}
     const payload=5+(plan.Bits+7)/8;const total=20+payload+payload%2;if(total>maxOutputBytes){return Reject("OutputLimit");}
     const encoded=CompressPass(rgba,w,h,total,plan.Bits,true);if(!encoded.Ok||encoded.Bits!=plan.Bits||encoded.Alpha!=plan.Alpha){return Reject("InternalLayout");}
