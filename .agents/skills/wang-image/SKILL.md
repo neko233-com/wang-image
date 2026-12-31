@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.25.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.26.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -205,3 +205,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 - v0.25.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict589/28 zero,49 files258 each three modes (774 actual), aggregate `c60967553840a1e60804a9cb440c00cb4bc668deeb9090ea8a252f16cc2eccdc`, no failure/skip/unsupported. Modern Radiance RGBE explicit and separately selected midpoint RGB Float32 LE, exact two tiny independent fixtures and FFmpeg lower-edge difference, no implicit color/exposure/legacy/general HDR/GPU/renderer/large/physical/perf/external runtime. Independent exact tag-install separate; prior0.24 immutable.
 
 - Development `Image.DecodeQoiRgba8` and `Image.EncodeQoiRgba8` explicit QOI1.0 six opcodes, exact header/end/extent/64-cache/mod256/run≤62, strictly descriptive channel3/4 (3 opaque only) and colorspace0/1, hidden straight RGBA exact. ≤4M/32MiB, decode preflight, deterministic two-pass exact encoder≤22+5px, encoder RUN skips cache put per reference, decoder updates every seen pixel. Strict repeated adjacent index refusal, no broad malformed compatibility. Actual5+5 each3 strict609/29 receipt `f44fd850d3e62a8dc00b475ba71fc0f92e5a6cdf9715901cda84ef57c47b3f40`, tiny57/36 encoder and manual39 full RGBA Pillow13+FFmpeg exact, separate normative25B initial-run cache Wang+FFmpeg exact but Pillow-specific third alpha0; initial oracle red retained. No throughput/large/physical/gamut/external runtime. Prior0.25 immutable.
+
+- v0.26.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict609/29 zero,50 files263 each three modes (789 actual), aggregate `d25ea0ce93ec2533fc1e7f5b319b7289b696c966e35b1bfb74befd09b4796824`, no failure/skip/unsupported. Explicit QOI1.0 lossless straight RGBA incl hidden, strict descriptor/extent, six codes and deterministic two-pass. Tiny corrected encoder/manual exact Pillow/FFmpeg, separate normative RUN-cache Wang/FFmpeg exact and Pillow-specific discrepancy. No broad parity/gamut/physical/large/perf/runtime. Independent tagged install separate, prior0.25 immutable.
