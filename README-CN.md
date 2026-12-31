@@ -412,3 +412,7 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 `Image.DecodeIcoEntryRgba8` 只支持选定32bpp/colors0、≤65536像素；嵌入PNG复用唯一既有stock非交错RGBA8解码、目录尺寸精确；DIB40 BI_RGB32正宽/双倍高度、bottom-up BGRA XOR加DWORD-padded MSB-first1bit AND，完整范围精确，biSizeImage为0或精确XOR长度，复用BMP行交换。任何非零存储alpha意味着alpha权威（隐藏RGB保留，仍需完整AND但不应用）；全零alpha按旧AND二值，mask1非黑XOR因依赖目标像素而拒绝。无其他DIB/索引/bitfields/系统绘制或隐式转换。旧BMP/PNG不变。
 
 官方 Wang1.0.11 Mac ARM64 CWANG=0 strict617/30零诊断，新增5+旧26 BMP/PNG/Image每种Source/WBC/native（93次真实运行），凭证 `76007c54d4d33f361b2f23e4ce7e45755c3626d0dd72adbb73b0ad413c78386c`。独立354B三项物理重排，PNG3×2、存储alpha DIB5×2和旧mask9×2，前两完整RGBA Pillow13一致（含隐藏RGB），旧mask Wang与独立规范二值一致而Pillow13全零alpha，明确差异。另859B 256×1 PNG sentinel完整RGBA一致；目录/掩码反转/范围/工作量/尺寸限制检查。参考 `fad8b98312620cbdcab278a3b05401413eebd0cea18007e2db942e1331f868b8`。无实际系统图标、通用兼容、大文件或性能/运行时外部工具承诺，旧0.26不可变。
+
+## WangImage v0.27.0 源码验证
+
+官方 Wang1.0.11 Mac ARM64 CWANG=0 strict617/30零诊断；51文件Source/WBC/native各268（804次真实运行），零失败/跳过/unsupported。汇总凭证 `9fadf743b9084189ccbf27fc88bc1c9b1927734c5128e30b0b01fee700c289f4`。仅新增显式选定ICONDIR type1 PNG/DIB32目录范围和导入，旧BMP/PNG不变；极小独立PNG/存储alpha DIB隐藏RGBA与Pillow13一致，分开的旧二值AND样本Wang与独立精确、Pillow全零alpha差异明确。无通用等价、自动选择、OS/大数据/实际设备/性能/外部运行时承诺。独立tag安装验证后稳定发版，旧v0.26不可变。

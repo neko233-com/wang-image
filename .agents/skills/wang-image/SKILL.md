@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.26.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.27.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -209,3 +209,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 - v0.26.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict609/29 zero,50 files263 each three modes (789 actual), aggregate `d25ea0ce93ec2533fc1e7f5b319b7289b696c966e35b1bfb74befd09b4796824`, no failure/skip/unsupported. Explicit QOI1.0 lossless straight RGBA incl hidden, strict descriptor/extent, six codes and deterministic two-pass. Tiny corrected encoder/manual exact Pillow/FFmpeg, separate normative RUN-cache Wang/FFmpeg exact and Pillow-specific discrepancy. No broad parity/gamut/physical/large/perf/runtime. Independent tagged install separate, prior0.25 immutable.
 
 - Development `Image.InspectIcoEntry` / `DecodeIcoEntryRgba8` explicit directory index type1,≤64/all disjoint ranges and dimensions byte0=256,≤32MiB/65536 selected px. Selected 32bpp embedded intrinsic RGBA8 PNG via stock sole decoder or exact DIB40 BI_RGB32 bottom-up XOR/AND, shared BMP BGRA swap. Any nonzero stored alpha authoritative with complete AND extent; allzero alpha legacy binary AND and masked nonblack XOR refusal. No indexed/bitfields/cursor/OS/auto-select/transform. Actual5+26 each3 strict617/30 receipt `76007c54d4d33f361b2f23e4ce7e45755c3626d0dd72adbb73b0ad413c78386c`; tiny354B mixed and859B sentinel, Pillow13 PNG/stored alpha exact hidden RGBA, legacy allzero Pillow difference explicit. No broad/physical/large/perf/external runtime. Prior0.26 immutable.
+
+- v0.27.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict617/30 zero,51 files268 each three modes (804 actual), aggregate `9fadf743b9084189ccbf27fc88bc1c9b1927734c5128e30b0b01fee700c289f4`, no failure/skip/unsupported. Explicit selected ICONDIR type1 embedded PNG/DIB32 and legacy mask policy, prior BMP/PNG unchanged; tiny selected hidden RGBA exact Pillow13 PNG/stored-alpha, legacy normative allzero-alpha binary AND exact independent/Wang and Pillow difference. No broad/OS/auto-select/large/physical/perf/runtime. Independent tagged install separate, prior0.26 immutable.
