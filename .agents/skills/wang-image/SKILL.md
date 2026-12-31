@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.22.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.23.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -193,3 +193,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 - v0.22.0 official Wang1.0.11 Mac ARM64 CWANG=0 strict569/27 zero, 46 files243 each three modes (729 actual), aggregate `67f2f381006a810dfe23f08d0bbe5539bc56796082376e2509e09572ca242e54`, no fail/skip/unsupported. Only explicit compressed full-canvas SOURCE/no-dispose VP8L animation, prior literal exact. Tiny874/1190 evidence with complete hidden RGBA/timing; no typical ratio/quality/playback/hardware. Independent exact installed separate; prior0.21 immutable.
 
 - Development `Image.DecodeJpegExifBaseline` explicit Exif-only SOF0 centered422/420, unique Exif APP1, no JFIF, bounded IFD0 position531 absent default1 or unique SHORT1 value1; co-sited/reserved/malformed/duplicate refuse. Same sole baseline tables/entropy/DRI/planes/Compose, raw orientation metadata and dimensions; legacy JFIF/progressive unchanged and ignores531. Other IFD entries never dereferenced; no general Exif/JPEG/auto-transform. Actual6+46 each three modes strict572/27 zero receipt `d7a87ee821a51caedae95b952023fa371f22b4a0070de453472a2fcbd6e0bd48`; five own tiny analytic/genuine DRI fixtures exact same JFIF/Exif output, independent developer actual metrics differ per decoder, no typical quality/physical/perf/external runtime. v0.22 immutable.
+
+- v0.23.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict572/27 zero, 47 files249 each three modes (747 actual), aggregate `2bb462ab2adfbe48684ee3864777f1deb57cfe2994941f0e25a685f18b07c199`, no failure/skip/unsupported. Only explicit Exif-only centered SOF0 422/420, raw orientation unchanged; older JFIF/progressive exact. Tiny same own JFIF/Exif and independent decoder per-fixture metrics, no general parity/quality/camera/performance. Independent exact tagged consumer separate; prior0.22 immutable.
