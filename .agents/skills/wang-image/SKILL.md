@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.17.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.18.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -172,3 +172,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 
 - Development `Image.EncodeTgaGray8` exact one unsigned scalar byte/texel caller buffer to type3 raw/type11 RLE; depth8 attr0 and original orientations/footer, same existing packet/offset/caps. `DecodeTga` adds gray→owned straight opaque RGBA with equal RGB, no implicit luminance/alpha16/palette/other profiles. Existing truecolor2/10 exact behavior retained. Raw44+pixels, RLE conservative44+2*pixels and exact preflight, ≤4M px. Developer tiny wire/full RGBA comparisons only, no runtime external dependency, hardware/large allocation or performance claim.
   Actual gray3+truecolor3 each Source/WBC/native strict534/25 zero; 5 exact tiny wire and FFmpeg complete RGBA, Pillow four non-RTL complete exact, stress258 pixels only. No broader conformance or performance.
+
+- v0.18.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict534/25 zero, 42 files224 each three modes (672 actual), no failure/skip/unsupported, receipt `bf89818e5a1d56d34d25c0789b8cb08982e16c0587a8d3531dfd75a4662ada1e`. Explicit caller gray8 TGA type3/11 raw/RLE only, prior truecolor byte/caps preserved. Tiny external reference only; independent tag install separate. Prior0.17 immutable.
