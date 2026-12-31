@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.27.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.28.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -213,3 +213,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 - v0.27.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict617/30 zero,51 files268 each three modes (804 actual), aggregate `9fadf743b9084189ccbf27fc88bc1c9b1927734c5128e30b0b01fee700c289f4`, no failure/skip/unsupported. Explicit selected ICONDIR type1 embedded PNG/DIB32 and legacy mask policy, prior BMP/PNG unchanged; tiny selected hidden RGBA exact Pillow13 PNG/stored-alpha, legacy normative allzero-alpha binary AND exact independent/Wang and Pillow difference. No broad/OS/auto-select/large/physical/perf/runtime. Independent tagged install separate, prior0.26 immutable.
 
 - Development `Image.DecodePsdCompositeRgba8` explicit PSD1 stored merged RGB8 3 planes or Gray8 1 only, alpha255, exact header and outer section ranges (metadata opaque, no freshness/layer claim), raw0 or PackBits1 per-channel row table and full row packet preflight. Shared extracted old TIFF PackBits grammar unchanged, bounded ≤4M/32MiB; no extra/alpha/PSB/CMYK/ZIP/ICC/layer editing/recalc/file/device/perf. Actual8+70 each3 strict622/32 receipt `4fee816dec993fbaf5c8c73bf25e6f72138b7a76f9580d1bec14d52333bdf854`, six tiny full Pillow13 RGBA exact, pinned FFmpeg first5 exact and legal -128 no-op rejected exit69, no broad parity/runtime external. Prior v0.27 immutable.
+
+- v0.28.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict622/32 zero, 52 files276 each Source/WBC/native (828 actual), no failure/skip/unsupported, aggregate `41fe1d6342cd05d9b5ea44fd4272fdcf601a9d2ffddc739ee86df37466cb0442`. Explicit PSD1 stored merged RGB8/Gray8 raw/PackBits and shared TIFF grammar, six tiny Pillow13 RGBA exact and FFmpeg5 exact/no-op refusal, no broad parity/layer rendering/large/physical/perf/external runtime. Exact tagged consumer separate; prior v0.27 immutable.
