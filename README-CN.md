@@ -432,3 +432,7 @@ Adobe规范和独立原创微型struct/PackBits开发验证器 `scripts/PsdCompo
 `Image.NewRgba8CompositeCanvas(w,h,initial,solid,zeroPolicy,colorSpace,maxPixels,maxPaintPixels,maxStamps)` 独立拥有top-down straight RGBA8，solid=true精确单色4字节，否则精确完整RGBA8底图。`Stamp(raw,w,h,x,y,blend)` 精确叠图、signed位置通过64位安全裁剪，SOURCE=0/OVER=1，返回实际交集与Touched；完全离屏成功仅计一次stamp，交集和触及像素为0。StampCount/PaintedPixels为已接受计数，调用原唯一PaintPixel之前检查剩余触及像素预算及次数，即使透明无视觉变化也计入触及像素。每图≤4,194,304像素，每边1..16384，累计触及0..2,000,000,000、次数1..65536；不保留叠图、不逐次全图复制。Snapshot(maxBytes)按需独立复制≤16MiB，不改变状态；构造/快照不计入stamp预算。Close后拒绝新操作，旧快照仍独立。显式zeroPolicy0保留目标隐藏RGB、1双零alpha OVER清零，SOURCE原样；色彩0码值、1共享ImageColor确定性sRGB-linear。静态与动画模式互斥，原APNG/WebP Apply/处置规则不变。
 
 独立原创Python Fraction公式及Decimal sRGB数值参考，全部256个Q16表项一致；五组极小逐步像素样本含隐藏alpha、signed极值/离屏裁剪、重复合成码值05b565c0→02df74e0 vs linear06d66dc0→03ef78e0、上限拒绝重试/关闭/独立所有权。无GPU渲染、图集排版、性能、零拷贝、文件或色彩管理承诺。官方Wang1.0.11 Mac ARM64 CWANG=0 strict630/32零诊断，新增公开7+内部模式互斥1+旧APNG/WebP/Image/Transform78，每种Source/WBC/native（258次真实运行）。凭证 `08b07c6e489ea48574ef4792547228ab8f95688b6f4243f56613f7bdf9a56bbf`；参考 `c6f69966243983e65200aa5e024b4a5d10f2b7770c884ede7d02378fa946216b`。旧v0.28不可变。
+
+## WangImage v0.29.0 源码验证
+
+官方Wang1.0.11 Mac ARM64 CWANG=0 strict630/32零诊断，54文件Source/WBC/native各284（852次真实运行），零失败/跳过/unsupported；90源码/测试文件及lock/toolchain不变。汇总凭证 `5f099e4d3f07b4a58c38c7f84f0ceb1c90cbb7d38e7b1e90edc085925e4101de`。仅新增显式可复用静态裁剪RGBA8合成画布，累计触及/次数上限，复用唯一PaintPixel/ImageColor，静态与动画互斥且原Apply/处置保持。极小Fraction/Decimal逐次精确码值/linear和隐藏alpha，256项sRGB Q16一致，按需独立快照及拒绝重试。无图集排版/GPU/性能/大数据/设备/零拷贝。独立tag安装验证后发版，旧v0.28不可变。

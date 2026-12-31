@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.28.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.29.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -217,3 +217,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 - v0.28.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict622/32 zero, 52 files276 each Source/WBC/native (828 actual), no failure/skip/unsupported, aggregate `41fe1d6342cd05d9b5ea44fd4272fdcf601a9d2ffddc739ee86df37466cb0442`. Explicit PSD1 stored merged RGB8/Gray8 raw/PackBits and shared TIFF grammar, six tiny Pillow13 RGBA exact and FFmpeg5 exact/no-op refusal, no broad parity/layer rendering/large/physical/perf/external runtime. Exact tagged consumer separate; prior v0.27 immutable.
 
 - Development `Image.NewRgba8CompositeCanvas` bounded detached exact RGBA8 base/solid, signed clipped SOURCE/OVER Stamp (exact intersection/touched), stamp cap and cumulative touched pixels prechecked, all-offscreen success zero touched counts stamp. One shared existing FrameCanvas.PaintPixel/ImageColor, existing zero/color policies unchanged, distinct static-vs-animation mode and old Apply/disposal exact. Snapshot explicit detached ≤16MiB independently capped; no per-stamp full copy/retained overlay. Actual new7+internal1+old78 each3 strict630/32 receipt `08b07c6e489ea48574ef4792547228ab8f95688b6f4243f56613f7bdf9a56bbf`, independent five tiny Fraction/Decimal sequences + all256 exact Q16, no GPU/atlas packing/performance/physical claim. Prior0.28 immutable.
+
+- v0.29.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict630/32 zero, 54 files284 each Source/WBC/native (852 actual), no failure/skip/unsupported, aggregate `5f099e4d3f07b4a58c38c7f84f0ceb1c90cbb7d38e7b1e90edc085925e4101de`. Explicit reusable static clipped RGBA8 SOURCE/OVER canvas, shared FrameCanvas.PaintPixel+ImageColor, old animation Apply/disposal exact, exact touched/stamp preflight and snapshot detach; tiny Fraction/Decimal including code/linear and hidden policies. No GPU/atlas packing/perf/large/physical/zero-copy. Exact installed separate; prior0.28 immutable.
