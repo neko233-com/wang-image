@@ -192,3 +192,6 @@ pub fn NewBmpRowWriter(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64)->Bm
 
 // Caller-framed exact V4 top-down BGRA rows to detached straight RGBA8.
 pub fn NewBmpRowReader(header:bytes,declaredTotal:int64,maxPixels:int64,maxInputBytes:int64)->Bmp.BmpRowReader{return Bmp.NewBmpRowReader(header,declaredTotal,maxPixels,maxInputBytes);}
+
+// Explicit gray8 texture masks/heightmaps as raw or RLE TGA.
+pub fn EncodeTgaGray8(gray:bytes,w:int32,h:int32,topDown:bool,rightToLeft:bool,rle:bool,maxPixels:int64,maxOutputBytes:int32)->Tga.TgaEncoded{return Tga.EncodeTgaGray8(gray,w,h,topDown,rightToLeft,rle,maxPixels,maxOutputBytes);}
