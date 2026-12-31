@@ -195,3 +195,6 @@ pub fn NewBmpRowReader(header:bytes,declaredTotal:int64,maxPixels:int64,maxInput
 
 // Explicit gray8 texture masks/heightmaps as raw or RLE TGA.
 pub fn EncodeTgaGray8(gray:bytes,w:int32,h:int32,topDown:bool,rightToLeft:bool,rle:bool,maxPixels:int64,maxOutputBytes:int32)->Tga.TgaEncoded{return Tga.EncodeTgaGray8(gray,w,h,topDown,rightToLeft,rle,maxPixels,maxOutputBytes);}
+
+// Explicit 8-bit texture indices and opaque RGB24 palette TGA type1/9.
+pub fn EncodeTgaIndexed8(indices:bytes,paletteRgb:bytes,w:int32,h:int32,topDown:bool,rightToLeft:bool,rle:bool,maxPixels:int64,maxOutputBytes:int32)->Tga.TgaEncoded{return Tga.EncodeTgaIndexed8(indices,paletteRgb,w,h,topDown,rightToLeft,rle,maxPixels,maxOutputBytes);}
