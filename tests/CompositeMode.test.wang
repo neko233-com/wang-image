@@ -1,0 +1,8 @@
+import "../src/FrameCanvas.wang" as FrameCanvas;
+@Test fn StaticAndAnimationModesAreDisjoint(){
+const bg=Crypto.HexDecodeBytes("deadbe00");const raw=Crypto.HexDecodeBytes("112233ff");const r=new FrameCanvas.CanvasRect{X:0,Y:0,Width:1,Height:1};
+const c=FrameCanvas.NewRgba8CompositeCanvas(1,1,bg,true,0,0,1,1,1);
+Assert(!c.Apply(raw,r,0,0).Ok);AssertEq(c.StampCount(),0);AssertEq(Crypto.HexEncode(c.Snapshot(4).Data),"deadbe00");
+const a=FrameCanvas.NewFrameCanvas(1,1,1,bg,0,0);Assert(a.Ready());Assert(!a.Stamp(raw,1,1,0,0,0).Ok);Assert(!a.Snapshot(4).Ok);
+const old=a.Apply(raw,r,0,0);Assert(old.Ok);AssertEq(Crypto.HexEncode(old.Data),"112233ff");
+}

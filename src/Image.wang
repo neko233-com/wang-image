@@ -18,6 +18,7 @@ import "./Radiance.wang" as Radiance;
 import "./Qoi.wang" as Qoi;
 import "./Ico.wang" as Ico;
 import "./Psd.wang" as Psd;
+import "./FrameCanvas.wang" as FrameCanvas;
 import "./Apng.wang" as Apng;
 import "./WebpAnimation.wang" as WebpAnimation;
 
@@ -230,3 +231,6 @@ pub fn DecodeIcoEntryRgba8(data:bytes,index:int32,maxEntries:int32,maxInputBytes
 
 // Explicit stored merged Photoshop PSD version1 RGB8/Gray8 raw or PackBits.
 pub fn DecodePsdCompositeRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32)->Psd.PsdDecoded{return Psd.DecodePsdCompositeRgba8(data,maxPixels,maxInputBytes);}
+
+// Bounded static reusable RGBA8 preview canvas; explicit source/over and clipping.
+pub fn NewRgba8CompositeCanvas(w:int32,h:int32,initial:bytes,solid:bool,zeroPolicy:int32,colorSpace:int32,maxPixels:int64,maxPaintPixels:int64,maxStamps:int32)->FrameCanvas.FrameCanvas{return FrameCanvas.NewRgba8CompositeCanvas(w,h,initial,solid,zeroPolicy,colorSpace,maxPixels,maxPaintPixels,maxStamps);}

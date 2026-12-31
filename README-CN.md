@@ -426,3 +426,9 @@ Adobe规范和独立原创微型struct/PackBits开发验证器 `scripts/PsdCompo
 ## WangImage v0.28.0 源码验证
 
 官方Wang1.0.11 Mac ARM64 CWANG=0 strict622/32零诊断，52文件Source/WBC/native各276（828次真实运行），零失败/跳过/unsupported；88个源码/测试文件及lock/toolchain不变。汇总凭证 `41fe1d6342cd05d9b5ea44fd4272fdcf601a9d2ffddc739ee86df37466cb0442`。仅新增显式PSD1存储合成RGB8三平面/Gray8单平面raw/PackBits导入，alpha255，元数据仅范围校验；共享唯一旧TIFF PackBits语法和回归精确。六微型样本Pillow13完整RGBA一致，固定开发FFmpeg前五一致，合法-128空操作特例拒绝单列。无通用等价/图层重算/ICC/设备/大数据/性能/外部运行时承诺。独立tag安装验证后发版，旧v0.27不可变。
+
+## 可复用静态 RGBA8 CPU 合成画布（开发）
+
+`Image.NewRgba8CompositeCanvas(w,h,initial,solid,zeroPolicy,colorSpace,maxPixels,maxPaintPixels,maxStamps)` 独立拥有top-down straight RGBA8，solid=true精确单色4字节，否则精确完整RGBA8底图。`Stamp(raw,w,h,x,y,blend)` 精确叠图、signed位置通过64位安全裁剪，SOURCE=0/OVER=1，返回实际交集与Touched；完全离屏成功仅计一次stamp，交集和触及像素为0。StampCount/PaintedPixels为已接受计数，调用原唯一PaintPixel之前检查剩余触及像素预算及次数，即使透明无视觉变化也计入触及像素。每图≤4,194,304像素，每边1..16384，累计触及0..2,000,000,000、次数1..65536；不保留叠图、不逐次全图复制。Snapshot(maxBytes)按需独立复制≤16MiB，不改变状态；构造/快照不计入stamp预算。Close后拒绝新操作，旧快照仍独立。显式zeroPolicy0保留目标隐藏RGB、1双零alpha OVER清零，SOURCE原样；色彩0码值、1共享ImageColor确定性sRGB-linear。静态与动画模式互斥，原APNG/WebP Apply/处置规则不变。
+
+独立原创Python Fraction公式及Decimal sRGB数值参考，全部256个Q16表项一致；五组极小逐步像素样本含隐藏alpha、signed极值/离屏裁剪、重复合成码值05b565c0→02df74e0 vs linear06d66dc0→03ef78e0、上限拒绝重试/关闭/独立所有权。无GPU渲染、图集排版、性能、零拷贝、文件或色彩管理承诺。官方Wang1.0.11 Mac ARM64 CWANG=0 strict630/32零诊断，新增公开7+内部模式互斥1+旧APNG/WebP/Image/Transform78，每种Source/WBC/native（258次真实运行）。凭证 `08b07c6e489ea48574ef4792547228ab8f95688b6f4243f56613f7bdf9a56bbf`；参考 `c6f69966243983e65200aa5e024b4a5d10f2b7770c884ede7d02378fa946216b`。旧v0.28不可变。

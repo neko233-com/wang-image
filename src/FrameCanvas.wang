@@ -3,10 +3,13 @@
 import "./ImageColor.wang" as ImageColor;
 pub class CanvasRect{X:int32;Y:int32;Width:int32;Height:int32;}
 pub class CanvasFrame{Ok:bool;Data:bytes;Width:int32;Height:int32;}
+pub class CanvasStamp{Ok:bool;X:int32;Y:int32;Width:int32;Height:int32;Touched:int64;}
+fn BadStamp()->CanvasStamp{return new CanvasStamp{Ok:false,X:0,Y:0,Width:0,Height:0,Touched:0};}
 fn BadFrame()->CanvasFrame{return new CanvasFrame{Ok:false,Data:Bytes.New(0),Width:0,Height:0};}
 pub class FrameCanvas{
     private W:int32;private H:int32;private Pixels:bytes;private Saved:bytes;private Background:bytes;private Good:bool;
     private ZeroPolicy:int32;private ColorSpace:int32;private Transfer:ImageColor.SrgbTransfer;
+    private StaticMode:bool;private PixelLimit:int64;private PaintLimit:int64;private StampLimit:int32;private Painted:int64;private Stamps:int32;
     private PrevDispose:int32;private PrevX:int32;private PrevY:int32;private PrevW:int32;private PrevH:int32;
     pub fn Ready()->bool{return self.Good;}
     pub fn Close(){self.Good=false;self.Pixels=Bytes.New(0);self.Saved=Bytes.New(0);}
@@ -26,10 +29,32 @@ pub class FrameCanvas{
         }
         self.Pixels[dst+3]=((den+127)/255) as int32;
     }
+    // Static-only bounded paint; no frame disposal or whole canvas copy.
+    // Every successful stamp counts, including a fully clipped zero-touch stamp.
+    pub fn StampCount()->int32{return self.Stamps;}
+    pub fn PaintedPixels()->int64{return self.Painted;}
+    pub fn Stamp(raw:bytes,w:int32,h:int32,x:int32,y:int32,blend:int32)->CanvasStamp{
+        if(!self.Good||!self.StaticMode||blend<0||blend>1||w<1||h<1||w>16384||h>16384||(w as int64)*(h as int64)>self.PixelLimit||raw.Len() as int64!=(w as int64)*(h as int64)*4||self.Stamps>=self.StampLimit){return BadStamp();}
+        // Signed before addition; even INT32_MIN/MAX placement is safe.
+        const left=Math.Imax(0,x as int64);const top=Math.Imax(0,y as int64);
+        const right=Math.Imin(self.W as int64,(x as int64)+(w as int64));const bottom=Math.Imin(self.H as int64,(y as int64)+(h as int64));
+        if(right<=left||bottom<=top){self.Stamps+=1;return new CanvasStamp{Ok:true,X:0,Y:0,Width:0,Height:0,Touched:0};}
+        const cw=(right-left) as int32;const ch=(bottom-top) as int32;const touched=(cw as int64)*(ch as int64);
+        if(touched>self.PaintLimit-self.Painted){return BadStamp();}
+        const dx=left as int32;const dy=top as int32;const sx=(left-(x as int64)) as int32;const sy=(top-(y as int64)) as int32;
+        for yy in 0..ch{for xx in 0..cw{const src=((sy+yy)*w+sx+xx)*4;const dst=((dy+yy)*self.W+dx+xx)*4;self.PaintPixel(raw,src,dst,blend);}}
+        self.Painted+=touched;self.Stamps+=1;
+        return new CanvasStamp{Ok:true,X:dx,Y:dy,Width:cw,Height:ch,Touched:touched};
+    }
+    // Snapshot is an explicit detached copy, separately bounded per call.
+    pub fn Snapshot(maxBytes:int32)->CanvasFrame{
+        if(!self.Good||!self.StaticMode||maxBytes<1||maxBytes>16777216||self.Pixels.Len()>maxBytes){return BadFrame();}
+        return new CanvasFrame{Ok:true,Data:self.Pixels.Slice(0,self.Pixels.Len()),Width:self.W,Height:self.H};
+    }
     // Caller validates compressed raster first. This owner independently
     // checks rectangle, exact RGBA8 extent and modes before any canvas effect.
     pub fn Apply(raw:bytes,rect:CanvasRect,blend:int32,dispose:int32)->CanvasFrame{
-        if(!self.Good||blend<0||blend>1||dispose<0||dispose>2||rect.X<0||rect.Y<0||rect.Width<1||rect.Height<1||rect.Width>self.W||rect.Height>self.H||rect.X>self.W-rect.Width||rect.Y>self.H-rect.Height||raw.Len()!=rect.Width*rect.Height*4){return BadFrame();}
+        if(!self.Good||self.StaticMode||blend<0||blend>1||dispose<0||dispose>2||rect.X<0||rect.Y<0||rect.Width<1||rect.Height<1||rect.Width>self.W||rect.Height>self.H||rect.X>self.W-rect.Width||rect.Y>self.H-rect.Height||raw.Len()!=rect.Width*rect.Height*4){return BadFrame();}
         const x=rect.X;const y=rect.Y;const w=rect.Width;const h=rect.Height;
         if(self.PrevDispose==1||self.PrevDispose==2){
             for yy in 0..self.PrevH{for xx in 0..self.PrevW{const dst=((self.PrevY+yy)*self.W+self.PrevX+xx)*4;const src=(yy*self.PrevW+xx)*4;for c in 0..4{if(self.PrevDispose==1){self.Pixels[dst+c]=self.Background[c];}else{self.Pixels[dst+c]=self.Saved[src+c];}}}}
@@ -41,8 +66,21 @@ pub class FrameCanvas{
         return new CanvasFrame{Ok:true,Data:result,Width:self.W,Height:self.H};
     }
 }
+fn SolidPixels(w:int32,h:int32,bg:bytes)->bytes{
+    const pixels=Bytes.New(w*h*4);if(bg[0]!=0||bg[1]!=0||bg[2]!=0||bg[3]!=0){for i in 0..w*h{for c in 0..4{pixels[i*4+c]=bg[c];}}}return pixels;
+}
 pub fn NewFrameCanvas(w:int32,h:int32,maxPixels:int64,background:bytes,zeroPolicy:int32,colorSpace:int32)->FrameCanvas{
     const valid=w>0&&w<=16384&&h>0&&h<=16384&&maxPixels>=1&&maxPixels<=4194304&&(w as int64)*(h as int64)<=maxPixels&&background.Len()==4&&zeroPolicy>=0&&zeroPolicy<=1&&colorSpace>=0&&colorSpace<=1;
-    var pixels=Bytes.New(0);var bg=Bytes.New(4);if(valid){pixels=Bytes.New(w*h*4);bg=background.Slice(0,4);if(bg[0]!=0||bg[1]!=0||bg[2]!=0||bg[3]!=0){for i in 0..w*h{for c in 0..4{pixels[i*4+c]=bg[c];}}}}
-    return new FrameCanvas{W:w,H:h,Pixels:pixels,Saved:Bytes.New(0),Background:bg,Good:valid,ZeroPolicy:zeroPolicy,ColorSpace:colorSpace,Transfer:ImageColor.NewSrgbTransfer(),PrevDispose:0,PrevX:0,PrevY:0,PrevW:0,PrevH:0};
+    var pixels=Bytes.New(0);var bg=Bytes.New(4);if(valid){bg=background.Slice(0,4);pixels=SolidPixels(w,h,bg);}
+    return new FrameCanvas{W:w,H:h,Pixels:pixels,Saved:Bytes.New(0),Background:bg,Good:valid,ZeroPolicy:zeroPolicy,ColorSpace:colorSpace,Transfer:ImageColor.NewSrgbTransfer(),StaticMode:false,PixelLimit:0,PaintLimit:0,StampLimit:0,Painted:0,Stamps:0,PrevDispose:0,PrevX:0,PrevY:0,PrevW:0,PrevH:0};
+}
+
+// Explicit detached initial RGBA8 canvas or one exact solid RGBA8 colour.
+// maxPaintPixels covers clipped pixels submitted to PaintPixel, not time;
+// construction and separately capped snapshots are not charged as stamping.
+pub fn NewRgba8CompositeCanvas(w:int32,h:int32,initial:bytes,solid:bool,zeroPolicy:int32,colorSpace:int32,maxPixels:int64,maxPaintPixels:int64,maxStamps:int32)->FrameCanvas{
+    var valid=w>0&&w<=16384&&h>0&&h<=16384&&maxPixels>=1&&maxPixels<=4194304&&(w as int64)*(h as int64)<=maxPixels&&zeroPolicy>=0&&zeroPolicy<=1&&colorSpace>=0&&colorSpace<=1&&maxPaintPixels>=0&&maxPaintPixels<=2000000000&&maxStamps>=1&&maxStamps<=65536;
+    if(valid){if(solid){valid=initial.Len()==4;}else{valid=initial.Len() as int64==(w as int64)*(h as int64)*4;}}
+    var pixels=Bytes.New(0);if(valid){if(solid){pixels=SolidPixels(w,h,initial);}else{pixels=initial.Slice(0,initial.Len());}}
+    return new FrameCanvas{W:w,H:h,Pixels:pixels,Saved:Bytes.New(0),Background:Bytes.New(0),Good:valid,ZeroPolicy:zeroPolicy,ColorSpace:colorSpace,Transfer:ImageColor.NewSrgbTransfer(),StaticMode:true,PixelLimit:maxPixels,PaintLimit:maxPaintPixels,StampLimit:maxStamps,Painted:0,Stamps:0,PrevDispose:0,PrevX:0,PrevY:0,PrevW:0,PrevH:0};
 }
