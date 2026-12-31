@@ -390,3 +390,7 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 `Image.RadianceRgbeToRgbF32Le` 单独显式转换紧密RGBE至交错RGB float32 LE，≤4,194,304像素/50,331,648B输出。Radiance中点约定 E=0黑，否则(M+0.5)×2^(E−136)，整数精确IEEE位构造，包括次正规数，所有值可精确表示，最高指数126无溢出或舍入。不做tone map、色域、曝光、透明或GPU操作。
 
 官方 Wang1.0.11 Apple ARM64 CWANG=0 strict589/28零诊断，新增4+旧5个Image/transform，每种Source/WBC/native（27次真实运行），凭证 `2bef2eb8272fabaa07e10f98f6fee87874c15bef80021cf29a345c2826bb7d19`。独立155B 8×3和247B 128×1两极小样本，RGBE完整及中点float精确，锁定开发者FFmpeg两例恰好符合独立下端点 M×2^(E−136) 而非中点，约定不同，不声称数值一致。参考 `59b57f36bc37f3ebf1a8efb6aaaa0323194c07c3021726a8185d3e9dbea12c82`。无运行时外部工具/实际纹理上传/渲染器/大文件或性能承诺，旧v0.24不变。
+
+## WangImage v0.25.0 源码验证
+
+官方 Wang1.0.11 Mac ARM64 CWANG=0 strict589/28零诊断；49文件，Source/WBC/native各258（774次真实运行），零失败/跳过/unsupported。汇总凭证 `c60967553840a1e60804a9cb440c00cb4bc668deeb9090ea8a252f16cc2eccdc`。仅新增显式现代Radiance RGBE导入和单独选择的精确Radiance中点RGB binary32 LE转换；两个独立极小样本，开发者FFmpeg下端点约定差异已披露。无隐式色彩/曝光、旧版本/通用HDR、GPU/渲染器/设备/大文件/性能/外部运行时承诺。稳定源码发行前需独立精确tag安装验证，旧v0.24.0不可变。

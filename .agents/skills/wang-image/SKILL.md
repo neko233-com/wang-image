@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.24.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.25.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -201,3 +201,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 - v0.24.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict576/27 zero, 48 files254 each three modes (762 actual), aggregate `b3937edd182f871413c5ffd86c31054053cedfcaae165e5499440c37f62c59eb`, no failures/skips/unsupported. Explicit TIFF6 raw/Deflate full padded tiles and visible crop only, prior strips unchanged, Wang/Pillow/libtiff exact tiny independent outputs, pinned FFmpeg difference explicitly recorded. No broad/large/physical/perf or external runtime. Independent exact tagged consumer separate; prior0.23 immutable.
 
 - Development `Image.DecodeRadianceRgbe` explicit modern planar RLE Radiance HDR, exact #?RADIANCE/#?RGBE + unique FORMAT and comment-only bounded header, -Y +X, width8..16384, ≤4M pixels/32MiB input, all packet lengths/planes/EOF validated before detached interleaved RGBE8. Separate `RadianceRgbeToRgbF32Le` exact interleaved RGB IEEE midpoint E0 black else(M+.5)×2^(E−136), finite exact subnormal/normal integer bits, ≤50,331,648B output. No legacy/flat/XYZE/alternate orientation/exposure/colour/gamut/tone map/alpha/GPU. Actual4+5 each3 strict589/28 receipt `2bef2eb8272fabaa07e10f98f6fee87874c15bef80021cf29a345c2826bb7d19`, two tiny155/247B independent RGBE/midpoint exact, developer FFmpeg both exact separate lower-edge not midpoint. No renderer/physical/large/perf/external runtime. Prior0.24 immutable.
+
+- v0.25.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict589/28 zero,49 files258 each three modes (774 actual), aggregate `c60967553840a1e60804a9cb440c00cb4bc668deeb9090ea8a252f16cc2eccdc`, no failure/skip/unsupported. Modern Radiance RGBE explicit and separately selected midpoint RGB Float32 LE, exact two tiny independent fixtures and FFmpeg lower-edge difference, no implicit color/exposure/legacy/general HDR/GPU/renderer/large/physical/perf/external runtime. Independent exact tag-install separate; prior0.24 immutable.
