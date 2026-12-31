@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.18.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.19.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -177,3 +177,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 
 - Development `Image.EncodeTgaIndexed8` explicit tight index8 plus 1..256 caller RGB24 palette, origin0 and all indices validated before allocation. Opaque map BGR24 type1/9 depth8 attr0 same directions/footer and scalar packets per row≤128. `DecodeTga` detached top-down RGBA alpha255 with preflight all stored literal/run indices. Duplicate colors retain original index identity; no implicit quantization/palette alpha/origin variation. Exact raw44+3*entries+pixels, RLE upper44+3*entries+2*pixels and exact output preflight. Prior gray/truecolor wire/caps unchanged. Tiny developer-only comparisons, no runtime external/physical hardware/provider/large allocation or perf claim.
   Actual indexed3+gray3+truecolor3 each Source/WBC/native strict536/25 zero; six tiny exact wires and FFmpeg RGBA, Pillow five non-RTL; max258px stress. No broad conformance/perf.
+
+- v0.19.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict536/25 zero, 43 files227 each three modes (681 actual), no failure/skip/unsupported, receipt `91b6fa4e1d33c0865b2030f4f84d5011a1d68acb6b379279534969df4b41fef0`. Only explicit opaque indexed8 TGA type1/9 caller palette, old gray/truecolor byte/caps preserved. Tiny external reference only; independent tag install separate. Prior0.18 immutable.
