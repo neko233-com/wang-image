@@ -1,0 +1,55 @@
+// Original bounded ICONDIR type1. Caller selects directory entry explicitly.
+// No OS icon/cursor loading, implicit selection or unsupported codec fallback.
+import Binary;
+import "./Bmp.wang" as Bmp;
+import "./PngCodec.wang" as PngCodec;
+pub class IcoEntry{Ok:bool;Error:string;Count:int32;Index:int32;Width:int32;Height:int32;Planes:int32;Bits:int32;Colors:int32;Offset:int32;Length:int32;Encoding:int32;}
+fn BadInfo(e:string)->IcoEntry{return new IcoEntry{Ok:false,Error:e,Count:0,Index:0,Width:0,Height:0,Planes:0,Bits:0,Colors:0,Offset:0,Length:0,Encoding:0};}
+pub class IcoDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;Index:int32;Count:int32;Encoding:int32;StoredAlpha:bool;}
+fn Bad(e:string)->IcoDecoded{return new IcoDecoded{Ok:false,Error:e,Data:Bytes.New(0),Width:0,Height:0,Index:0,Count:0,Encoding:0,StoredAlpha:false};}
+// Only directory metadata and complete pairwise disjoint ranges. Encoding
+// 0 means unknown, 1 PNG signature, 2 DIB40 signature; not payload validation.
+pub fn InspectIcoEntry(raw:bytes,index:int32,maxEntries:int32,maxInputBytes:int32)->IcoEntry{
+    const n=raw.Len();
+    if(maxEntries<1||maxEntries>64||maxInputBytes<6||maxInputBytes>33554432||n<6||n>maxInputBytes){return BadInfo("InvalidLimitOrExtent");}
+    if(Binary.read_le(raw,0,2)!=0||Binary.read_le(raw,2,2)!=1){return BadInfo("IconType");}
+    const entries=Binary.read_le(raw,4,2) as int32;
+    if(entries<1||entries>maxEntries||entries>(n-6)/16||index<0||index>=entries){return BadInfo("DirectoryExtent");}
+    const directoryEnd=6+entries*16;
+    for i in 0..entries{
+        const e=6+i*16;const length=Binary.read_le(raw,e+8,4);const offset=Binary.read_le(raw,e+12,4);
+        if(raw[e+3]!=0||length<1||offset<directoryEnd as int64||offset>n as int64-length){return BadInfo("EntryExtent");}
+        for j in 0..i{const other=6+j*16;const count=Binary.read_le(raw,other+8,4);const start=Binary.read_le(raw,other+12,4);
+            if(offset<start+count&&start<offset+length){return BadInfo("EntryOverlap");}
+        }
+    }
+    const e=6+index*16;var w=raw[e] as int32;var h=raw[e+1] as int32;if(w==0){w=256;}if(h==0){h=256;}
+    const offset=Binary.read_le(raw,e+12,4) as int32;const length=Binary.read_le(raw,e+8,4) as int32;
+    var encoding:int32=0;
+    if(length>=8&&Binary.read_be(raw,offset,4)==0x89504e47&&Binary.read_be(raw,offset+4,4)==0x0d0a1a0a){encoding=1;}
+    else if(length>=4&&Binary.read_le(raw,offset,4)==40){encoding=2;}
+    return new IcoEntry{Ok:true,Error:"",Count:entries,Index:index,Width:w,Height:h,Planes:Binary.read_le(raw,e+4,2) as int32,Bits:Binary.read_le(raw,e+6,2) as int32,Colors:raw[e+2] as int32,Offset:offset,Length:length,Encoding:encoding};
+}
+// Exact selected image only. PNG uses the sole intrinsic RGBA8 authority;
+// DIB32 uses the existing BMP BGRA row conversion plus ICO-specific mask.
+pub fn DecodeIcoEntryRgba8(raw:bytes,index:int32,maxEntries:int32,maxInputBytes:int32,maxPixels:int64,maxPngWork:int64)->IcoDecoded{
+    if(maxPixels<1||maxPixels>65536||maxPngWork<0||maxPngWork>2000000000){return Bad("InvalidLimit");}
+    const e=InspectIcoEntry(raw,index,maxEntries,maxInputBytes);if(!e.Ok){return Bad(e.Error);}
+    const pixels=(e.Width as int64)*(e.Height as int64);
+    if(pixels>maxPixels||e.Bits!=32||e.Colors!=0){return Bad("EntryProfile");}
+    if(e.Encoding==1){
+        if(e.Planes>1){return Bad("EntryProfile");}
+        // Bound the selected slice. Sole PNG decoder performs all intrinsic
+        // chunk/filter/inflate/CRC validation; directory dimensions must match.
+        const png=raw.Slice(e.Offset,e.Offset+e.Length);
+        const d=PngCodec.DecodePngRgba8(png,pixels,e.Length,maxPngWork);
+        if(!d.Ok){return Bad(d.Error);}if(d.Width!=e.Width||d.Height!=e.Height||d.Data.Len() as int64!=pixels*4){return Bad("EntryDimensions");}
+        return new IcoDecoded{Ok:true,Error:"",Data:d.Data,Width:e.Width,Height:e.Height,Index:index,Count:e.Count,Encoding:1,StoredAlpha:true};
+    }
+    if(e.Encoding==2&&e.Planes==1){
+        const d=Bmp.DecodeIconDib32(raw,e.Offset,e.Length,e.Width,e.Height);
+        if(!d.Ok){return Bad(d.Error);}if(d.Data.Len() as int64!=pixels*4){return Bad("EntryDimensions");}
+        return new IcoDecoded{Ok:true,Error:"",Data:d.Data,Width:e.Width,Height:e.Height,Index:index,Count:e.Count,Encoding:2,StoredAlpha:d.StoredAlpha};
+    }
+    return Bad("UnsupportedEntry");
+}

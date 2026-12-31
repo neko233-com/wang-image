@@ -178,3 +178,32 @@ pub fn NewBmpRowReader(header:bytes,declaredTotal:int64,maxPixels:int64,maxInput
     if(p.FileBytes!=declaredTotal||info.ImageBytes!=declaredTotal-122){return BadRowReader("BitmapExtent");}
     return new BmpRowReader{W:p.Width,H:p.Height,Stride:p.RowBytes,Index:0,State:1,Used:122,Total:declaredTotal,Reason:""};
 }
+
+// ICO-specific classic 32bpp BI_RGB DIB40. The doubled-height header and
+// separate AND mask belong to ICO, but the XOR BGRA row conversion is the
+// same single SwapRedBlueRow used by the full BMP and row APIs.
+pub class IconDibDecoded{Ok:bool;Error:string;Data:bytes;StoredAlpha:bool;}
+fn BadIconDib(e:string)->IconDibDecoded{return new IconDibDecoded{Ok:false,Error:e,Data:Bytes.New(0),StoredAlpha:false};}
+pub fn DecodeIconDib32(raw:bytes,at:int32,count:int32,w:int32,h:int32)->IconDibDecoded{
+    if(w<1||w>256||h<1||h>256||at<0||count<40||at>raw.Len()-count){return BadIconDib("DibExtent");}
+    const xorStride=w*4;const andStride=((w+31)/32)*4;const xorBytes=xorStride*h;const andBytes=andStride*h;
+    if(count!=40+xorBytes+andBytes||U32(raw,at)!=40||S32(raw,at+4)!=w as int64||S32(raw,at+8)!=(h as int64)*2||U16(raw,at+12)!=1||U16(raw,at+14)!=32||U32(raw,at+16)!=0||U32(raw,at+32)!=0||U32(raw,at+36)!=0){return BadIconDib("DibLayout");}
+    const declared=U32(raw,at+20);if(declared!=0&&declared!=xorBytes as int64){return BadIconDib("DibExtent");}
+    const xorAt=at+40;const andAt=xorAt+xorBytes;var stored=false;
+    for i in 0..w*h{if(raw[xorAt+i*4+3]!=0){stored=true;}}
+    const bits:[int32]=[128,64,32,16,8,4,2,1];
+    // In the legacy all-zero-alpha profile, a mask bit with nonblack XOR
+    // is destination-dependent compositing, not representable as RGBA.
+    if(!stored){for y in 0..h{for x in 0..w{
+        const masked=((raw[andAt+y*andStride+x/8] as int32)/bits[x%8])%2;
+        const src=xorAt+y*xorStride+x*4;
+        if(masked!=0&&(raw[src]!=0||raw[src+1]!=0||raw[src+2]!=0)){return BadIconDib("DestinationXor");}
+    }}}
+    var out=Bytes.New(xorBytes);
+    for y in 0..h{
+        const sy=h-1-y;const src=xorAt+sy*xorStride;const dst=y*w*4;
+        SwapRedBlueRow(out,raw,src,dst,w);
+        if(!stored){for x in 0..w{const masked=((raw[andAt+sy*andStride+x/8] as int32)/bits[x%8])%2;out[dst+x*4+3]=255*(1-masked);}}
+    }
+    return new IconDibDecoded{Ok:true,Error:"",Data:out,StoredAlpha:stored};
+}

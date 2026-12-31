@@ -404,3 +404,11 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## WangImage v0.26.0 源码验证
 
 官方 Wang1.0.11 Mac ARM64 CWANG=0 strict609/29零诊断；50文件，Source/WBC/native各263（789次真实运行），零失败/跳过/unsupported。汇总凭证 `d25ea0ce93ec2533fc1e7f5b319b7289b696c966e35b1bfb74befd09b4796824`。仅新增有界QOI1.0无损RGB/RGBA，精确范围、六opcode、确定性双遍、隐藏RGB；极小修正编码与手写包Pillow/FFmpeg全RGBA一致，规范RUN-cache解码样本Wang/FFmpeg一致、Pillow差异明确记录。无通用等价性、隐式色彩/透明转换、性能/大文件/设备/外部运行时承诺。稳定发布前需独立精确tag安装，旧v0.25不可变。
+
+## 显式多分辨率 ICO 指定图像导入（开发源码）
+
+`Image.InspectIcoEntry` 校验 classic ICONDIR type1、1–64项、显式从0起目录index、宽高byte0代表256、≤32MiB、所有payload正长度且目录外两两不重叠（物理排列可不同），只返回目录元数据/PNG或DIB40签名字样，不声称图像校验。未选择未知编码保持opaque；无自动选尺寸/光标/系统图标。
+
+`Image.DecodeIcoEntryRgba8` 只支持选定32bpp/colors0、≤65536像素；嵌入PNG复用唯一既有stock非交错RGBA8解码、目录尺寸精确；DIB40 BI_RGB32正宽/双倍高度、bottom-up BGRA XOR加DWORD-padded MSB-first1bit AND，完整范围精确，biSizeImage为0或精确XOR长度，复用BMP行交换。任何非零存储alpha意味着alpha权威（隐藏RGB保留，仍需完整AND但不应用）；全零alpha按旧AND二值，mask1非黑XOR因依赖目标像素而拒绝。无其他DIB/索引/bitfields/系统绘制或隐式转换。旧BMP/PNG不变。
+
+官方 Wang1.0.11 Mac ARM64 CWANG=0 strict617/30零诊断，新增5+旧26 BMP/PNG/Image每种Source/WBC/native（93次真实运行），凭证 `76007c54d4d33f361b2f23e4ce7e45755c3626d0dd72adbb73b0ad413c78386c`。独立354B三项物理重排，PNG3×2、存储alpha DIB5×2和旧mask9×2，前两完整RGBA Pillow13一致（含隐藏RGB），旧mask Wang与独立规范二值一致而Pillow13全零alpha，明确差异。另859B 256×1 PNG sentinel完整RGBA一致；目录/掩码反转/范围/工作量/尺寸限制检查。参考 `fad8b98312620cbdcab278a3b05401413eebd0cea18007e2db942e1331f868b8`。无实际系统图标、通用兼容、大文件或性能/运行时外部工具承诺，旧0.26不可变。

@@ -16,6 +16,7 @@ import "./GifPalette.wang" as GifPalette;
 import "./Tiff.wang" as Tiff;
 import "./Radiance.wang" as Radiance;
 import "./Qoi.wang" as Qoi;
+import "./Ico.wang" as Ico;
 import "./Apng.wang" as Apng;
 import "./WebpAnimation.wang" as WebpAnimation;
 
@@ -221,3 +222,7 @@ pub fn RadianceRgbeToRgbF32Le(rgbe:bytes,w:int32,h:int32,maxPixels:int64,maxOutp
 // Explicit QOI1.0 straight RGBA8, descriptive channel/color-space metadata.
 pub fn DecodeQoiRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32)->Qoi.QoiImage{return Qoi.DecodeQoiRgba8(data,maxPixels,maxInputBytes);}
 pub fn EncodeQoiRgba8(rgba:bytes,w:int32,h:int32,channels:int32,space:int32,maxPixels:int64,maxOutputBytes:int32)->Qoi.QoiImage{return Qoi.EncodeQoiRgba8(rgba,w,h,channels,space,maxPixels,maxOutputBytes);}
+
+// Explicit ICO directory entry inspection and selected image decode.
+pub fn InspectIcoEntry(data:bytes,index:int32,maxEntries:int32,maxInputBytes:int32)->Ico.IcoEntry{return Ico.InspectIcoEntry(data,index,maxEntries,maxInputBytes);}
+pub fn DecodeIcoEntryRgba8(data:bytes,index:int32,maxEntries:int32,maxInputBytes:int32,maxPixels:int64,maxPngWork:int64)->Ico.IcoDecoded{return Ico.DecodeIcoEntryRgba8(data,index,maxEntries,maxInputBytes,maxPixels,maxPngWork);}
