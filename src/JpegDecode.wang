@@ -10,7 +10,7 @@ fn U16(b:bytes,at:int32)->int32{return (b[at] as int32)*256+b[at+1] as int32;}
 class Header{
     Ok:bool;Error:string;Width:int32;Height:int32;Components:int32;SX:int32;SY:int32;At:int32;RestartInterval:int32;ExifOrientation:int32;
     Quant:bytes;QIds:bytes;DCIds:bytes;ACIds:bytes;Counts:bytes;First:bytes;Offsets:bytes;Symbols:bytes;
-    private QPresent:bytes;private HuffPresent:bytes;private Jfif:bool;private HaveDri:bool;private HaveExif:bool;private Segments:int32;
+    private QPresent:bytes;private HuffPresent:bytes;private Jfif:bool;private HaveDri:bool;private HaveExif:bool;private Segments:int32;private ExifOnly:bool;
     Progressive:bool;ScanCount:int32;ActiveComponents:int32;ScanIds:bytes;SpectralStart:int32;SpectralEnd:int32;ApproxHigh:int32;ApproxLow:int32;Eoi:bool;
     pub fn Fail(code:string)->bool{self.Ok=false;self.Error=code.AsBytes().AsString();return false;}
     pub fn Next(data:bytes,maxPixels:int64,progressive:bool)->bool{
@@ -23,9 +23,9 @@ class Header{
         const p=at+2;const end=at+length;
         if(marker==224){
             // Exact JFIF, density only; no embedded thumbnail.
-            if(self.Jfif||length!=16||data[p]!=74||data[p+1]!=70||data[p+2]!=73||data[p+3]!=70||data[p+4]!=0||data[p+5]!=1||data[p+6]>2||data[p+7]>2||U16(data,p+8)==0||U16(data,p+10)==0||data[p+12]!=0||data[p+13]!=0){return self.Fail("UnsupportedJfif");}self.Jfif=true;
+            if(self.ExifOnly||self.Jfif||length!=16||data[p]!=74||data[p+1]!=70||data[p+2]!=73||data[p+3]!=70||data[p+4]!=0||data[p+5]!=1||data[p+6]>2||data[p+7]>2||U16(data,p+8)==0||U16(data,p+10)==0||data[p+12]!=0||data[p+13]!=0){return self.Fail("UnsupportedJfif");}self.Jfif=true;
         }else if(marker==225){
-            if(self.HaveExif){return self.Fail("DuplicateExif");}self.HaveExif=true;self.ExifOrientation=ParseExifOrientation(data,p,end);if(self.ExifOrientation<0){return self.Fail("ExifOrientation");}
+            if(self.HaveExif){return self.Fail("DuplicateExif");}self.HaveExif=true;self.ExifOrientation=ParseExifOrientation(data,p,end,self.ExifOnly);if(self.ExifOrientation<0){if(self.ExifOnly){return self.Fail("ExifMetadata");}return self.Fail("ExifOrientation");}
         }else if(marker==254){
             // Explicitly ignored bounded COM, never used to interpret pixels.
         }else if(marker==219){
@@ -59,7 +59,12 @@ class Header{
                 else if(samp!=17){return self.Fail("UnsupportedSampling");}
             }
         }else if(marker==218){
-            if(self.Components==0||(self.Components==3&&!self.Jfif)||length<8){return self.Fail("UnsupportedScan");}
+            if(self.Components==0||length<8){return self.Fail("UnsupportedScan");}
+            if(self.ExifOnly){
+                // Explicit Exif-bearing baseline centered YCbCr 422/420.
+                // Never infer arbitrary markerless RGB/JPEG interpretation.
+                if(progressive||!self.HaveExif||self.Jfif||self.Components!=3||self.SX!=2){return self.Fail("UnsupportedExifScan");}
+            }else if(self.Components==3&&!self.Jfif){return self.Fail("UnsupportedScan");}
             const ns=data[p] as int32;
             if(ns<1||ns>self.Components||length!=6+2*ns||(!progressive&&ns!=self.Components)){return self.Fail("UnsupportedScan");}
             const ss=data[end-3] as int32;const se=data[end-2] as int32;const approx=data[end-1] as int32;const ah=approx/16;const al=approx%16;
@@ -81,27 +86,31 @@ class Header{
 }
 
 }
-fn NewHeader()->Header{return new Header{Ok:true,Error:"",Width:0,Height:0,Components:0,SX:0,SY:0,At:2,RestartInterval:0,ExifOrientation:0,Quant:Bytes.New(256),QIds:Bytes.New(3),DCIds:Bytes.New(3),ACIds:Bytes.New(3),Counts:Bytes.New(128),First:Bytes.New(256),Offsets:Bytes.New(256),Symbols:Bytes.New(2048),QPresent:Bytes.New(4),HuffPresent:Bytes.New(8),Jfif:false,HaveDri:false,HaveExif:false,Segments:0,Progressive:false,ScanCount:0,ActiveComponents:0,ScanIds:Bytes.New(3),SpectralStart:0,SpectralEnd:0,ApproxHigh:0,ApproxLow:0,Eoi:false};}
+fn NewHeader(exifOnly:bool)->Header{return new Header{Ok:true,Error:"",Width:0,Height:0,Components:0,SX:0,SY:0,At:2,RestartInterval:0,ExifOrientation:0,Quant:Bytes.New(256),QIds:Bytes.New(3),DCIds:Bytes.New(3),ACIds:Bytes.New(3),Counts:Bytes.New(128),First:Bytes.New(256),Offsets:Bytes.New(256),Symbols:Bytes.New(2048),QPresent:Bytes.New(4),HuffPresent:Bytes.New(8),Jfif:false,HaveDri:false,HaveExif:false,Segments:0,ExifOnly:exifOnly,Progressive:false,ScanCount:0,ActiveComponents:0,ScanIds:Bytes.New(3),SpectralStart:0,SpectralEnd:0,ApproxHigh:0,ApproxLow:0,Eoi:false};}
 fn Tiff16(b:bytes,at:int32,little:bool)->int32{if(little){return (b[at] as int32)+(b[at+1] as int32)*256;}return U16(b,at);}
 fn Tiff32(b:bytes,at:int32,little:bool)->int64{
     if(little){return (b[at] as int64)+(b[at+1] as int64)*256+(b[at+2] as int64)*65536+(b[at+3] as int64)*16777216;}
     return (b[at] as int64)*16777216+(b[at+1] as int64)*65536+(b[at+2] as int64)*256+b[at+3] as int64;
 }
 // Return -1 malformed/unsupported APP1, 0 no orientation, 1..8 explicit.
+// Explicit Exif-only mode additionally checks unique centered positioning
+// tag531 SHORT1 (absent defaults to centered); legacy ignores that tag.
 // Only bounded IFD0 table is inspected; other entries/offsets are ignored,
 // never dereferenced or retained. Raw decoded dimensions/order unchanged.
-fn ParseExifOrientation(b:bytes,at:int32,end:int32)->int32{
+fn ParseExifOrientation(b:bytes,at:int32,end:int32,centeredOnly:bool)->int32{
     if(at<0||end> b.Len()||end-at<14||b[at]!=69||b[at+1]!=120||b[at+2]!=105||b[at+3]!=102||b[at+4]!=0||b[at+5]!=0){return -1;}
     const t=at+6;var little=false;if(b[t]==73&&b[t+1]==73){little=true;}else if(b[t]!=77||b[t+1]!=77){return -1;}
     if(Tiff16(b,t+2,little)!=42){return -1;}const off=Tiff32(b,t+4,little);
     if(off<8||off>(end-t-2) as int64){return -1;}const pos=t+off as int32;const n=Tiff16(b,pos,little);
-    if(n>128||end-pos<6||n>(end-pos-6)/12){return -1;}var orientation:int32=0;
-    for i in 0..n{const e=pos+2+i*12;if(Tiff16(b,e,little)==274){
+    if(n>128||end-pos<6||n>(end-pos-6)/12){return -1;}var orientation:int32=0;var positionSeen=false;
+    for i in 0..n{const e=pos+2+i*12;const tag=Tiff16(b,e,little);if(tag==274){
         if(orientation!=0||Tiff16(b,e+2,little)!=3||Tiff32(b,e+4,little)!=1){return -1;}
         orientation=Tiff16(b,e+8,little);if(orientation<1||orientation>8){return -1;}
+    }else if(centeredOnly&&tag==531){
+        if(positionSeen||Tiff16(b,e+2,little)!=3||Tiff32(b,e+4,little)!=1||Tiff16(b,e+8,little)!=1){return -1;}positionSeen=true;
     }}return orientation;
 }
-fn Parse(data:bytes,maxPixels:int64)->Header{const h=NewHeader();h.Next(data,maxPixels,false);return h;}
+fn Parse(data:bytes,maxPixels:int64,exifOnly:bool)->Header{const h=NewHeader(exifOnly);h.Next(data,maxPixels,false);return h;}
 fn RoundSigned(v:int64,den:int64)->int64{if(v<0){return -((-v+den/2)/den);}return (v+den/2)/den;}
 fn Clip(v:int64)->int32{if(v<0){return 0;}if(v>255){return 255;}return v as int32;}
 fn Scratch()->List<int64>{const out:List<int64> = List.New();for i in 0..64{out.Push(0);}return out;}
@@ -246,10 +255,10 @@ fn Chroma(p:bytes,stride:int32,width:int32,height:int32,x:int32,y:int32,sx:int32
     const a=p[iy*stride+ix] as int32;const b=p[iy*stride+nx] as int32;const c=p[ny*stride+ix] as int32;const d=p[ny*stride+nx] as int32;
     return (a*(4-wx)*(4-wy)+b*wx*(4-wy)+c*(4-wx)*wy+d*wx*wy+8)/16;
 }
-pub fn DecodeJpeg(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)->JpegDecoded{
+fn DecodeBaseline(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32,exifOnly:bool)->JpegDecoded{
     if(maxPixels<1||maxPixels>4194304||maxInputBytes<4||maxInputBytes>33554432||maxMcus<1||maxMcus>65536){return Bad("InvalidLimit");}
     if(data.Len()<4||data.Len()>maxInputBytes||data[0]!=255||data[1]!=216){return Bad("JpegHeaderOrLimit");}
-    const h=Parse(data,maxPixels);if(!h.Ok){return Bad(h.Error);}
+    const h=Parse(data,maxPixels,exifOnly);if(!h.Ok){return Bad(h.Error);}
     const cols=(h.Width+8*h.SX-1)/(8*h.SX);const rows=(h.Height+8*h.SY-1)/(8*h.SY);if((cols as int64)*(rows as int64)>maxMcus as int64){return Bad("McuLimit");}
     const yw=cols*8*h.SX;const yh=rows*8*h.SY;const cw=cols*8;const ch=rows*8;
     const yn=(yw as int64)*(yh as int64);const cn=(cw as int64)*(ch as int64);
@@ -271,6 +280,9 @@ pub fn DecodeJpeg(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)-
     if(!d.End(data)){return Bad("EntropyEoi");}
     return Compose(h,yplane,cb,cr,yw,cw);
 }
+pub fn DecodeJpeg(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)->JpegDecoded{return DecodeBaseline(data,maxPixels,maxInputBytes,maxMcus,false);}
+// Explicit opt-in only: Exif APP1, no JFIF, centered 422/420, raw pixels.
+pub fn DecodeJpegExifBaseline(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)->JpegDecoded{return DecodeBaseline(data,maxPixels,maxInputBytes,maxMcus,true);}
 fn Compose(h:Header,yplane:bytes,cb:bytes,cr:bytes,yw:int32,cw:int32)->JpegDecoded{
     const out=Bytes.New(h.Width*h.Height*4);const actualCw=(h.Width+h.SX-1)/h.SX;const actualCh=(h.Height+h.SY-1)/h.SY;
     for y in 0..h.Height{for x in 0..h.Width{const yy=yplane[y*yw+x] as int64;var r=yy;var g=yy;var b=yy;
@@ -287,7 +299,7 @@ fn Compose(h:Header,yplane:bytes,cb:bytes,cr:bytes,yw:int32,cw:int32)->JpegDecod
 pub fn DecodeJpegProgressive(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32,maxCoefficientBytes:int32,maxScanWork:int64)->JpegDecoded{
     if(maxPixels<1||maxPixels>4194304||maxInputBytes<4||maxInputBytes>33554432||maxMcus<1||maxMcus>65536||maxCoefficientBytes<128||maxCoefficientBytes>33554432||maxScanWork<1||maxScanWork>67108864){return Bad("InvalidLimit");}
     if(data.Len()<4||data.Len()>maxInputBytes||data[0]!=255||data[1]!=216){return Bad("JpegHeaderOrLimit");}
-    const h=NewHeader();if(!h.Next(data,maxPixels,true)){return Bad(h.Error);}
+    const h=NewHeader(false);if(!h.Next(data,maxPixels,true)){return Bad(h.Error);}
     const cols=(h.Width+8*h.SX-1)/(8*h.SX);const rows=(h.Height+8*h.SY-1)/(8*h.SY);const mcus=(cols as int64)*(rows as int64);if(mcus>maxMcus as int64){return Bad("McuLimit");}
     const yw=cols*8*h.SX;const yh=rows*8*h.SY;const cw=cols*8;const ch=rows*8;
     const yn=(yw as int64)*(yh as int64);const cn=(cw as int64)*(ch as int64);const total=yn+((h.Components-1) as int64)*cn;

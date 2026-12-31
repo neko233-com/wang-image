@@ -362,3 +362,9 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## v0.22.0 源码验证
 
 官方 Wang1.0.11 Mac ARM64 CWANG=0 strict569/27 零诊断，46 文件243项各 Source/WBC/native（实际729次）全部通过，聚合 `67f2f381006a810dfe23f08d0bbe5539bc56796082376e2509e09572ca242e54`。仅新增显式压缩全画幅 SOURCE/不处置的无损 VP8L 动画，旧 literal 精确不变；独立极小样本874/1190字节、完整隐藏 RGBA 与精确延时，不宣称典型比率、质量、播放性能或硬件。独立精确标签安装另验，历史 v0.21.0 不变。
+
+### 显式 Exif-only 中心定位 baseline JPEG 解码（v0.22.0 后开发）
+
+`Image.DecodeJpegExifBaseline` 独立 opt-in：SOS 前唯一有界 Exif APP1，不接收 JFIF/Adobe/ICC；3 分量 ID1/2/3，中心定位 YCbCr422/420，复用既有 SOF0/单扫描/熵/DRI/RST、平面与颜色逻辑。IFD0 tag531 缺省为中心，或唯一 SHORT count1 value1；co-sited2、保留值、畸形及重复拒绝。原样尺寸/像素及 orientation1..8/缺省0，不自动旋转；其余条目/偏移忽略不解引用，不是通用 Exif 校验器。旧 JFIF/渐进入口及错误/字节不变，旧 tag531 仍忽略。保留4M像素/32MiB/65536 MCU及平面上限，不含444/灰度/渐进/任意无标记JPEG解码或外部运行时。
+
+官方 Wang1.0.11 Mac ARM64 CWANG=0 strict572/27 零诊断，新增6+旧46各 Source/WBC/native（156实际），收据 `d7a87ee821a51caedae95b952023fa371f22b4a0070de453472a2fcbd6e0bd48`。五份极小自造图228/222/210/716/744字节；三个独立解析像素精确，真实 cjpeg 422/420 DRI/RST 替换APP1 后压缩尾部相同，Wang 与原 JFIF 完整 RGBA 相同，各自 djpeg/FFmpeg 也相同。独立实际源探针对 djpeg 真实两样本 RGB MAE/max 0.08497/2、0.11249/2；FFmpeg 0.76471/4、1.76367/10；解析样本 djpeg 精确、FFmpeg 1.96078/27。仅本样本差异，最大17×19，不声明照片质量/普遍像素一致/真机或性能。参考 `634a919fd1d51a945d92bbb1de248553a5183a7cc697d10f6feb816633b7a6a5`，探针 `180f8195a1b5a3ec35fab4d5c56a1f43ba21b3b196116ac121871b216ba11d7e`，指标 `a641a82189808c94d98aa66254840bdb4116e0a424479d698721f0508acfcd6d`。历史 v0.22.0 不变。
