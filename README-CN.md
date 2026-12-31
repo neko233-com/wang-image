@@ -330,3 +330,11 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ### v0.19.0 有界源码汇总
 
 官方 Wang1.0.11 Apple ARM64 CWANG=0 严格536函数25模块零诊断；43个测试文件，每种 Source/WBC/native 227项，共681次实际无失败跳过或不支持。原始汇总SHA256 `91b6fa4e1d33c0865b2030f4f84d5011a1d68acb6b379279534969df4b41fef0`。相对旧不变v0.18.0，仅新增显式调用方不透明RGB24调色板索引8位TGA type1/9 原始/RLE编码及精确解码，旧真彩/灰度字节/限制保留；不宣称隐式量化、调色板alpha、一般格式、硬件、实际纹理上传或吞吐。独立标签安装消费者是单独发布关卡。
+
+### TIFF6 compression5 LZW 严格条带解码（v0.19.0 后开发）
+
+`Image.DecodeTiffLzw` 仅复用旧 classic 单IFD、排序不重叠条带、8位 chunky 灰度/RGB/非关联RGBA，compression5、Predictor1或逐行重置同通道模256 Predictor2。仍用原标签、原向不旋转元数据、边界及颜色行权威。≤4,194,304像素/32MiB输入/4096条带，单条带调用方工作≤500m、保守总预算≤2b；最终RGBA分配前检查目录/条带/元数据重叠与预算，一个≤16MiB条带样本及有界行暂存，不保留全部条带，不暴露部分失败结果。原raw/PackBits/Deflate路径与限制保留。
+
+按TIFF6第13–14节，独立连续MSB码流、clear256/EOI257、9–12位 early-change、解码条目510/1022/2046后增长、表耗尽须Clear或EOI，精确输出/字节边界/末尾零位填充；拒绝旧反向位序、缺EOI、尾随字节，不含LZW编码或通用TIFF。与现有GIF共享唯一有界字典（prefix/suffix/stack、KwKwK、下降链、工作及early/late策略），GIF原子块LSB、满表冻结、调色板/交织/动画输出与错误/工作语义及旧writer保留。无重复字典解码。
+
+官方 Wang1.0.11 Apple ARM64 CWANG=0 实际严格550函数26模块零诊断，新增6+旧GIF20/TIFF57，每种 Source/WBC/native 83项，共249次无失败跳过或不支持；凭据 `4bf04ce09e143a876cb320a6c29a52b082d5c239f9fca652f92269f9ed4e8183`。独立4份微型164/240/5859/9386B完整RGBA均与开发者Pillow和固定FFmpeg精确；KwKwK工作12、BE隐藏alpha预测2/短尾条带、early全位宽与重置、实际自有合成libtiff4.7.2 RGB预测2原9374B后重封严格式，精确条带SHA。最大实际6789样本字节，无大型文件/硬件/典型压缩率/性能或完整格式宣称；九类坏码/边界及旧测试，旧v0.19.0不改。

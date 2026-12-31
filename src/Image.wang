@@ -198,3 +198,6 @@ pub fn EncodeTgaGray8(gray:bytes,w:int32,h:int32,topDown:bool,rightToLeft:bool,r
 
 // Explicit 8-bit texture indices and opaque RGB24 palette TGA type1/9.
 pub fn EncodeTgaIndexed8(indices:bytes,paletteRgb:bytes,w:int32,h:int32,topDown:bool,rightToLeft:bool,rle:bool,maxPixels:int64,maxOutputBytes:int32)->Tga.TgaEncoded{return Tga.EncodeTgaIndexed8(indices,paletteRgb,w,h,topDown,rightToLeft,rle,maxPixels,maxOutputBytes);}
+
+// Explicit TIFF6 compression5, canonical MSB-first early-change LZW strips.
+pub fn DecodeTiffLzw(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,maxStripWork:int64,maxTotalWork:int64)->Tiff.TiffDecoded{return Tiff.DecodeTiffLzw(data,maxPixels,maxInputBytes,maxStrips,maxStripWork,maxTotalWork);}

@@ -1,0 +1,84 @@
+// Shared bounded 4096-entry LZW decoder dictionary. GIF subblock/LSB and
+// TIFF contiguous-strip/MSB code readers remain distinct framing authorities.
+fn Pow2(n:int32)->int32{var x:int32=1;for i in 0..n{x*=2;}return x;}
+pub class Dictionary{
+    private Prefix:bytes;private Suffix:bytes;private Stack:bytes;
+    private Min:int32;private Entries:int32;private Early:bool;private Valid:bool;
+    private Clear:int32;private Eoi:int32;private Next:int32;private Bits:int32;
+    private Prior:int32;private PriorFirst:int32;private Began:bool;
+    private Count:int32;private Cost:int64;private Reason:string;
+    pub fn Width()->int32{return self.Bits;}
+    pub fn Length()->int32{return self.Count;}
+    pub fn Work()->int64{return self.Cost;}
+    pub fn Error()->string{return self.Reason.AsBytes().AsString();}
+    pub fn Byte(index:int32)->int32{if(index<0||index>=self.Count){return -1;}return self.Stack[self.Count-1-index] as int32;}
+    fn Fail(e:string)->int32{self.Reason=e;self.Count=0;return 0;}
+    // Caller charges each read code before calling Step. Here charge only
+    // prefix traversal and expanded output as in the original GIF raster.
+    // Kind: 0 refusal, 1 clear, 2 EOI, 3 output word.
+    pub fn Step(code:int32,remaining:int32,maxWork:int64)->int32{
+        self.Cost=0;self.Count=0;self.Reason="";
+        if(!self.Valid){return self.Fail("LzwCode");}
+        if(code==self.Clear){self.Next=self.Clear+2;self.Bits=self.Min+1;self.Prior= -1;self.Began=true;return 1;}
+        if(!self.Began){return self.Fail("LzwInitialClear");}
+        if(code==self.Eoi){return 2;}
+        // TIFF canonical table exhaustion requires Clear or EOI; GIF may
+        // continue reading an existing full dictionary without new entries.
+        if(self.Early&&self.Next>=4095){return self.Fail("LzwCode");}
+        if(code>self.Next||code>=4096||(code==self.Next&&self.Prior<0)){return self.Fail("LzwCode");}
+        var root=code;var n:int32=0;
+        if(code==self.Next){self.Stack[n]=self.PriorFirst;n+=1;root=self.Prior;}
+        while(root>=self.Clear+2){
+            if(root>=self.Next||n>=4096||self.Cost>=maxWork){return self.Fail("LzwChainOrWork");}self.Cost+=1;
+            self.Stack[n]=self.Suffix[root];n+=1;const parent=(self.Prefix[root*2] as int32)+(self.Prefix[root*2+1] as int32)*256;
+            if(parent>=root){return self.Fail("LzwPrefix");}root=parent;
+        }
+        if(root<0||root>=self.Clear||root>=self.Entries||n>=4097){return self.Fail("LzwLiteral");}
+        self.Stack[n]=root;n+=1;const first=root;
+        if(n>remaining||n as int64>maxWork-self.Cost){return self.Fail("LzwOutputOrWork");}self.Cost+=n as int64;
+        if(self.Prior>=0&&self.Next<4096){
+            self.Prefix[self.Next*2]=self.Prior%256;self.Prefix[self.Next*2+1]=self.Prior/256;self.Suffix[self.Next]=first;self.Next+=1;
+            var threshold=Pow2(self.Bits);if(self.Early){threshold-=1;}
+            if(self.Bits<12&&self.Next==threshold){self.Bits+=1;}
+        }
+        self.Prior=code;self.PriorFirst=first;self.Count=n;return 3;
+    }
+}
+pub fn NewDictionary(min:int32,entries:int32,early:bool)->Dictionary{
+    const valid=min>=2&&min<=8&&entries>=1&&entries<=256&&(!early||(min==8&&entries==256));
+    var initial:int32=0;if(valid){initial=Pow2(min);}
+    return new Dictionary{Prefix:Bytes.New(8192),Suffix:Bytes.New(4096),Stack:Bytes.New(4097),Min:min,Entries:entries,Early:early,Valid:valid,Clear:initial,Eoi:initial+1,Next:initial+2,Bits:min+1,Prior: -1,PriorFirst:0,Began:false,Count:0,Cost:0,Reason:""};
+}
+// TIFF6 compression5 uses MSB-first contiguous bytes and early-width
+// changes, not the GIF bit order or subblocks. No legacy reverse-bit form.
+class TiffBits{
+    At:int32;End:int32;Bits:int32;Acc:int32;Ok:bool;
+    pub fn Take(data:bytes,width:int32)->int32{
+        if(!self.Ok||width<9||width>12){self.Ok=false;return 0;}
+        while(self.Bits<width){
+            if(self.At>=self.End){self.Ok=false;return 0;}
+            self.Acc=self.Acc*256+(data[self.At] as int32);self.At+=1;self.Bits+=8;
+        }
+        self.Bits-=width;const p=Pow2(self.Bits);const code=self.Acc/p;self.Acc=self.Acc%p;return code;
+    }
+}
+pub class StripResult{Ok:bool;Data:bytes;Work:int64;}
+fn StripBad()->StripResult{return new StripResult{Ok:false,Data:Bytes.New(0),Work:0};}
+pub fn DecodeTiffStrip(data:bytes,at:int32,count:int32,exact:int32,maxWork:int64)->StripResult{
+    if(at<0||count<1||count>33554432||at>data.Len()||count>data.Len()-at||exact<1||exact>16777216||maxWork<1||maxWork>500000000){return StripBad();}
+    const cursor=new TiffBits{At:at,End:at+count,Bits:0,Acc:0,Ok:true};const dict=NewDictionary(8,256,true);
+    const out=Bytes.New(exact);var emitted:int32=0;var work:int64=0;
+    while(cursor.Ok){
+        if(work>=maxWork){return StripBad();}work+=1;
+        const code=cursor.Take(data,dict.Width());if(!cursor.Ok){return StripBad();}
+        const kind=dict.Step(code,exact-emitted,maxWork-work);if(kind==0){return StripBad();}
+        if(kind==1){continue;}
+        if(kind==2){
+            if(emitted!=exact||cursor.At!=cursor.End||cursor.Acc!=0){return StripBad();}
+            return new StripResult{Ok:true,Data:out,Work:work};
+        }
+        work+=dict.Work();const n=dict.Length();
+        for i in 0..n{out[emitted]=dict.Byte(i);emitted+=1;}
+    }
+    return StripBad();
+}

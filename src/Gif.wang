@@ -1,6 +1,7 @@
 // Bounded single-image GIF87a/GIF89a decode. Full canvas image only.
 // Palette RGB preserved even for transparent index; no compositing timeline.
 import Binary;
+import "./Lzw.wang" as Lzw;
 pub class GifDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;HasAlpha:bool;Interlaced:bool;DelayCs:int32;}
 fn Bad(code:string)->GifDecoded{return new GifDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,HasAlpha:false,Interlaced:false,DelayCs:0};}
 fn U16(b:bytes,at:int32)->int32{return (b[at] as int32)+(b[at+1] as int32)*256;}
@@ -63,33 +64,22 @@ fn RasterBad(code:string)->GifRaster{return new GifRaster{Ok:false,Error:code,Da
 fn DecodeRaster(data:bytes,spec:GifRasterSpec,maxWork:int64)->GifRaster{
     const w=spec.W;const h=spec.H;const at=spec.At;const end=spec.End;const palette=spec.Palette;const entries=spec.Entries;const transparent=spec.Transparent;const min=spec.Min;const interlace=spec.Interlace;
     const total=w*h;const out=Bytes.New(total*4);
-    const prefix=Bytes.New(8192);const suffix=Bytes.New(4096);const stack=Bytes.New(4097);
+    const dict=Lzw.NewDictionary(min,entries,false);
     const cursor=new BitCursor{At:at,Remain:0,Bits:0,Acc:0,Ok:true};
-    const clear=Pow2(min);const eoi=clear+1;var next=clear+2;var bits=min+1;
-    var prior:int32= -1;var priorFirst:int32=0;var began=false;var emitted:int32=0;var work:int64=0;
+    var emitted:int32=0;var work:int64=0;
     var row:int32=0;var col:int32=0;var pass:int32=0;var step:int32=1;if(interlace){step=8;}
     while(cursor.Ok){
         if(work>=maxWork){return RasterBad("WorkLimit");}work+=1;
-        const code=cursor.Take(data,bits);if(!cursor.Ok){return RasterBad("LzwTruncated");}
-        if(code==clear){next=clear+2;bits=min+1;prior= -1;began=true;continue;}
-        if(!began){return RasterBad("LzwInitialClear");}
-        if(code==eoi){
+        const code=cursor.Take(data,dict.Width());if(!cursor.Ok){return RasterBad("LzwTruncated");}
+        const kind=dict.Step(code,total-emitted,maxWork-work);if(kind==0){return RasterBad(dict.Error());}
+        if(kind==1){continue;}
+        if(kind==2){
             if(emitted!=total||cursor.Remain!=0||cursor.At!=end-1){return RasterBad("LzwExtent");}
             return new GifRaster{Ok:true,Error:"",Data:out,Work:work};
         }
-        if(code>next||code>=4096||(code==next&&prior<0)){return RasterBad("LzwCode");}
-        var root=code;var n:int32=0;
-        if(code==next){stack[n]=priorFirst;n+=1;root=prior;}
-        while(root>=clear+2){
-            if(root>=next||n>=4096||work>=maxWork){return RasterBad("LzwChainOrWork");}work+=1;
-            stack[n]=suffix[root];n+=1;const parent=(prefix[root*2] as int32)+(prefix[root*2+1] as int32)*256;
-            if(parent>=root){return RasterBad("LzwPrefix");}root=parent;
-        }
-        if(root<0||root>=clear||root>=entries||n>=4097){return RasterBad("LzwLiteral");}
-        stack[n]=root;n+=1;const first=root;
-        if(n>total-emitted||n as int64>maxWork-work){return RasterBad("LzwOutputOrWork");}work+=n as int64;
+        const n=dict.Length();work+=dict.Work();
         for i in 0..n{
-            const idx=stack[n-1-i] as int32;if(idx>=entries||row<0||row>=h||col<0||col>=w){return RasterBad("PaletteIndexOrRow");}
+            const idx=dict.Byte(i);if(idx>=entries||row<0||row>=h||col<0||col>=w){return RasterBad("PaletteIndexOrRow");}
             const src=palette+idx*3;const dest=(row*w+col)*4;
             out[dest]=data[src];out[dest+1]=data[src+1];out[dest+2]=data[src+2];out[dest+3]=255;if(idx==transparent){out[dest+3]=0;}
             emitted+=1;col+=1;
@@ -97,8 +87,6 @@ fn DecodeRaster(data:bytes,spec:GifRasterSpec,maxWork:int64)->GifRaster{
                 if(interlace){while(row>=h&&pass<3){pass+=1;if(pass==1){row=4;step=8;}else if(pass==2){row=2;step=4;}else{row=1;step=2;}}}
             }
         }
-        if(prior>=0&&next<4096){prefix[next*2]=prior%256;prefix[next*2+1]=prior/256;suffix[next]=first;next+=1;if(bits<12&&next==Pow2(bits)){bits+=1;}}
-        prior=code;priorFirst=first;
     }
     return RasterBad("LzwTruncated");
 }
