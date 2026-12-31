@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.16.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.17.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -167,3 +167,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 - v0.16.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict517/25 zero, 40 files217 each three modes (651 actual), no failure/skip/unsupported, receipt `2bdd74b4ef3fb46fd2088c2ef473513e05a1de7499c316dec273b087227c6b01`. Only explicit known-total V4 BMP rows added; old whole bytes/caps preserved and virtual4K/8K only. Independent tag install separate. Prior0.15 immutable.
 
 - Development `Image.NewBmpRowReader(header,declaredTotal,maxPixels,maxInputBytes)` strictly matches V4 top-down declared 122-byte header and nonzero exact payload, same existing parser/geometry and symmetric swap. `Read(index,bgra)` exact sequential tight row to detached straight RGBA incl hidden, order/extent retry no advance, Finish empty receipt only after complete, Cancel doesn't revoke. Caller owns framing/transaction; no file provenance or arbitrary fragmentation; old whole decode zero image-size and caps unchanged. Virtual ≤7680×4320 only (actual 122-byte headers); new4+prior8 each Source/WBC/native, strict532/25 zero, independent exact earlier 146/126-byte wire. No large raw allocation/file/provider/capture/performance/runtime external claim.
+
+- v0.17.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict532/25 zero, 41 files221 each three modes (663 actual), no failure/skip/unsupported, receipt `da2ba12438b46a55cd8fe71feca0f93d2f855159c759c1eacab1a5d16f0585f4`. Explicit caller-framed V4 BMP row reader only, prior decoder/writer unchanged and virtual4K/8K header-only. Independent tag install separate. Prior0.16 immutable.

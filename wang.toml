@@ -1,8 +1,8 @@
 [package]
 name = "wang-image"
-version = "0.16.0"
+version = "0.17.0"
 entry = "src/Image.wang"
-description = "Bounded Wang image codecs: PNG/APNG decode, stored and opt-in fixed-Huffman compressed writer and sequential PNG row chunks, BMP including sequential known-total V4 BGRA32 row chunks/TGA, GIF cursor and opaque/binary-transparent indexed writer and opt-in global palette quantization, JPEG baseline 444/422/420 matte export and scoped baseline/progressive decode, lossless WebP still/animation decode and writer, TIFF Deflate/PackBits decode and explicit classic raw/fixed-Deflate RGBA8 export, RGBA transforms"
+description = "Bounded Wang image codecs: PNG/APNG decode, stored and opt-in fixed-Huffman compressed writer and sequential PNG row chunks, BMP including sequential known-total V4 BGRA32 row reader/writer/TGA, GIF cursor and opaque/binary-transparent indexed writer and opt-in global palette quantization, JPEG baseline 444/422/420 matte export and scoped baseline/progressive decode, lossless WebP still/animation decode and writer, TIFF Deflate/PackBits decode and explicit classic raw/fixed-Deflate RGBA8 export, RGBA transforms"
 authors = ["Neko"]
 
 [dependencies]
