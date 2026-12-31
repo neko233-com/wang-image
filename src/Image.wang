@@ -19,6 +19,7 @@ import "./Qoi.wang" as Qoi;
 import "./Ico.wang" as Ico;
 import "./Psd.wang" as Psd;
 import "./OpenExr.wang" as OpenExr;
+import "./Dds.wang" as Dds;
 import "./FrameCanvas.wang" as FrameCanvas;
 import "./Apng.wang" as Apng;
 import "./WebpAnimation.wang" as WebpAnimation;
@@ -238,3 +239,7 @@ pub fn NewRgba8CompositeCanvas(w:int32,h:int32,initial:bytes,solid:bool,zeroPoli
 
 // Exact OpenEXR v2 scanline raw/ZIPS/ZIP RGB(A) HALF/FLOAT little-endian channel bits.
 pub fn DecodeOpenExrChannelBits(data:bytes,maxPixels:int64,maxInputBytes:int32,maxOutputBytes:int32,maxChunks:int32,maxChunkWork:int64,maxTotalWork:int64)->OpenExr.ExrDecoded{return OpenExr.DecodeOpenExrChannelBits(data,maxPixels,maxInputBytes,maxOutputBytes,maxChunks,maxChunkWork,maxTotalWork);}
+
+// Exact block-compressed DDS mip import; no block decode or device upload.
+pub fn InspectDds(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32)->Dds.DdsMip{return Dds.InspectDds(data,index,maxInputBytes,maxMipLevels);}
+pub fn ReadDdsMip(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxOutputBytes:int32)->Dds.DdsMip{return Dds.ReadDdsMip(data,index,maxInputBytes,maxMipLevels,maxOutputBytes);}

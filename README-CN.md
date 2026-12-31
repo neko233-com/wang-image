@@ -446,3 +446,11 @@ Adobe规范和独立原创微型struct/PackBits开发验证器 `scripts/PsdCompo
 ## WangImage v0.30.0 源码验证
 
 官方Wang1.0.11 Mac ARM64 CWANG=0 strict638/33零诊断，55文件Source/WBC/native各291（873次真实运行），零失败/跳过/unsupported；92源码/测试、toolchain/lock不变。汇总凭证 `0dee6696fc8fced79a93a65df8ab6ee4b94514cde8756f9cd000ae428408b995`。仅显式OpenEXR2单part increasing-Y扫描线raw/ZIPS/ZIP，统一HALF/FLOAT RGB(A)原始位，属性/偏移/块/工作量与唯一stock Zlib有界。五微型独立位样本完全一致；固定开发FFmpeg原生HALF36/306B精确、两个有限FLOAT精确，显式HALF float转换14/18及105/153差异单列。不声称一般原因或产品转换。无通用EXR/色彩/alpha/GPU/大数据/设备/性能/外部运行时。独立tag安装验证后正式发版，旧v0.29不可变。
+
+## 有界 DDS 压缩纹理 mip 导入（开发）
+
+`Image.InspectDds(data,index,maxInputBytes,maxMipLevels)` 返回精确文件与指定 mip 元数据，Data 为空；`Image.ReadDdsMip(data,index,maxInputBytes,maxMipLevels,maxOutputBytes)` 返回同一元数据及独立复制的原始压缩块。显式零起始索引，完整文件及每级范围先检查，不自动选级或保留输入。原始 FourCc 为小端数字；旧 DXT1/3/5 保留原码、DxgiFormat=0、AlphaMode=-1（未声明）。DX10 保留准确 DXGI 71/72 BC1、74/75 BC2、77/78 BC3、80/81 BC4 UNORM/SNORM、83/84 BC5 UNORM/SNORM、98/99 BC7 UNORM/sRGB 和 alpha mode0..4。无格式、色彩或 alpha 转换。
+
+严格规范化小端 124+32 header、保留字段为0、压缩线性长度准确、单层单面2D 无深度；单级无 mip flag 且 count0/1，多级2..14 使用规范化 flags/caps，每级 ceil(w/4)*ceil(h/4)*块8/16B，向下取整减半至1，不重复1×1。允许不完整 mip chain 但文件精确结束；拒绝数组/立方体/体积/typeless/未知 FourCC/DXT2/4/BC6H/非压缩。尺寸1..8192、输入含头≤64MiB、mip≤14、选定输出≤64MiB。无块解码/验证、GPU 上传、性能、大数据实测。复用游戏已有 BC 编解码职责，不重复实现。
+
+独立原创 Python struct 15 个微型容器、51 拒绝（含8192²仅头，未分配假数据）、精确块、7×5→3×2→1×1偏移128/160/168及长度32/8/8。四个真实合成 BC1/2/3/7 fixture 的 Pillow13 完整 RGBA 一致；开发 FFmpeg 前3一致，BC7 DXGI98 显式不支持（exit69，0字节）；其余 typed 格式仅不透明块存储见证。官方 Wang1.0.11 Apple ARM64 CWANG=0 strict647/34 零诊断，新增17+原 Image2 各 Source/WBC/native（57实际），receipt `556af8650ce16b1b59b1491fcff2bc37bc691529bc9847b7122b4560dffcdd0b`，独立参考 `a86aabbbdfc1f22112c90f9054397a4f0b9cec5d9b9d95568fea304ec4ff4d8c`。无外部运行时依赖；旧 v0.30 不变。

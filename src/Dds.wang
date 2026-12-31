@@ -1,0 +1,67 @@
+// DDS compressed single 2D surface, exact declared block payloads only.
+// No block content validation, decode, transfer conversion or device effects.
+import Binary;
+pub class DdsMip{
+    Ok:bool;Error:string;Data:bytes;
+    Width:int32;Height:int32;MipLevels:int32;MipIndex:int32;
+    MipWidth:int32;MipHeight:int32;Offset:int32;Length:int32;
+    FourCc:int64;DxgiFormat:int32;AlphaMode:int32;BlockBytes:int32;
+}
+fn Bad(code:string)->DdsMip{
+    return new DdsMip{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,MipLevels:0,MipIndex:0,MipWidth:0,MipHeight:0,Offset:0,Length:0,FourCc:0,DxgiFormat:0,AlphaMode: -1,BlockBytes:0};
+}
+fn U32(data:bytes,p:int32)->int64{return Binary.read_le(data,p,4);}
+fn Size(w:int64,h:int64,block:int64)->int64{return ((w+3)/4)*((h+3)/4)*block;}
+fn BlockBytes(dxgi:int64)->int64{
+    if(dxgi==71||dxgi==72||dxgi==80||dxgi==81){return 8;}
+    if(dxgi==74||dxgi==75||dxgi==77||dxgi==78||dxgi==83||dxgi==84||dxgi==98||dxgi==99){return 16;}
+    return 0;
+}
+fn Parse(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32)->DdsMip{
+    if(maxInputBytes<128||maxInputBytes>67108864||maxMipLevels<1||maxMipLevels>14||index<0||data.Len()<128||data.Len()>maxInputBytes){return Bad("InvalidLimitOrExtent");}
+    if(U32(data,0)!=0x20534444||U32(data,4)!=124||U32(data,76)!=32){return Bad("Header");}
+    const flags=U32(data,8);const h=U32(data,12);const w=U32(data,16);const count=U32(data,28);
+    if(w<1||w>8192||h<1||h>8192||U32(data,24)!=0){return Bad("Dimensions");}
+    for p in 0..11{if(U32(data,32+p*4)!=0){return Bad("ReservedHeader");}}
+    if(U32(data,80)!=4||U32(data,88)!=0||U32(data,92)!=0||U32(data,96)!=0||U32(data,100)!=0||U32(data,104)!=0){return Bad("PixelFormat");}
+    if(U32(data,112)!=0||U32(data,116)!=0||U32(data,120)!=0||U32(data,124)!=0){return Bad("SurfaceProfile");}
+    var levels:int64=1;
+    if(flags==0x81007){
+        if((count!=0&&count!=1)||U32(data,108)!=0x1000){return Bad("MipFlags");}
+    }else if(flags==0xa1007){
+        if(count<2||count>14||U32(data,108)!=0x401008){return Bad("MipFlags");}levels=count;
+    }else{return Bad("HeaderFlags");}
+    if(levels>maxMipLevels as int64||index as int64>=levels){return Bad("MipLimitOrIndex");}
+    const fourcc=U32(data,84);var block:int64=0;var dxgi:int64=0;var alpha:int64= -1;var start:int64=128;
+    if(fourcc==0x31545844){block=8;}
+    else if(fourcc==0x33545844||fourcc==0x35545844){block=16;}
+    else if(fourcc==0x30315844){
+        if(data.Len()<148){return Bad("Dx10Header");}
+        dxgi=U32(data,128);block=BlockBytes(dxgi);alpha=U32(data,144);start=148;
+        if(block==0||U32(data,132)!=3||U32(data,136)!=0||U32(data,140)!=1||alpha>4){return Bad("Dx10Profile");}
+    }else{return Bad("FourCc");}
+    if(U32(data,20)!=Size(w,h,block)){return Bad("TopLinearSize");}
+    var mw=w;var mh=h;var at=start;var selectedOffset:int64=0;var selectedLength:int64=0;
+    var selectedW:int64=0;var selectedH:int64=0;
+    for i in 0..(levels as int32){
+        const length=Size(mw,mh,block);
+        if(at>data.Len() as int64||length>data.Len() as int64-at){return Bad("PayloadExtent");}
+        if(i==index){selectedOffset=at;selectedLength=length;selectedW=mw;selectedH=mh;}
+        at+=length;
+        if(i+1<levels as int32&&mw==1&&mh==1){return Bad("MipGeometry");}
+        if(mw>1){mw/=2;}if(mh>1){mh/=2;}
+    }
+    if(at!=data.Len() as int64){return Bad("PayloadExtent");}
+    return new DdsMip{Ok:true,Error:"",Data:Bytes.New(0),Width:w as int32,Height:h as int32,MipLevels:levels as int32,MipIndex:index,MipWidth:selectedW as int32,MipHeight:selectedH as int32,Offset:selectedOffset as int32,Length:selectedLength as int32,FourCc:fourcc,DxgiFormat:dxgi as int32,AlphaMode:alpha as int32,BlockBytes:block as int32};
+}
+pub fn InspectDds(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32)->DdsMip{
+    return Parse(data,index,maxInputBytes,maxMipLevels);
+}
+pub fn ReadDdsMip(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxOutputBytes:int32)->DdsMip{
+    if(maxOutputBytes<1||maxOutputBytes>67108864){return Bad("OutputLimit");}
+    const info=Parse(data,index,maxInputBytes,maxMipLevels);
+    if(!info.Ok){return info;}if(info.Length>maxOutputBytes){return Bad("OutputLimit");}
+    const out=Bytes.New(info.Length);
+    for i in 0..info.Length{out[i]=data[info.Offset+i];}
+    info.Data=out;return info;
+}
