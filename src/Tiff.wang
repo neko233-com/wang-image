@@ -2,6 +2,7 @@
 // Single IFD; 8-bit grayscale/RGB/explicit unassociated RGBA, stored order.
 import Zlib;
 import Binary;
+import "./PackBits.wang" as PackBits;
 import "./DeflateEncode.wang" as DeflateEncode;
 import "./Lzw.wang" as Lzw;
 pub class TiffDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;HasAlpha:bool;Photometric:int32;Orientation:int32;OrientationPresent:bool;}
@@ -12,29 +13,6 @@ fn Unit(kind:int32)->int32{if(kind==2){return 1;}if(kind==3){return 2;}if(kind==
 fn Number(data:bytes,p:int32,kind:int32,little:bool)->int64{if(kind==3){return U16(data,p,little) as int64;}return U32(data,p,little);}
 fn Overlap(a:int64,b:int64,c:int64,d:int64)->bool{return a<d&&c<b;}
 fn SafeText(data:bytes,at:int32,n:int32)->bool{if(n<1||n>4096||data[at+n-1]!=0){return false;}for i in 0..n-1{const v=data[at+i];if(v<32||v>126){return false;}}return true;}
-// TIFF6 PackBits packet grammar. One run may not cross a row boundary.
-// The same bounded parser is used for preflight and decode; -128 is a noop.
-class PackBitsReader{
-    At:int32;End:int32;Run:int32;LiteralAt:int32;Repeated:bool;Value:int32;
-    pub fn Reset(at:int32,count:int32){self.At=at;self.End=at+count;self.Run=0;self.LiteralAt=0;self.Repeated=false;self.Value=0;}
-    pub fn Next(raw:bytes,remaining:int32)->bool{
-        while(self.At<self.End&&raw[self.At]==128){self.At+=1;}
-        if(remaining<1||self.At>=self.End){return false;}const control=raw[self.At] as int32;self.At+=1;
-        if(control<128){
-            const count=control+1;if(count>remaining||count>self.End-self.At){return false;}
-            self.Run=count;self.Repeated=false;self.LiteralAt=self.At;self.At+=count;return true;
-        }
-        const count=257-control;if(count>remaining||self.At>=self.End){return false;}
-        self.Run=count;self.Repeated=true;self.Value=raw[self.At] as int32;self.At+=1;return true;
-    }
-    pub fn Byte(raw:bytes,index:int32)->int32{if(self.Repeated){return self.Value;}return raw[self.LiteralAt+index] as int32;}
-    pub fn Finish(raw:bytes)->bool{while(self.At<self.End&&raw[self.At]==128){self.At+=1;}return self.At==self.End;}
-    pub fn CheckRows(data:bytes,rowBytes:int32,rowCount:int32)->bool{
-        for y in 0..rowCount{var left=rowBytes;while(left>0){if(!self.Next(data,left)){return false;}left-=self.Run;}}
-        return self.Finish(data);
-    }
-}
-fn NewPackBits(at:int32,count:int32)->PackBitsReader{return new PackBitsReader{At:at,End:at+count,Run:0,LiteralAt:0,Repeated:false,Value:0};}
 // One existing colour conversion for both raw and compressed rows.
 // Exclusive destination owner, same stored sample order and alpha policy.
 fn WriteRow(var out:bytes,data:bytes,at:int32,dst:int32,width:int32,samples:int32,photo:int32){
@@ -115,7 +93,7 @@ fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,profile
     for i in 0..strips as int32{const p=Number(data,offAt+i*offUnit,offType,little);const n=Number(data,countAt+i*countUnit,countType,little);var count=rows;if(!tiled&&count>height-row0){count=height-row0;}const exact=storageWidth*samples*count;
         if(p<8||n<1||(compression==1&&n!=exact)||p>data.Len() as int64-n||p<priorEnd){return Bad("StripExtentOrOrder");}for j in 0..rangeStarts.Len(){if(Overlap(p,p+n,rangeStarts.Get(j),rangeEnds.Get(j))){return Bad("StripMetadataOverlap");}}if(compressed){var cost=maxStripWork+exact+storageWidth*count+n;if(predictor==2){cost+=exact;}if(cost>maxTotalWork-work){if(deflate){return Bad("DeflateWorkLimit");}return Bad("LzwWorkLimit");}work+=cost;}priorEnd=p+n;row0+=count;
     }
-    const rowBytes=(storageWidth*samples) as int32;const reader=NewPackBits(0,0);
+    const rowBytes=(storageWidth*samples) as int32;const reader=PackBits.NewPackBits(0,0);
     if(compression==32773){row0=0;for i in 0..strips as int32{
         const p=Number(data,offAt+i*offUnit,offType,little) as int32;const n=Number(data,countAt+i*countUnit,countType,little) as int32;
         var count=rows;if(count>height-row0){count=height-row0;}reader.Reset(p,n);if(!reader.CheckRows(data,rowBytes,count as int32)){return Bad("PackBitsRowExtent");}row0+=count;

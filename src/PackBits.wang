@@ -1,0 +1,23 @@
+// TIFF6 PackBits packet grammar. One run may not cross a row boundary.
+// The same bounded parser is used for preflight and decode; -128 is a noop.
+pub class PackBitsReader{
+    At:int32;End:int32;Run:int32;LiteralAt:int32;Repeated:bool;Value:int32;
+    pub fn Reset(at:int32,count:int32){self.At=at;self.End=at+count;self.Run=0;self.LiteralAt=0;self.Repeated=false;self.Value=0;}
+    pub fn Next(raw:bytes,remaining:int32)->bool{
+        while(self.At<self.End&&raw[self.At]==128){self.At+=1;}
+        if(remaining<1||self.At>=self.End){return false;}const control=raw[self.At] as int32;self.At+=1;
+        if(control<128){
+            const count=control+1;if(count>remaining||count>self.End-self.At){return false;}
+            self.Run=count;self.Repeated=false;self.LiteralAt=self.At;self.At+=count;return true;
+        }
+        const count=257-control;if(count>remaining||self.At>=self.End){return false;}
+        self.Run=count;self.Repeated=true;self.Value=raw[self.At] as int32;self.At+=1;return true;
+    }
+    pub fn Byte(raw:bytes,index:int32)->int32{if(self.Repeated){return self.Value;}return raw[self.LiteralAt+index] as int32;}
+    pub fn Finish(raw:bytes)->bool{while(self.At<self.End&&raw[self.At]==128){self.At+=1;}return self.At==self.End;}
+    pub fn CheckRows(data:bytes,rowBytes:int32,rowCount:int32)->bool{
+        for y in 0..rowCount{var left=rowBytes;while(left>0){if(!self.Next(data,left)){return false;}left-=self.Run;}}
+        return self.Finish(data);
+    }
+}
+pub fn NewPackBits(at:int32,count:int32)->PackBitsReader{return new PackBitsReader{At:at,End:at+count,Run:0,LiteralAt:0,Repeated:false,Value:0};}

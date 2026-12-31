@@ -416,3 +416,9 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## WangImage v0.27.0 源码验证
 
 官方 Wang1.0.11 Mac ARM64 CWANG=0 strict617/30零诊断；51文件Source/WBC/native各268（804次真实运行），零失败/跳过/unsupported。汇总凭证 `9fadf743b9084189ccbf27fc88bc1c9b1927734c5128e30b0b01fee700c289f4`。仅新增显式选定ICONDIR type1 PNG/DIB32目录范围和导入，旧BMP/PNG不变；极小独立PNG/存储alpha DIB隐藏RGBA与Pillow13一致，分开的旧二值AND样本Wang与独立精确、Pillow全零alpha差异明确。无通用等价、自动选择、OS/大数据/实际设备/性能/外部运行时承诺。独立tag安装验证后稳定发版，旧v0.26不可变。
+
+## Photoshop PSD v1 存储合成图导入（开发）
+
+显式 `Image.DecodePsdCompositeRgba8(data,maxPixels,maxInputBytes)`，返回独立 top-down RGBA8、alpha255、尺寸及 Channels/Compression。仅PSD1保留6字节为零、8位RGB恰好3通道或灰度恰好1通道；不猜测alpha/辅助通道，无PSB/CMYK/ZIP。颜色模式段必须为空，资源及图层/蒙版段仅校验BE32外部范围后跳过，不解析内容或验证图层一致性/合成图新鲜度。压缩0为精确平面原始数据，压缩1为精确BE16逐通道逐行表，正长度且每行PackBits完整语法（字面/重复/空操作）在最终分配前验证。抽取原有TIFF唯一PackBits包解析权威，仅模块公开修饰改变，旧TIFF路径及拒绝码不变。尺寸1..16384，≤4,194,304像素、32MiB输入。无图层编辑/重算/ICC/色域/文件/设备/大数据或性能承诺。
+
+Adobe规范和独立原创微型struct/PackBits开发验证器 `scripts/PsdCompositeReference.py`。六个80/92/48/53/179/50B样本完整RGBA Wang与Pillow13均一致，固定开发FFmpeg前五一致，第六合法-128空操作特例明确拒绝exit69 “Invalid rle char”，不声称通用等价；无运行时外部依赖。官方Wang1.0.11 Mac ARM64 CWANG=0 strict622/32零诊断，新增8+旧TIFF/Image70项每种Source/WBC/native（234次真实运行），零失败/跳过/unsupported。凭证 `4fee816dec993fbaf5c8c73bf25e6f72138b7a76f9580d1bec14d52333bdf854`，独立参考 `a5cb09d0dacd422de01b39114430abaeee5a71a56c70e55215b6563d96d4f361`。旧v0.27不可变。

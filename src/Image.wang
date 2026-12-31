@@ -17,6 +17,7 @@ import "./Tiff.wang" as Tiff;
 import "./Radiance.wang" as Radiance;
 import "./Qoi.wang" as Qoi;
 import "./Ico.wang" as Ico;
+import "./Psd.wang" as Psd;
 import "./Apng.wang" as Apng;
 import "./WebpAnimation.wang" as WebpAnimation;
 
@@ -226,3 +227,6 @@ pub fn EncodeQoiRgba8(rgba:bytes,w:int32,h:int32,channels:int32,space:int32,maxP
 // Explicit ICO directory entry inspection and selected image decode.
 pub fn InspectIcoEntry(data:bytes,index:int32,maxEntries:int32,maxInputBytes:int32)->Ico.IcoEntry{return Ico.InspectIcoEntry(data,index,maxEntries,maxInputBytes);}
 pub fn DecodeIcoEntryRgba8(data:bytes,index:int32,maxEntries:int32,maxInputBytes:int32,maxPixels:int64,maxPngWork:int64)->Ico.IcoDecoded{return Ico.DecodeIcoEntryRgba8(data,index,maxEntries,maxInputBytes,maxPixels,maxPngWork);}
+
+// Explicit stored merged Photoshop PSD version1 RGB8/Gray8 raw or PackBits.
+pub fn DecodePsdCompositeRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32)->Psd.PsdDecoded{return Psd.DecodePsdCompositeRgba8(data,maxPixels,maxInputBytes);}
