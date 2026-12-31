@@ -458,3 +458,11 @@ Adobe规范和独立原创微型struct/PackBits开发验证器 `scripts/PsdCompo
 ## WangImage v0.31.0 精确源码验证
 
 官方 Wang1.0.11 Apple ARM64 CWANG=0 strict647/34 零诊断；56文件各308 Source/WBC/native（924实际），94源码测试闭包、lock/toolchain不变，aggregate `6aa3a66b844987f22e0ebf67eea32485d4923d6371b08aafcbd8577e784c3509`。仅显式 DDS 单层2D 压缩纹理 mip 导入，原始元数据/压缩块、全文件范围先验检查再独立选级复制。15微型容器、51负例，Pillow13四真实合成块预览精确，开发FFmpeg前三精确、BC7 DXGI98拒绝。无块解码/验证/GPU/物理/大数据/性能/外部运行时依赖。独立精确标签安装验证另计；原0.30不变。
+
+## 有界 KTX1 指定 mip 直接导入（开发）
+
+`Image.InspectKtx1(data,index,maxInputBytes,maxMipLevels,maxMetadataBytes)` 返回指定 mip 精确元数据（Data为空），`ReadKtx1Mip(data,index,maxInputBytes,maxMipLevels,maxMetadataBytes,maxOutputBytes)` 返回同一元数据及独立原始字节。显式零起始索引，全文件所有级 extent 先验检查，不自动选级。兼容 KTX1 大小端头部/每级 imageSize；支持单面单层2D，明确 mip1..14，不支持 array/cube/depth/mip0 自动生成。精确 GL compressed BC1 RGB/RGBA、BC2/3、BC7、ETC2 RGB8/ punchthrough/RGBA8 EAC、ASTC4×4 及相应 sRGB，或 tight RGBA8/SRGB8_ALPHA8 GL_UNSIGNED_BYTE，typeSize1 原字节保留含透明像素隐藏 RGB，无色彩/alpha 转换。共享 DDS 相同 ceil4×4/floor-halved 几何，旧 DDS 实际回归不变；每级精确 imageSize/EOF，尺寸≤8192、输入/选定输出≤64MiB，metadata≤64KiB/64个不同 ASCII key（1..63），零填充、未知 vendor value 仅按 extent 跳过，保留 KTX/ktx keys 除唯一精确 orientation S=r,T=d/u（可无末尾NUL）均拒绝。未声明 orientation 返回空字符串，不翻转。无 KTX2/Basis/转码/块内容验证/GPU/设备/运行时外部程序。
+
+独立 Python struct 20微型 LE/BE 容器（18个压缩块存储不透明见证+2个原始 RGBA）、40拒绝（含虚拟仅头）；7×5→3×2→1×1 共152B 偏移96/132/144、长度32/8/8。已有引擎 writer 采用 orientation count22 且末尾无NUL，规范明确不得要求 value NUL，亦测试标准23。实际当前公开 writer c20a8831 / TexturePack3147a8cf 的12文件精确独立获取，官方 Linux strict 在四个小写 import alias 处 E_MODULE_ALIAS_CASE，未运行 writer；5个拟定真实 writer 见证明确暂停，保留原拒绝 `4693d04e15eb69579266a2d70925407f5f8a4bb3b2e58c6bd662a085b5130ad1`、诊断 `798bc4f5f27862b9232ad5dfbbf3fb647e23815c114f33d24dc1b0338d504865`，不声称引擎实际输出通过或已解码块。
+
+实际官方 Wang1.0.11 Linux x64 stock musl CWANG=0 strict656/36 零诊断，新增22+原 DDS17/Image2 各 Source/WBC/native（123实际），affected `c58eea42b3b23df4f8553d69ebf2dc59d4a57ebf517dbd216e9a3e76e1c48fc5`，独立 `548c4ce390f4154ef149d00322260d286af4bab2a4dc6fe6ada7f326d35b7099`，综合证据 `4e132cd406eb964d64d1ac2918b6a5ad953c07b32aa1784172ef7f6d06290b88`。不声称 Mac/全平台/物理/大数据/性能。旧 v0.31 不变。

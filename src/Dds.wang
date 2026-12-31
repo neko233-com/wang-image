@@ -1,6 +1,7 @@
 // DDS compressed single 2D surface, exact declared block payloads only.
 // No block content validation, decode, transfer conversion or device effects.
 import Binary;
+import "./TextureMipLayout.wang" as TextureMipLayout;
 pub class DdsMip{
     Ok:bool;Error:string;Data:bytes;
     Width:int32;Height:int32;MipLevels:int32;MipIndex:int32;
@@ -11,7 +12,6 @@ fn Bad(code:string)->DdsMip{
     return new DdsMip{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,MipLevels:0,MipIndex:0,MipWidth:0,MipHeight:0,Offset:0,Length:0,FourCc:0,DxgiFormat:0,AlphaMode: -1,BlockBytes:0};
 }
 fn U32(data:bytes,p:int32)->int64{return Binary.read_le(data,p,4);}
-fn Size(w:int64,h:int64,block:int64)->int64{return ((w+3)/4)*((h+3)/4)*block;}
 fn BlockBytes(dxgi:int64)->int64{
     if(dxgi==71||dxgi==72||dxgi==80||dxgi==81){return 8;}
     if(dxgi==74||dxgi==75||dxgi==77||dxgi==78||dxgi==83||dxgi==84||dxgi==98||dxgi==99){return 16;}
@@ -40,16 +40,16 @@ fn Parse(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32)->DdsMip{
         dxgi=U32(data,128);block=BlockBytes(dxgi);alpha=U32(data,144);start=148;
         if(block==0||U32(data,132)!=3||U32(data,136)!=0||U32(data,140)!=1||alpha>4){return Bad("Dx10Profile");}
     }else{return Bad("FourCc");}
-    if(U32(data,20)!=Size(w,h,block)){return Bad("TopLinearSize");}
+    if(U32(data,20)!=TextureMipLayout.BlockBytes4x4(w,h,block)){return Bad("TopLinearSize");}
     var mw=w;var mh=h;var at=start;var selectedOffset:int64=0;var selectedLength:int64=0;
     var selectedW:int64=0;var selectedH:int64=0;
     for i in 0..(levels as int32){
-        const length=Size(mw,mh,block);
+        const length=TextureMipLayout.BlockBytes4x4(mw,mh,block);
         if(at>data.Len() as int64||length>data.Len() as int64-at){return Bad("PayloadExtent");}
         if(i==index){selectedOffset=at;selectedLength=length;selectedW=mw;selectedH=mh;}
         at+=length;
         if(i+1<levels as int32&&mw==1&&mh==1){return Bad("MipGeometry");}
-        if(mw>1){mw/=2;}if(mh>1){mh/=2;}
+        mw=TextureMipLayout.NextDimension(mw);mh=TextureMipLayout.NextDimension(mh);
     }
     if(at!=data.Len() as int64){return Bad("PayloadExtent");}
     return new DdsMip{Ok:true,Error:"",Data:Bytes.New(0),Width:w as int32,Height:h as int32,MipLevels:levels as int32,MipIndex:index,MipWidth:selectedW as int32,MipHeight:selectedH as int32,Offset:selectedOffset as int32,Length:selectedLength as int32,FourCc:fourcc,DxgiFormat:dxgi as int32,AlphaMode:alpha as int32,BlockBytes:block as int32};

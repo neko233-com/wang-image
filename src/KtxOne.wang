@@ -1,0 +1,82 @@
+// Bounded KTX 1.1 identifier / KTX 1.0 container, single 2D surface.
+// Exact selected stored bytes. No block decoding, flip, conversion or device effects.
+import Binary;
+import "./TextureMipLayout.wang" as TextureMipLayout;
+pub class KtxMip{
+    Ok:bool;Error:string;Data:bytes;
+    Width:int32;Height:int32;MipLevels:int32;MipIndex:int32;
+    MipWidth:int32;MipHeight:int32;Offset:int32;Length:int32;
+    GlType:int32;GlTypeSize:int32;GlFormat:int32;GlInternalFormat:int32;GlBaseInternalFormat:int32;
+    BlockBytes:int32;LittleEndian:bool;Orientation:string;
+}
+fn Bad(code:string)->KtxMip{
+    return new KtxMip{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,MipLevels:0,MipIndex:0,MipWidth:0,MipHeight:0,Offset:0,Length:0,GlType:0,GlTypeSize:0,GlFormat:0,GlInternalFormat:0,GlBaseInternalFormat:0,BlockBytes:0,LittleEndian:false,Orientation:""};
+}
+fn U32(data:bytes,p:int32,little:bool)->int64{
+    if(little){return Binary.read_le(data,p,4);}return Binary.read_be(data,p,4);
+}
+// Explicit GL enum pairs, base RGB only for opaque RGB formats.
+fn FormatBlock(kind:int64,base:int64)->int64{
+    if(base==0x1907){
+        if(kind==0x83f0||kind==0x8c4c||kind==0x9274||kind==0x9275){return 8;}
+    }
+    if(base==0x1908){
+        if(kind==0x83f1||kind==0x8c4d||kind==0x9276||kind==0x9277){return 8;}
+        if(kind==0x83f2||kind==0x83f3||kind==0x8c4e||kind==0x8c4f||kind==0x9278||kind==0x9279||kind==0x8e8c||kind==0x8e8d||kind==0x93b0||kind==0x93d0){return 16;}
+    }
+    return 0;
+}
+fn Parse(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxMetadataBytes:int32)->KtxMip{
+    if(maxInputBytes<64||maxInputBytes>67108864||maxMipLevels<1||maxMipLevels>14||maxMetadataBytes<0||maxMetadataBytes>65536||index<0||data.Len()<64||data.Len()>maxInputBytes){return Bad("InvalidLimitOrExtent");}
+    if(Binary.read_le(data,0,4)!=0x58544bab||Binary.read_le(data,4,4)!=0xbb313120||Binary.read_le(data,8,4)!=0x0a1a0a0d){return Bad("Identifier");}
+    const endian=Binary.read_le(data,12,4);if(endian!=0x04030201&&endian!=0x01020304){return Bad("Endian");}const little=endian==0x04030201;
+    const kind=U32(data,28,little);const base=U32(data,32,little);const ty=U32(data,16,little);const typeSize=U32(data,20,little);const format=U32(data,24,little);
+    const w=U32(data,36,little);const h=U32(data,40,little);const levels=U32(data,56,little);const kv=U32(data,60,little);
+    if(w<1||w>8192||h<1||h>8192||U32(data,44,little)!=0||U32(data,48,little)!=0||U32(data,52,little)!=1){return Bad("SurfaceProfile");}
+    if(levels<1||levels>maxMipLevels as int64||index as int64>=levels){return Bad("MipLimitOrIndex");}
+    if(typeSize!=1){return Bad("TypeSize");}
+    var block:int64=0;
+    if(ty==0&&format==0){block=FormatBlock(kind,base);if(block==0){return Bad("CompressedFormat");}}
+    else if(ty!=0x1401||format!=0x1908||base!=0x1908||(kind!=0x8058&&kind!=0x8c43)){return Bad("RawFormat");}
+    if(kv>maxMetadataBytes as int64||kv%4!=0||kv>data.Len() as int64-64){return Bad("MetadataExtent");}
+    const end=64+kv as int32;var p:int32=64;var orientation="";const keys:List<string> =List.New();
+    while(p<end){
+        if(keys.Len()>=64||p>end-4){return Bad("MetadataLimit");}
+        const n=U32(data,p,little);p+=4;if(n<2||n>end as int64-p as int64){return Bad("MetadataEntry");}
+        const stop=p+n as int32;var k=p;
+        while(k<stop&&k-p<=63&&data[k]!=0){
+            if(data[k]<32||data[k]>126){return Bad("MetadataKey");}k+=1;
+        }
+        if(k==p||k>=stop||k-p>63||data[k]!=0){return Bad("MetadataKey");}
+        const key=data.Slice(p,k).AsString();for i in 0..keys.Len(){if(keys.Get(i)==key){return Bad("DuplicateMetadata");}}keys.Push(key);
+        if(key=="KTXorientation"){
+            const start=k+1;const count=stop-start;
+            if(count!=7&&count!=8){return Bad("Orientation");}
+            if(count==8&&data[stop-1]!=0){return Bad("Orientation");}
+            if(data[start]!=83||data[start+1]!=61||data[start+2]!=114||data[start+3]!=44||data[start+4]!=84||data[start+5]!=61){return Bad("Orientation");}
+            if(data[start+6]==100){orientation="S=r,T=d";}else if(data[start+6]==117){orientation="S=r,T=u";}else{return Bad("Orientation");}
+        }else if(key.StartsWith("KTX")||key.StartsWith("ktx")){return Bad("ReservedMetadata");}
+        const pad=(4-(n as int32)%4)%4;p=stop;
+        if(p>end-pad){return Bad("MetadataExtent");}
+        for i in 0..pad{if(data[p+i]!=0){return Bad("MetadataPadding");}}p+=pad;
+    }
+    var at=end as int64;var mw=w;var mh=h;var selectedOffset:int64=0;var selectedLength:int64=0;var selectedW:int64=0;var selectedH:int64=0;
+    for i in 0..(levels as int32){
+        var size=mw*mh*4;if(block!=0){size=TextureMipLayout.BlockBytes4x4(mw,mh,block);}
+        if(at>data.Len() as int64-4||U32(data,at as int32,little)!=size){return Bad("ImageSize");}at+=4;
+        if(size>data.Len() as int64-at){return Bad("PayloadExtent");}
+        if(i==index){selectedOffset=at;selectedLength=size;selectedW=mw;selectedH=mh;}
+        at+=size; // Every admitted layout is naturally four-byte aligned.
+        if(i+1<levels as int32&&mw==1&&mh==1){return Bad("MipGeometry");}
+        mw=TextureMipLayout.NextDimension(mw);mh=TextureMipLayout.NextDimension(mh);
+    }
+    if(at!=data.Len() as int64){return Bad("PayloadExtent");}
+    return new KtxMip{Ok:true,Error:"",Data:Bytes.New(0),Width:w as int32,Height:h as int32,MipLevels:levels as int32,MipIndex:index,MipWidth:selectedW as int32,MipHeight:selectedH as int32,Offset:selectedOffset as int32,Length:selectedLength as int32,GlType:ty as int32,GlTypeSize:1,GlFormat:format as int32,GlInternalFormat:kind as int32,GlBaseInternalFormat:base as int32,BlockBytes:block as int32,LittleEndian:little,Orientation:orientation};
+}
+pub fn InspectKtx1(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxMetadataBytes:int32)->KtxMip{return Parse(data,index,maxInputBytes,maxMipLevels,maxMetadataBytes);}
+pub fn ReadKtx1Mip(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxMetadataBytes:int32,maxOutputBytes:int32)->KtxMip{
+    if(maxOutputBytes<1||maxOutputBytes>67108864){return Bad("OutputLimit");}
+    const info=Parse(data,index,maxInputBytes,maxMipLevels,maxMetadataBytes);if(!info.Ok){return info;}
+    if(info.Length>maxOutputBytes){return Bad("OutputLimit");}
+    const out=Bytes.New(info.Length);for i in 0..info.Length{out[i]=data[info.Offset+i];}info.Data=out;return info;
+}
