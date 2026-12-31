@@ -1,0 +1,4 @@
+// RFC 9649 VP8L length/distance prefix scalar authority.
+pub fn Extra(code:int32)->int32{if(code<0||code>39){return -1;}if(code<4){return 0;}return (code-2)/2;}
+pub fn Base(code:int32)->int32{const e=Extra(code);if(e<0){return -1;}if(code<4){return code+1;}var scale:int32=1;for i in 0..e{scale*=2;}return (2+code%2)*scale+1;}
+pub fn Symbol(value:int32)->int32{if(value<1){return -1;}var base:int32=1;var span:int32=1;for c in 0..40{if(c>=4&&c%2==0){span*=2;}if(value-base<span){return c;}base+=span;}return -1;}

@@ -342,3 +342,9 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## v0.20.0 源码验证
 
 官方 Wang1.0.11 Mac ARM64 CWANG=0，strict550/26 零诊断；44 个测试文件，Source/WBC/native 各233（实际699次），无失败、跳过或不支持。精确聚合 SHA256 `69d37de163e3f727af616c68bd671469cdb2a6c851ff9238eeeaafe5bf89816e`。仅新增上述有界 TIFF6 LZW compression5 解码，保留 GIF late-width 和既有 TIFF 线格式及范围；不含 TIFF LZW 编码、通用 TIFF、外部运行时编解码器、硬件或性能承诺。独立精确标签安装是单独发布门槛，历史 v0.19.0 不变。
+
+### 显式压缩静态 VP8L（v0.20.0 后开发）
+
+`Image.EncodeWebpCompressedRgba8` 独立无损静态 RGBA8：固定完整 canonical G 和 distance 树、既有 RGB/A 树，65536 槽最近位置哈希并核对完整 RGBA，贪心3..4096像素、距离≤32768，标准直接距离120+distance。保留隐藏RGB及原 literal/动画精确线格式；不隐式量化、不使用变换/缓存/自适应树、不回退。先精确计数再分配有填充的 RIFF，逐遍262144字节哈希表、无 token 历史；像素≤4M、输出≤32MiB、工作量上限2b，预检查300000+384*pixels 为抽象单位而非耗时/RSS。调用期间借用输入不修改。
+
+官方 Wang1.0.11 Mac ARM64 CWANG=0 strict562/27 零诊断，新增6+旧43各 Source/WBC/native（147次）实际全通过。收据 `e90b07392be00a9ed2ed99cfd9b97ee5eb13c37bb927edafb7609d24474b33b8`。独立开发 Python bitwire 与 Pillow/libwebp、固定 FFmpeg 四份完整 RGBA（含隐藏值）精确；压缩/原 literal 192/182、216/370、198/17078、802/790 字节，仅小样本，最后一例反而增大；4096重叠及哈希碰撞控制。实际最大原始输入16900字节，参考哈希 `f79469920f164ef969162ef015c64c8be77a977eb90626ee779a6d74b07b7add`。无通用编解码、性能/硬件或外部运行时承诺，历史 v0.20.0 不变。

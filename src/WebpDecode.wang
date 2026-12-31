@@ -1,5 +1,6 @@
 // Independent bounded RFC9649 lossless entropy/LZ/cache decoder.
 // Simple VP8L container; bounded four inverse transforms and spatial groups.
+import "./WebpPrefix.wang" as WebpPrefix;
 pub class WebpDecoded{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;HasAlpha:bool;}
 fn Bad(code:string)->WebpDecoded{return new WebpDecoded{Ok:false,Error:code,Data:Bytes.New(0),Width:0,Height:0,HasAlpha:false};}
 fn Pow(n:int32)->int64{var v:int64=1;for i in 0..n{v*=2;}return v;}
@@ -40,7 +41,7 @@ class Reader{
     }
     pub fn Prefix(raw:bytes,code:int32)->int32{
         if(code<0||code>39){self.Ok=false;return 0;}
-        if(code<4){return code+1;}const extra=(code-2)/2;return ((2+code%2)*Pow(extra)) as int32+self.Read(raw,extra)+1;
+        if(code<4){return WebpPrefix.Base(code);}return WebpPrefix.Base(code)+self.Read(raw,WebpPrefix.Extra(code));
     }
 }
 fn Tree(raw:bytes,r:Reader,size:int32)->Huff{
