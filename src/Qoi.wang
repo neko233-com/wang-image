@@ -1,0 +1,104 @@
+// Original bounded QOI 1.0 lossless RGB/RGBA byte codec.
+// Metadata is descriptive; straight alpha and hidden RGB remain exact.
+import Binary;
+pub class QoiImage{Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;Channels:int32;ColorSpace:int32;}
+fn Bad(e:string)->QoiImage{return new QoiImage{Ok:false,Error:e,Data:Bytes.New(0),Width:0,Height:0,Channels:0,ColorSpace:0};}
+fn R(v:int64)->int32{return (v/16777216) as int32;}
+fn G(v:int64)->int32{return (v/65536%256) as int32;}
+fn B(v:int64)->int32{return (v/256%256) as int32;}
+fn A(v:int64)->int32{return (v%256) as int32;}
+fn Color(r:int32,g:int32,b:int32,a:int32)->int64{return (r as int64)*16777216+(g as int64)*65536+(b as int64)*256+a as int64;}
+fn Wrap(v:int32)->int32{return (v+256)%256;}
+fn Delta(a:int32,b:int32)->int32{return (a-b+384)%256-128;}
+// One shared hash/cache update, including initial opaque-black runs.
+fn Hash(v:int64)->int32{return (3*R(v)+5*G(v)+7*B(v)+11*A(v))%64;}
+fn CachePut(cache:bytes,v:int64){Binary.write_be(cache,Hash(v)*4,4,v);}
+fn CacheGet(cache:bytes,i:int32)->int64{return Binary.read_be(cache,i*4,4);}
+fn EndMarker(data:bytes)->bool{
+    const at=data.Len()-8;if(at<14){return false;}
+    for i in 0..7{if(data[at+i]!=0){return false;}}return data[at+7]==1;
+}
+class DecodePass{Ok:bool;Data:bytes;}
+fn BadPass()->DecodePass{return new DecodePass{Ok:false,Data:Bytes.New(0)};}
+fn ReadPixels(data:bytes,pixels:int32,channels:int32,materialize:bool)->DecodePass{
+    const end=data.Len()-8;var at:int32=14;var pos:int32=0;var prev:int64=255;var lastIndex:int32= -1;
+    const cache=Bytes.New(256);var out=Bytes.New(0);if(materialize){out=Bytes.New(pixels*4);}
+    while(pos<pixels){
+        if(at>=end){return BadPass();}const code=data[at] as int32;at+=1;
+        var value=prev;var count:int32=1;var index:int32= -1;
+        if(code==254){
+            if(at>end-3){return BadPass();}value=Color(data[at] as int32,data[at+1] as int32,data[at+2] as int32,A(prev));at+=3;
+        }else if(code==255){
+            if(at>end-4){return BadPass();}value=Binary.read_be(data,at,4);at+=4;
+        }else if(code<64){
+            if(lastIndex==code){return BadPass();}index=code;value=CacheGet(cache,code);
+        }else if(code<128){
+            value=Color(Wrap(R(prev)+(code/16%4)-2),Wrap(G(prev)+(code/4%4)-2),Wrap(B(prev)+(code%4)-2),A(prev));
+        }else if(code<192){
+            if(at>=end){return BadPass();}const tail=data[at] as int32;at+=1;const dg=code%64-32;
+            value=Color(Wrap(R(prev)+dg+tail/16-8),Wrap(G(prev)+dg),Wrap(B(prev)+dg+tail%16-8),A(prev));
+        }else{
+            count=code-192+1;
+        }
+        if(count>pixels-pos||(channels==3&&A(value)!=255)){return BadPass();}
+        CachePut(cache,value);prev=value;lastIndex=index;
+        if(materialize){for i in 0..count{Binary.write_be(out,(pos+i)*4,4,value);}}
+        pos+=count;
+    }
+    if(at!=end){return BadPass();}
+    return new DecodePass{Ok:true,Data:out};
+}
+pub fn DecodeQoiRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32)->QoiImage{
+    if(maxPixels<1||maxPixels>4194304||maxInputBytes<22||maxInputBytes>33554432||data.Len()<23||data.Len()>maxInputBytes){return Bad("InvalidLimitOrExtent");}
+    if(Binary.read_be(data,0,4)!=0x716f6966||!EndMarker(data)){return Bad("HeaderOrEnd");}
+    const w=Binary.read_be(data,4,4);const h=Binary.read_be(data,8,4);const channels=data[12] as int32;const space=data[13] as int32;
+    if(w<1||w>16384||h<1||h>16384||w*h>maxPixels||(channels!=3&&channels!=4)||space>1){return Bad("GeometryOrMetadata");}
+    const pixels=(w*h) as int32;
+    const checked=ReadPixels(data,pixels,channels,false);if(!checked.Ok){return Bad("PacketExtentOrProfile");}
+    const decoded=ReadPixels(data,pixels,channels,true);if(!decoded.Ok||decoded.Data.Len()!=pixels*4){return Bad("PacketExtentOrProfile");}
+    return new QoiImage{Ok:true,Error:"",Data:decoded.Data,Width:w as int32,Height:h as int32,Channels:channels,ColorSpace:space};
+}
+class EncodePass{Ok:bool;Length:int32;Data:bytes;}
+fn BadEncode()->EncodePass{return new EncodePass{Ok:false,Length:0,Data:Bytes.New(0)};}
+// The identical deterministic choice path plans exact bytes and emits them.
+// Scope: runs → hash hit → wrapped diff → wrapped luma → RGB/RGBA.
+fn EncodePixels(rgba:bytes,w:int32,h:int32,channels:int32,space:int32,cap:int32,emit:bool)->EncodePass{
+    const pixels=w*h;const cache=Bytes.New(256);var prev:int64=255;var pos:int32=0;var at:int32=14;
+    var out=Bytes.New(0);if(emit){out=Bytes.New(cap);Binary.write_be(out,0,4,0x716f6966);Binary.write_be(out,4,4,w as int64);Binary.write_be(out,8,4,h as int64);out[12]=channels;out[13]=space;out[cap-1]=1;}
+    while(pos<pixels){
+        const v=Binary.read_be(rgba,pos*4,4);if(channels==3&&A(v)!=255){return BadEncode();}
+        var n:int32=1;var size:int32=1;var code:int32=0;var tail:int32=0;
+        if(v==prev){
+            while(n<62&&n<pixels-pos&&Binary.read_be(rgba,(pos+n)*4,4)==v){n+=1;}
+            code=192+n-1;
+        }else{
+            const index=Hash(v);
+            if(CacheGet(cache,index)==v){code=index;}
+            else if(A(v)==A(prev)){
+                const dr=Delta(R(v),R(prev));const dg=Delta(G(v),G(prev));const db=Delta(B(v),B(prev));
+                if(dr>= -2&&dr<=1&&dg>= -2&&dg<=1&&db>= -2&&db<=1){code=64+(dr+2)*16+(dg+2)*4+db+2;}
+                else if(dg>= -32&&dg<=31&&dr-dg>= -8&&dr-dg<=7&&db-dg>= -8&&db-dg<=7){code=128+dg+32;tail=(dr-dg+8)*16+db-dg+8;size=2;}
+                else{code=254;size=4;}
+            }else{code=255;size=5;}
+        }
+        if(size>cap-8-at){return BadEncode();}
+        if(emit){out[at]=code;
+            if(size==2){out[at+1]=tail;}
+            else if(size==4){out[at+1]=R(v);out[at+2]=G(v);out[at+3]=B(v);}
+            else if(size==5){Binary.write_be(out,at+1,4,v);}
+        }
+        // Encoder does not warm the table on a RUN, matching the reference policy.
+        // Decoder still records every seen pixel, including initial black.
+        if(v!=prev){CachePut(cache,v);}prev=v;pos+=n;at+=size;
+    }
+    if(emit&&at+8!=cap){return BadEncode();}
+    return new EncodePass{Ok:true,Length:at+8,Data:out};
+}
+pub fn EncodeQoiRgba8(rgba:bytes,w:int32,h:int32,channels:int32,space:int32,maxPixels:int64,maxOutputBytes:int32)->QoiImage{
+    if(w<1||w>16384||h<1||h>16384||(channels!=3&&channels!=4)||(space!=0&&space!=1)||maxPixels<1||maxPixels>4194304||maxOutputBytes<23||maxOutputBytes>33554432){return Bad("InvalidLimitOrMetadata");}
+    const pixels=(w as int64)*(h as int64);if(pixels>maxPixels||rgba.Len() as int64!=pixels*4){return Bad("PixelOrExtent");}
+    const plan=EncodePixels(rgba,w,h,channels,space,maxOutputBytes,false);
+    if(!plan.Ok||plan.Length<23||plan.Length as int64>22+5*pixels){return Bad("OutputLimitOrAlpha");}
+    const encoded=EncodePixels(rgba,w,h,channels,space,plan.Length,true);if(!encoded.Ok||encoded.Data.Len()!=plan.Length){return Bad("OutputLimitOrAlpha");}
+    return new QoiImage{Ok:true,Error:"",Data:encoded.Data,Width:w,Height:h,Channels:channels,ColorSpace:space};
+}

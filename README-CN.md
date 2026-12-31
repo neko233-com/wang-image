@@ -394,3 +394,9 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## WangImage v0.25.0 源码验证
 
 官方 Wang1.0.11 Mac ARM64 CWANG=0 strict589/28零诊断；49文件，Source/WBC/native各258（774次真实运行），零失败/跳过/unsupported。汇总凭证 `c60967553840a1e60804a9cb440c00cb4bc668deeb9090ea8a252f16cc2eccdc`。仅新增显式现代Radiance RGBE导入和单独选择的精确Radiance中点RGB binary32 LE转换；两个独立极小样本，开发者FFmpeg下端点约定差异已披露。无隐式色彩/曝光、旧版本/通用HDR、GPU/渲染器/设备/大文件/性能/外部运行时承诺。稳定源码发行前需独立精确tag安装验证，旧v0.24.0不可变。
+
+## 显式有界 QOI1.0 无损RGB/RGBA交换（开发源码）
+
+`Image.DecodeQoiRgba8` 与 `Image.EncodeQoiRgba8` 支持六种opcode、mod256差分、64项零初始化cache、初始不透明黑、run1..62，严格14B头/8B尾/像素数/无额外尾部。独立紧密straight RGBA8保留隐藏RGB；channels3/4、colorspace0/1仅描述，channels3输入/输出必须实际不透明；无隐式转换。宽高1..16384，≤4,194,304像素/32MiB输入输出。解码预检后分配；编码确定性RUN→INDEX→DIFF→LUMA→RGB/RGBA，精确双遍规划≤22+5*像素，无回退。严格拒绝相邻同index。参考编码器不以RUN填充cache，解码器记录每个看到的像素，含初始不透明黑run。
+
+官方 Wang1.0.11 Mac ARM64 CWANG=0 strict609/29零诊断，新增5+旧5个Image/transform每种Source/WBC/native（30次真实运行），凭证 `f44fd850d3e62a8dc00b475ba71fc0f92e5a6cdf9715901cda84ef57c47b3f40`。独立tuple/手写包全六opcode、小样本57B/564RGBA、36B/276RGBA、手写39B和初始run cache25B。修正编码器及39B手写包Pillow13/FFmpeg全RGBA一致；独立初始RUN→零表INDEX→index53规范样本Wang/FFmpeg精确第三像素不透明黑，Pillow13第三alpha0（RUN未更新cache），明确记录单例差异，不声称通用等价性。首次开发oracle在编译/测试前失败、原日志保留，只修正编码RUN cache策略，解码不变并添加样本；参考 `3cee1a54dadf983d3eb4d3119a507c10c70b25e7aee764ef4571423f7645874d`。无色域/透明转换、通用损坏兼容、性能/大文件/设备或运行时外部工具承诺。旧v0.25不可变。
