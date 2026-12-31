@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.21.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.22.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -189,3 +189,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 - v0.21.0 exact Wang1.0.11 Mac ARM64 CWANG=0 strict562/27 zero, 45 files239 each Source/WBC/native (717 actual), aggregate `0535dd1c742bf543608aaa38c37b1edb2849ad14924021e7a28fd8a164830c6c`, no failure/skip/unsupported. Only opt-in still fixed-tree greedy VP8L lossless, old still/animation literal bytes retained; tiny compressed/literal includes expansion, no typical quality/performance/hardware. Independent tag-installed separate. Prior0.20 immutable.
 
 - Development `Image.NewWebpCompressedAnimationWriter` explicit full-canvas SOURCE/no-dispose compressed lossless VP8L using sole still codec and shared exact ANMF mux incl odd inner zero pad, actual frame alpha OR and preserved BGRA/delay/loop. Caller cap≤32MiB, reserve future min204/frame and work; retry before progress, finish exact used detached RIFF, no raw frame history. Prior literal still/animation exact bytes/work. Actual new4+old49 each3 strict569/27 zero, receipt `374101a23d3d1ca652d5206d1ec3fd082ed65f6bdf8e630cfeb652cb1a8b5a2c`, tiny mixed874/1190 and retry688, opaque248, Pillow full animation RGBA incl hidden/timing and extracted webpmux+FFmpeg full RGBA. No typical ratio/performance/physical or external runtime. v0.21 immutable.
+
+- v0.22.0 official Wang1.0.11 Mac ARM64 CWANG=0 strict569/27 zero, 46 files243 each three modes (729 actual), aggregate `67f2f381006a810dfe23f08d0bbe5539bc56796082376e2509e09572ca242e54`, no fail/skip/unsupported. Only explicit compressed full-canvas SOURCE/no-dispose VP8L animation, prior literal exact. Tiny874/1190 evidence with complete hidden RGBA/timing; no typical ratio/quality/playback/hardware. Independent exact installed separate; prior0.21 immutable.
