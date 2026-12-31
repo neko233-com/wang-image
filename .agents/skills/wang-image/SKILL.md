@@ -8,7 +8,7 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 
 Use the exact package API, not a guessed standard-library equivalent.
 
-- Package: `wang-image`, manifest version `0.23.0`, entry `src/Image.wang`.
+- Package: `wang-image`, manifest version `0.24.0`, entry `src/Image.wang`.
 - Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
@@ -197,3 +197,5 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 - v0.23.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict572/27 zero, 47 files249 each three modes (747 actual), aggregate `2bb462ab2adfbe48684ee3864777f1deb57cfe2994941f0e25a685f18b07c199`, no failure/skip/unsupported. Only explicit Exif-only centered SOF0 422/420, raw orientation unchanged; older JFIF/progressive exact. Tiny same own JFIF/Exif and independent decoder per-fixture metrics, no general parity/quality/camera/performance. Independent exact tagged consumer separate; prior0.22 immutable.
 
 - Development `Image.DecodeTiffRawTiles` compression1/predictor1 and `Image.DecodeTiffDeflateTiles` compression8/predictor1/2 explicit TIFF6 chunky8 gray/RGB/unassociated RGBA full tiles with same IFD/range/row/stock Zlib authority. Tile multiples16, ordered disjoint ranges, no strip mix, full padded extent then visible crop, orientation raw; visible/per tile4M, cumulative padded8M, ≤4096 tiles/32MiB, conservative work preflight, old strips exact. Actual5+63 each3 strict576/27 receipt `a68d5894e589ba76d454fc1c5bf9cc717980412b05097457fcb54f132bd47b34`, four tiny complete visible RGBA exact independent and Pillow/libtiff including hidden, FFmpeg exit0/length correct but all four pixel outputs different, no parity claim. No other codecs/encoder/general TIFF/sparse/pyramid/large/physical/perf/external runtime. Prior0.23 immutable.
+
+- v0.24.0 exact official Wang1.0.11 Mac ARM64 CWANG=0 strict576/27 zero, 48 files254 each three modes (762 actual), aggregate `b3937edd182f871413c5ffd86c31054053cedfcaae165e5499440c37f62c59eb`, no failures/skips/unsupported. Explicit TIFF6 raw/Deflate full padded tiles and visible crop only, prior strips unchanged, Wang/Pillow/libtiff exact tiny independent outputs, pinned FFmpeg difference explicitly recorded. No broad/large/physical/perf or external runtime. Independent exact tagged consumer separate; prior0.23 immutable.
