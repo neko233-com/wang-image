@@ -436,3 +436,9 @@ Adobe规范和独立原创微型struct/PackBits开发验证器 `scripts/PsdCompo
 ## WangImage v0.29.0 源码验证
 
 官方Wang1.0.11 Mac ARM64 CWANG=0 strict630/32零诊断，54文件Source/WBC/native各284（852次真实运行），零失败/跳过/unsupported；90源码/测试文件及lock/toolchain不变。汇总凭证 `5f099e4d3f07b4a58c38c7f84f0ceb1c90cbb7d38e7b1e90edc085925e4101de`。仅新增显式可复用静态裁剪RGBA8合成画布，累计触及/次数上限，复用唯一PaintPixel/ImageColor，静态与动画互斥且原Apply/处置保持。极小Fraction/Decimal逐次精确码值/linear和隐藏alpha，256项sRGB Q16一致，按需独立快照及拒绝重试。无图集排版/GPU/性能/大数据/设备/零拷贝。独立tag安装验证后发版，旧v0.28不可变。
+
+## OpenEXR v2 有界扫描线原始样本导入（开发）
+
+`Image.DecodeOpenExrChannelBits(data,maxPixels,maxInputBytes,maxOutputBytes,maxChunks,maxChunkWork,maxTotalWork)` 返回独立top-down RGB或RGBA交错小端原始样本位、尺寸/Channels/SampleType（1 HALF16、2 FLOAT32）/Compression（0 raw、2 ZIPS、3 ZIP），不转换IEEE754或解释alpha关联、色彩、显示。明确v2 flags0单part increasing-Y、B/G/R或A/B/G/R排序、统一类型和采样1、零起点相同data/displayWindow、默认屏幕/纵横比。名称≤31、最多64属性/64KiB头，重复拒绝，额外属性仅校验外部范围而非解析，part/tile等拒绝。精确有序连续64位偏移（有限输入高32为0）、行块1或16及最后短块，完整范围/输出/工作量在分配前检查。ZIPS/ZIP等长按规范为原始数据，小于则唯一既有stock Zlib精确解码、字节预测模256及奇偶直接交错，无隐式fallback。每边1..16384、≤4M像素/32MiB输入/64MiB输出/最多16384块，工作量保守计数非时间。无multipart/deep/tile/混合样本类型/子采样/PIZ/DWA/色彩/GPU/物理大图承诺。
+
+独立struct/zlib五个419/427/386/421/363B微型样本原始位完全一致，HALF有符号零、亚正常、Inf/NaN位不转换；ZIP16完整块23B对原始288及最后存储18B，ZIPS两块32/26B对原始512各。固定开发FFmpeg两个有限FLOAT32样本原生转换平面完全一致；HALF明确float输出差异，另对两个旧有限样本做独立位/行/ZIP诊断（`9a7abd1eaf1706d9bee6f7e46f440f0875ccf9a791afaa767d1d071e4ff7f453`）：手工IEEE754 widening与Python struct一致，FFmpeg原生gbrpf16le完整36/306B均精确，显式请求gbrpf32le则14/18及105/153样本不同，例如−0.25→0、4→1、0.5→0.49988556，原先输出SHA复现。仅开发工具转换路径差异，不声称一般原因/广泛等价，产品不转换；非有限位样本不作外部数值比较。官方Wang1.0.11 Mac ARM64 CWANG=0 strict638/33零诊断，新增7+旧Image2每种Source/WBC/native（27次真实运行），29错误控制及预算/重试/独立所有权。凭证 `01098203af702908e4578ec8b4b9acc4fadbba228bd224e4c4a4551ab8e0e9de`，独立参考 `c7262de89a301e16018e9f3c20134128aa5d5c2d27da676315c64a934d498a78`；诊断未重复Wang运行。无外部运行时依赖，旧v0.29不可变。

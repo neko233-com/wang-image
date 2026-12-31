@@ -1,0 +1,1351 @@
+{
+  "fixtures": [
+    {
+      "chunks": [
+        {
+          "raw": 18,
+          "raw_sha256": "b484f5b9b451861189454f2194ed537e1f9fb6ae9265d3b52273980f80f750b2",
+          "rows": 1,
+          "stored": 18,
+          "y": 0
+        },
+        {
+          "raw": 18,
+          "raw_sha256": "58e22bc2a523e15f49caceb8972f5befa041058ba6d3898f4587fe50a4a9dec8",
+          "rows": 1,
+          "stored": 18,
+          "y": 1
+        }
+      ],
+      "decoded_raw_bits_sha256": "d02ce0970bd7b864f0ef4c1bdc62778e3a4de9c5f80840552b598571c6e1efcd",
+      "expected_half_planar_sha256": "162d315624f2523133f1c5b1dc07838b093868656ee6d9e9f597ca97ba4761c2",
+      "h": 2,
+      "manual_expected_planar_float_sha256": "bb7e1dfe4ac06c511e821a371d2a47ce96125ab20d1f2a4f455689de1fc7a412",
+      "name": "HalfRaw",
+      "observed": {
+        "float32": {
+          "bytes": 72,
+          "diff": [
+            {
+              "actual": 0.49988555908203125,
+              "actual_bits": "3efff100",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "actual": 0.9999542236328125,
+              "actual_bits": "3f7ffd00",
+              "channel": "G",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 0
+            },
+            {
+              "actual": 6.103608757257462e-05,
+              "actual_bits": "38800080",
+              "channel": "G",
+              "expected": 0.0,
+              "expected_bits": "00000000",
+              "x": 2,
+              "y": 0
+            },
+            {
+              "actual": 0.2501258850097656,
+              "actual_bits": "3e801080",
+              "channel": "G",
+              "expected": 0.25,
+              "expected_bits": "3e800000",
+              "x": 0,
+              "y": 1
+            },
+            {
+              "actual": 0.9999542236328125,
+              "actual_bits": "3f7ffd00",
+              "channel": "G",
+              "expected": 8.0,
+              "expected_bits": "41000000",
+              "x": 1,
+              "y": 1
+            },
+            {
+              "actual": 0.999969482421875,
+              "actual_bits": "3f7ffe00",
+              "channel": "G",
+              "expected": 1.0,
+              "expected_bits": "3f800000",
+              "x": 2,
+              "y": 1
+            },
+            {
+              "actual": 1.0,
+              "actual_bits": "3f800000",
+              "channel": "B",
+              "expected": 4.0,
+              "expected_bits": "40800000",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "actual": 0.12449835985898972,
+              "actual_bits": "3dfef8ff",
+              "channel": "B",
+              "expected": 0.125,
+              "expected_bits": "3e000000",
+              "x": 2,
+              "y": 0
+            },
+            {
+              "actual": 1.0,
+              "actual_bits": "3f800000",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 1
+            },
+            {
+              "actual": 0.00018310826271772385,
+              "actual_bits": "394000c0",
+              "channel": "R",
+              "expected": 0.0,
+              "expected_bits": "00000000",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "actual": 0.0,
+              "actual_bits": "00000000",
+              "channel": "R",
+              "expected": -0.25,
+              "expected_bits": "be800000",
+              "x": 1,
+              "y": 0
+            },
+            {
+              "actual": 0.9998779296875,
+              "actual_bits": "3f7ff800",
+              "channel": "R",
+              "expected": 3.0,
+              "expected_bits": "40400000",
+              "x": 0,
+              "y": 1
+            },
+            {
+              "actual": 0.0,
+              "actual_bits": "00000000",
+              "channel": "R",
+              "expected": -2.0,
+              "expected_bits": "c0000000",
+              "x": 1,
+              "y": 1
+            },
+            {
+              "actual": 0.062439918518066406,
+              "actual_bits": "3d7fc100",
+              "channel": "R",
+              "expected": 0.0625,
+              "expected_bits": "3d800000",
+              "x": 2,
+              "y": 1
+            }
+          ],
+          "exact": false,
+          "exit": 0,
+          "info": [
+            "Stream #0:0: Video: exr, gbrpf16le(unknown/unknown/linear), 3x2 [SAR 1:1 DAR 3:2], 25 fps, 25 tbr, 25 tbn",
+            "Stream #0:0: Video: rawvideo (G3[0][33] / 0x21003347), gbrpf32le(gbr/unknown/linear, progressive), 3x2 [SAR 1:1 DAR 3:2], q=2-31, 14 kb/s, 25 fps, 25 tbn"
+          ],
+          "sha256": "5e39aa346e063165e8014f9901652e8443cc515784100322a9c89805d766530c"
+        },
+        "native": {
+          "bytes": 36,
+          "exact_float": false,
+          "exact_half": true,
+          "exit": 0,
+          "info": [
+            "Stream #0:0: Video: exr, gbrpf16le(unknown/unknown/linear), 3x2 [SAR 1:1 DAR 3:2], 25 fps, 25 tbr, 25 tbn",
+            "Stream #0:0: Video: rawvideo (G3[0][17] / 0x11003347), gbrpf16le(gbr/unknown/linear, progressive), 3x2 [SAR 1:1 DAR 3:2], q=2-31, 7 kb/s, 25 fps, 25 tbn"
+          ],
+          "sha256": "162d315624f2523133f1c5b1dc07838b093868656ee6d9e9f597ca97ba4761c2",
+          "words_le16": [
+            14336,
+            16384,
+            0,
+            13312,
+            18432,
+            15360,
+            17408,
+            15360,
+            12288,
+            0,
+            15360,
+            16384,
+            0,
+            46080,
+            15360,
+            16896,
+            49152,
+            11264
+          ]
+        }
+      },
+      "w": 3,
+      "wire_sha256": "76c81b24af252f5899bb383ff2a4464c46a6dc07965b0d6c67ad86989f87855b"
+    },
+    {
+      "chunks": [
+        {
+          "raw": 288,
+          "raw_sha256": "f009d86d2cf6f7c0d5cb14aee7c08b98f5fbb59b9818ff7c93db98c54840dd95",
+          "rows": 16,
+          "stored": 23,
+          "y": 0
+        },
+        {
+          "raw": 18,
+          "raw_sha256": "b45cf9e8a4090ff12187c8208280df548cf0e0689f4b775fa0245377f9d23db2",
+          "rows": 1,
+          "stored": 18,
+          "y": 16
+        }
+      ],
+      "decoded_raw_bits_sha256": "bf511ba54f850c2791e2e263664fc51634812b18846dc1acb02c9e010d6b02b8",
+      "expected_half_planar_sha256": "b0fc1b56be532b2b06b508141c510f56597ddc89fda60f2f76ccae69758b750d",
+      "h": 17,
+      "manual_expected_planar_float_sha256": "996ce1a2772deea8436ad541fd909402292503910af84936f9b66b937736bb61",
+      "name": "ZipFullAndStoredTail",
+      "observed": {
+        "float32": {
+          "bytes": 612,
+          "diff": [
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 0
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 0
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 1
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 1
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 1
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 2
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 2
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 2
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 3
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 3
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 3
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 4
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 4
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 4
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 5
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 5
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 5
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 6
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 6
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 6
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 7
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 7
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 7
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 8
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 8
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 8
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 9
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 9
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 9
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 10
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 10
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 10
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 11
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 11
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 11
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 12
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 12
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 12
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 13
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 13
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 13
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 14
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 14
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 14
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 15
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 1,
+              "y": 15
+            },
+            {
+              "actual": 0.49997711181640625,
+              "actual_bits": "3efffd00",
+              "channel": "G",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 2,
+              "y": 15
+            },
+            {
+              "actual": 1.0,
+              "actual_bits": "3f800000",
+              "channel": "G",
+              "expected": 1.25,
+              "expected_bits": "3fa00000",
+              "x": 0,
+              "y": 16
+            },
+            {
+              "actual": 1.0,
+              "actual_bits": "3f800000",
+              "channel": "G",
+              "expected": 4.5,
+              "expected_bits": "40900000",
+              "x": 1,
+              "y": 16
+            },
+            {
+              "actual": 0.0,
+              "actual_bits": "00000000",
+              "channel": "G",
+              "expected": -0.75,
+              "expected_bits": "bf400000",
+              "x": 2,
+              "y": 16
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 0
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 0
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 0
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 1
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 1
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 1
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 2
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 2
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 2
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 3
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 3
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 3
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 4
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 4
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 4
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 5
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 5
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 5
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 6
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 6
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 6
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 7
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 7
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 7
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 8
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 8
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 8
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 9
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 9
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 9
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 10
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 10
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 10
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 11
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 11
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 11
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 12
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 12
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 12
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 13
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 13
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 13
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 14
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 14
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 14
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 0,
+              "y": 15
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 1,
+              "y": 15
+            },
+            {
+              "actual": 0.999725341796875,
+              "actual_bits": "3f7fee00",
+              "channel": "B",
+              "expected": 2.0,
+              "expected_bits": "40000000",
+              "x": 2,
+              "y": 15
+            },
+            {
+              "actual": 1.0,
+              "actual_bits": "3f800000",
+              "channel": "B",
+              "expected": 2.5,
+              "expected_bits": "40200000",
+              "x": 0,
+              "y": 16
+            },
+            {
+              "actual": 0.1254444122314453,
+              "actual_bits": "3e007480",
+              "channel": "B",
+              "expected": 0.125,
+              "expected_bits": "3e000000",
+              "x": 1,
+              "y": 16
+            },
+            {
+              "actual": 0.8744945526123047,
+              "actual_bits": "3f5fdee0",
+              "channel": "B",
+              "expected": 0.875,
+              "expected_bits": "3f600000",
+              "x": 2,
+              "y": 16
+            },
+            {
+              "actual": 0.49994659423828125,
+              "actual_bits": "3efff900",
+              "channel": "R",
+              "expected": 0.5,
+              "expected_bits": "3f000000",
+              "x": 0,
+              "y": 16
+            },
+            {
+              "actual": 0.0,
+              "actual_bits": "00000000",
+              "channel": "R",
+              "expected": -2.25,
+              "expected_bits": "c0100000",
+              "x": 1,
+              "y": 16
+            },
+            {
+              "actual": 1.0,
+              "actual_bits": "3f800000",
+              "channel": "R",
+              "expected": 6.5,
+              "expected_bits": "40d00000",
+              "x": 2,
+              "y": 16
+            }
+          ],
+          "exact": false,
+          "exit": 0,
+          "info": [
+            "Stream #0:0: Video: exr, gbrpf16le(unknown/unknown/linear), 3x17 [SAR 1:1 DAR 3:17], 25 fps, 25 tbr, 25 tbn",
+            "Stream #0:0: Video: rawvideo (G3[0][33] / 0x21003347), gbrpf32le(gbr/unknown/linear, progressive), 3x17 [SAR 1:1 DAR 3:17], q=2-31, 122 kb/s, 25 fps, 25 tbn"
+          ],
+          "sha256": "e6855b732d120aad10a359d63fa210c43fb7478b1f114e9bf8bc0b2c59100833"
+        },
+        "native": {
+          "bytes": 306,
+          "exact_float": false,
+          "exact_half": true,
+          "exit": 0,
+          "info": [
+            "Stream #0:0: Video: exr, gbrpf16le(unknown/unknown/linear), 3x17 [SAR 1:1 DAR 3:17], 25 fps, 25 tbr, 25 tbn",
+            "Stream #0:0: Video: rawvideo (G3[0][17] / 0x11003347), gbrpf16le(gbr/unknown/linear, progressive), 3x17 [SAR 1:1 DAR 3:17], q=2-31, 61 kb/s, 25 fps, 25 tbn"
+          ],
+          "sha256": "b0fc1b56be532b2b06b508141c510f56597ddc89fda60f2f76ccae69758b750d",
+          "words_le16": [
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            14336,
+            15616,
+            17536,
+            47616,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16384,
+            16640,
+            12288,
+            15104,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            15360,
+            14336,
+            49280,
+            18048
+          ]
+        }
+      },
+      "w": 3,
+      "wire_sha256": "4dc146b8289f8434e9a69dcfd2804a7740abca2b52cb9045a806cf5224a7ea65"
+    }
+  ],
+  "scope": "Two prior exact finite HALF files only, independent wire parse/predictor and IEEE754 integer conversion, FFmpeg native and explicit float output observations; no product execution or corrected codec claim"
+}

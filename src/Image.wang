@@ -18,6 +18,7 @@ import "./Radiance.wang" as Radiance;
 import "./Qoi.wang" as Qoi;
 import "./Ico.wang" as Ico;
 import "./Psd.wang" as Psd;
+import "./OpenExr.wang" as OpenExr;
 import "./FrameCanvas.wang" as FrameCanvas;
 import "./Apng.wang" as Apng;
 import "./WebpAnimation.wang" as WebpAnimation;
@@ -234,3 +235,6 @@ pub fn DecodePsdCompositeRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32)->
 
 // Bounded static reusable RGBA8 preview canvas; explicit source/over and clipping.
 pub fn NewRgba8CompositeCanvas(w:int32,h:int32,initial:bytes,solid:bool,zeroPolicy:int32,colorSpace:int32,maxPixels:int64,maxPaintPixels:int64,maxStamps:int32)->FrameCanvas.FrameCanvas{return FrameCanvas.NewRgba8CompositeCanvas(w,h,initial,solid,zeroPolicy,colorSpace,maxPixels,maxPaintPixels,maxStamps);}
+
+// Exact OpenEXR v2 scanline raw/ZIPS/ZIP RGB(A) HALF/FLOAT little-endian channel bits.
+pub fn DecodeOpenExrChannelBits(data:bytes,maxPixels:int64,maxInputBytes:int32,maxOutputBytes:int32,maxChunks:int32,maxChunkWork:int64,maxTotalWork:int64)->OpenExr.ExrDecoded{return OpenExr.DecodeOpenExrChannelBits(data,maxPixels,maxInputBytes,maxOutputBytes,maxChunks,maxChunkWork,maxTotalWork);}
