@@ -46,20 +46,26 @@ fn WriteRow(var out:bytes,data:bytes,at:int32,dst:int32,width:int32,samples:int3
 }
 // The accepted physical strip order is ascending and nonoverlapping. TIFF
 // permits arbitrary physical strip order, which this bounded profile refuses.
-pub fn DecodeTiff(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32)->TiffDecoded{return Decode(data,maxPixels,maxInputBytes,maxStrips,0,0,0);}
+pub fn DecodeTiff(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32)->TiffDecoded{return Decode(data,maxPixels,maxInputBytes,maxStrips,0,0,0,false);}
 // Explicit TIFF compression8 zlib strips, Predictor1 or horizontal 8-bit
 // Predictor2, with independent
 // per-strip decode budget and conservative aggregate work reservation.
 pub fn DecodeTiffDeflate(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,maxStripWork:int64,maxTotalWork:int64)->TiffDecoded{
     if(maxStripWork<1||maxStripWork>500000000||maxTotalWork<1||maxTotalWork>2000000000){return Bad("DeflateWorkLimit");}
-    return Decode(data,maxPixels,maxInputBytes,maxStrips,8,maxStripWork,maxTotalWork);
+    return Decode(data,maxPixels,maxInputBytes,maxStrips,8,maxStripWork,maxTotalWork,false);
 }
 // Explicit TIFF6 LZW compression5, canonical MSB-first early change.
 pub fn DecodeTiffLzw(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,maxStripWork:int64,maxTotalWork:int64)->TiffDecoded{
     if(maxStripWork<1||maxStripWork>500000000||maxTotalWork<1||maxTotalWork>2000000000){return Bad("LzwWorkLimit");}
-    return Decode(data,maxPixels,maxInputBytes,maxStrips,5,maxStripWork,maxTotalWork);
+    return Decode(data,maxPixels,maxInputBytes,maxStrips,5,maxStripWork,maxTotalWork,false);
 }
-fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,profile:int32,maxStripWork:int64,maxTotalWork:int64)->TiffDecoded{
+// Explicit TIFF6 full-padded tiles, raw or zlib compression8 only.
+pub fn DecodeTiffRawTiles(data:bytes,maxPixels:int64,maxInputBytes:int32,maxTiles:int32)->TiffDecoded{return Decode(data,maxPixels,maxInputBytes,maxTiles,0,0,0,true);}
+pub fn DecodeTiffDeflateTiles(data:bytes,maxPixels:int64,maxInputBytes:int32,maxTiles:int32,maxTileWork:int64,maxTotalWork:int64)->TiffDecoded{
+    if(maxTileWork<1||maxTileWork>500000000||maxTotalWork<1||maxTotalWork>2000000000){return Bad("DeflateWorkLimit");}
+    return Decode(data,maxPixels,maxInputBytes,maxTiles,8,maxTileWork,maxTotalWork,true);
+}
+fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,profile:int32,maxStripWork:int64,maxTotalWork:int64,tiled:bool)->TiffDecoded{
     const deflate=profile==8;const compressed=profile!=0;
     if(maxPixels<1||maxPixels>4194304||maxInputBytes<14||maxInputBytes>33554432||maxStrips<1||maxStrips>4096||data.Len()<14||data.Len()>maxInputBytes){return Bad("InvalidLimitOrExtent");}
     var little=false;if(data[0]==73&&data[1]==73){little=true;}else if(data[0]!=77||data[1]!=77){return Bad("TiffEndian");}
@@ -68,14 +74,17 @@ fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,profile
     if(U32(data,ifdEnd-4,little)!=0){return Bad("UnsupportedMultipleIfd");}
     const rangeStarts:List<int64> = List.New();const rangeEnds:List<int64> = List.New();rangeStarts.Push(0);rangeEnds.Push(8);rangeStarts.Push(offset);rangeEnds.Push(ifdEnd as int64);
     var width:int64=0;var height:int64=0;var compression:int64=1;var predictor:int64=1;var photo:int64= -1;var samples:int64=1;var rows:int64=4294967295;var orientation:int64=1;var orientationPresent=false;var extra:int64= -1;
+    var tileWidth:int64=0;var tileHeight:int64=0;
     var bitsAt:int32=0;var bitsCount:int32=0;var offAt:int32=0;var offCount:int32=0;var offType:int32=0;var countAt:int32=0;var countCount:int32=0;var countType:int32=0;var sampleAt:int32=0;var sampleCount:int32=0;var previous:int32=0;
     for i in 0..entries{
         const e=ifd+2+i*12;const tag=U16(data,e,little);const kind=U16(data,e+2,little);const n=U32(data,e+4,little);const unit=Unit(kind);
         if(tag<=previous||unit==0||n<1||n>4096){return Bad("UnsupportedOrUnsortedTag");}previous=tag;const size=n*(unit as int64);var at=e+8;
         if(size>4){const p=U32(data,e+8,little);if(p<8||p%2!=0||p>data.Len() as int64-size){return Bad("TagExtent");}for j in 0..rangeStarts.Len(){if(Overlap(p,p+size,rangeStarts.Get(j),rangeEnds.Get(j))){return Bad("TagOverlap");}}rangeStarts.Push(p);rangeEnds.Push(p+size);at=p as int32;}
-        if(tag==256||tag==257||tag==278){if((kind!=3&&kind!=4)||n!=1){return Bad("ScalarTagType");}const v=Number(data,at,kind,little);if(tag==256){width=v;}else if(tag==257){height=v;}else{rows=v;}}
+        if(tiled&&(tag==273||tag==278||tag==279)){return Bad("MixedStripTileLayout");}
+        if(tiled&&(tag==322||tag==323)){if((kind!=3&&kind!=4)||n!=1){return Bad("ScalarTagType");}const v=Number(data,at,kind,little);if(tag==322){tileWidth=v;}else{tileHeight=v;}}
+        else if(tag==256||tag==257||tag==278){if((kind!=3&&kind!=4)||n!=1){return Bad("ScalarTagType");}const v=Number(data,at,kind,little);if(tag==256){width=v;}else if(tag==257){height=v;}else{rows=v;}}
         else if(tag==258){if(kind!=3||n>4){return Bad("BitsTag");}bitsAt=at;bitsCount=n as int32;}
-        else if(tag==273||tag==279){if((kind!=3&&kind!=4)||n>maxStrips as int64){return Bad("StripTag");}if(tag==273){offAt=at;offCount=n as int32;offType=kind;}else{countAt=at;countCount=n as int32;countType=kind;}}
+        else if(tag==273||tag==279||(tiled&&(tag==324||tag==325))){if((kind!=3&&kind!=4)||n>maxStrips as int64||(tag==324&&kind!=4)){return Bad("StripTag");}if(tag==273||tag==324){offAt=at;offCount=n as int32;offType=kind;}else{countAt=at;countCount=n as int32;countType=kind;}}
         else if(tag==259||tag==262||tag==266||tag==274||tag==277||tag==284||tag==296||tag==317||tag==338){
             if(kind!=3||n!=1){return Bad("ScalarTagType");}const v=U16(data,at,little) as int64;
             if(tag==259){compression=v;}else if(tag==262){photo=v;}else if(tag==274){orientation=v;orientationPresent=true;}else if(tag==277){samples=v;}else if(tag==338){extra=v;}
@@ -87,48 +96,57 @@ fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxStrips:int32,profile
         else if(tag==270||tag==305||tag==306||tag==315||tag==33432){if(kind!=2||!SafeText(data,at,n as int32)){return Bad("TextTag");}}
         else{return Bad("UnsupportedTag");}
     }
-    if(width<1||width>16384||height<1||height>16384||width*height>maxPixels||((!compressed&&compression!=1&&compression!=32773)||(compressed&&compression!=profile as int64))||rows<1||orientation<1||orientation>8){return Bad("UnsupportedGeometryOrCompression");}
+    if(width<1||width>16384||height<1||height>16384||width*height>maxPixels||((!compressed&&compression!=1&&compression!=32773)||(compressed&&compression!=profile as int64))||(tiled&&!compressed&&compression!=1)||rows<1||orientation<1||orientation>8){return Bad("UnsupportedGeometryOrCompression");}
     if(photo==0||photo==1){if(samples!=1||extra!= -1){return Bad("UnsupportedGray");}}
     else if(photo==2){if((samples!=3&&samples!=4)||(samples==3&&extra!= -1)||(samples==4&&extra!=2)){return Bad("UnsupportedRgbAlpha");}}
     else{return Bad("UnsupportedPhotometric");}
     if(bitsCount!=samples as int32){return Bad("BitsTag");}for j in 0..bitsCount{if(U16(data,bitsAt+j*2,little)!=8){return Bad("UnsupportedBitDepth");}}
     if(sampleCount!=0){if(sampleCount!=samples as int32){return Bad("SampleFormat");}for j in 0..sampleCount{if(U16(data,sampleAt+j*2,little)!=1){return Bad("SampleFormat");}}}
-    if(rows>height){rows=height;}const strips=(height+rows-1)/rows;if(strips>maxStrips as int64||offCount!=strips as int32||countCount!=strips as int32){return Bad("StripCount");}
+    var storageWidth=width;var across:int64=1;var strips:int64=0;
+    if(tiled){
+        if(tileWidth<16||tileWidth>16384||tileWidth%16!=0||tileHeight<16||tileHeight>16384||tileHeight%16!=0||tileWidth*tileHeight>4194304){return Bad("TileGeometry");}
+        storageWidth=tileWidth;rows=tileHeight;across=(width+tileWidth-1)/tileWidth;
+        strips=across*((height+tileHeight-1)/tileHeight);
+        if(strips>maxStrips as int64||strips*tileWidth*tileHeight>8388608){return Bad("TilePaddedLimit");}
+    }else{if(rows>height){rows=height;}strips=(height+rows-1)/rows;}if(strips>maxStrips as int64||offCount!=strips as int32||countCount!=strips as int32){return Bad("StripCount");}
     const offUnit=Unit(offType);const countUnit=Unit(countType);var priorEnd:int64=0;var row0:int64=0;var work:int64=0;
     // Verify every strip before allocating the final pixels, including all
     // metadata/table overlap and exact final short-strip byte extent.
-    for i in 0..strips as int32{const p=Number(data,offAt+i*offUnit,offType,little);const n=Number(data,countAt+i*countUnit,countType,little);var count=rows;if(count>height-row0){count=height-row0;}const exact=width*samples*count;
-        if(p<8||n<1||(compression==1&&n!=exact)||p>data.Len() as int64-n||p<priorEnd){return Bad("StripExtentOrOrder");}for j in 0..rangeStarts.Len(){if(Overlap(p,p+n,rangeStarts.Get(j),rangeEnds.Get(j))){return Bad("StripMetadataOverlap");}}if(compressed){var cost=maxStripWork+exact+width*count+n;if(predictor==2){cost+=exact;}if(cost>maxTotalWork-work){if(deflate){return Bad("DeflateWorkLimit");}return Bad("LzwWorkLimit");}work+=cost;}priorEnd=p+n;row0+=count;
+    for i in 0..strips as int32{const p=Number(data,offAt+i*offUnit,offType,little);const n=Number(data,countAt+i*countUnit,countType,little);var count=rows;if(!tiled&&count>height-row0){count=height-row0;}const exact=storageWidth*samples*count;
+        if(p<8||n<1||(compression==1&&n!=exact)||p>data.Len() as int64-n||p<priorEnd){return Bad("StripExtentOrOrder");}for j in 0..rangeStarts.Len(){if(Overlap(p,p+n,rangeStarts.Get(j),rangeEnds.Get(j))){return Bad("StripMetadataOverlap");}}if(compressed){var cost=maxStripWork+exact+storageWidth*count+n;if(predictor==2){cost+=exact;}if(cost>maxTotalWork-work){if(deflate){return Bad("DeflateWorkLimit");}return Bad("LzwWorkLimit");}work+=cost;}priorEnd=p+n;row0+=count;
     }
-    const rowBytes=(width*samples) as int32;const reader=NewPackBits(0,0);
+    const rowBytes=(storageWidth*samples) as int32;const reader=NewPackBits(0,0);
     if(compression==32773){row0=0;for i in 0..strips as int32{
         const p=Number(data,offAt+i*offUnit,offType,little) as int32;const n=Number(data,countAt+i*countUnit,countType,little) as int32;
         var count=rows;if(count>height-row0){count=height-row0;}reader.Reset(p,n);if(!reader.CheckRows(data,rowBytes,count as int32)){return Bad("PackBitsRowExtent");}row0+=count;
     }}
     var out=Bytes.New((width*height*4) as int32);row0=0;
     const packed=compression==32773;var scratch=Bytes.New(0);if(packed||predictor==2){scratch=Bytes.New(rowBytes);}
-    for i in 0..strips as int32{const p=Number(data,offAt+i*offUnit,offType,little) as int32;const n=Number(data,countAt+i*countUnit,countType,little) as int32;var count=rows;if(count>height-row0){count=height-row0;}
+    for i in 0..strips as int32{const p=Number(data,offAt+i*offUnit,offType,little) as int32;const n=Number(data,countAt+i*countUnit,countType,little) as int32;var count=rows;var x0:int64=0;var visibleWidth=width;
+        if(tiled){row0=(i as int64/across)*rows;x0=(i as int64%across)*storageWidth;visibleWidth=storageWidth;if(visibleWidth>width-x0){visibleWidth=width-x0;}}
+        else if(count>height-row0){count=height-row0;}
+        var visibleRows=count;if(visibleRows>height-row0){visibleRows=height-row0;}
         if(compressed){
-            const exact=(width*samples*count) as int32;var decoded=Bytes.New(0);
+            const exact=(storageWidth*samples*count) as int32;var decoded=Bytes.New(0);
             if(deflate){const z=Zlib.decode_window(data,p,n,n,exact,maxStripWork);if(!z.ok||z.data.Len()!=exact){return Bad("DeflateStripExtent");}decoded=z.data;}
             else{const l=Lzw.DecodeTiffStrip(data,p,n,exact,maxStripWork);if(!l.Ok||l.Data.Len()!=exact){return Bad("LzwStripExtent");}decoded=l.Data;}
-            for yy in 0..count as int32{const dst=((row0+yy as int64)*width*4) as int32;
+            for yy in 0..visibleRows as int32{const dst=(((row0+yy as int64)*width+x0)*4) as int32;
                 if(predictor==2){
                     // Horizontal differencing resets at every row. Each 8-bit
                     // channel accumulates from the preceding pixel modulo256.
                     const channels=samples as int32;const start=yy*rowBytes;
                     for k in 0..rowBytes{var v=decoded[start+k] as int32;if(k>=channels){v=(v+(scratch[k-channels] as int32))%256;}scratch[k]=v;}
-                    WriteRow(out,scratch,0,dst,width as int32,channels,photo as int32);
-                }else{WriteRow(out,decoded,yy*rowBytes,dst,width as int32,samples as int32,photo as int32);}
+                    WriteRow(out,scratch,0,dst,visibleWidth as int32,channels,photo as int32);
+                }else{WriteRow(out,decoded,yy*rowBytes,dst,visibleWidth as int32,samples as int32,photo as int32);}
             }
             row0+=count;continue;
         }
         if(packed){reader.Reset(p,n);}
-        for yy in 0..count as int32{
-            const dst=((row0+yy as int64)*width*4) as int32;
+        for yy in 0..visibleRows as int32{
+            const dst=(((row0+yy as int64)*width+x0)*4) as int32;
             if(packed){var pos:int32=0;while(pos<rowBytes){if(!reader.Next(data,rowBytes-pos)){return Bad("PackBitsRowExtent");}for k in 0..reader.Run{scratch[pos+k]=reader.Byte(data,k);}pos+=reader.Run;}
                 WriteRow(out,scratch,0,dst,width as int32,samples as int32,photo as int32);
-            }else{WriteRow(out,data,p+yy*rowBytes,dst,width as int32,samples as int32,photo as int32);}
+            }else{WriteRow(out,data,p+yy*rowBytes,dst,visibleWidth as int32,samples as int32,photo as int32);}
         }if(packed&&!reader.Finish(data)){return Bad("PackBitsRowExtent");}row0+=count;
     }
     return new TiffDecoded{Ok:true,Error:"",Data:out,Width:width as int32,Height:height as int32,HasAlpha:samples==4,Photometric:photo as int32,Orientation:orientation as int32,OrientationPresent:orientationPresent};

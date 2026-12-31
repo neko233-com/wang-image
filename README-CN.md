@@ -372,3 +372,9 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 ## v0.23.0 源码验证
 
 官方 Wang1.0.11 Mac ARM64 CWANG=0 strict572/27 零诊断，47 个文件249项各 Source/WBC/native（实际747），无失败/跳过/不支持。聚合 `2bb462ab2adfbe48684ee3864777f1deb57cfe2994941f0e25a685f18b07c199`。仅新增显式 Exif-only 中心 baseline422/420，原始方向不变，旧 JFIF/渐进范围精确。五个极小独立解析/真实合成 DRI 夹具自身 JFIF-vs-Exif 相同，外部真实解码指标具体见上，不承诺普遍像素一致、质量、真机或性能。独立标签安装另验，历史 v0.22.0 不变。
+
+## 显式 TIFF6 原始 / Deflate tile 解码（开发源码）
+
+`Image.DecodeTiffRawTiles`（compression1、Predictor1）与 `Image.DecodeTiffDeflateTiles`（compression8、Predictor1/2）复用既有单 classic IFD、元数据范围校验、stock Zlib、行像素及 predictor 权威。仅 chunky 8-bit 灰度/RGB/显式非预乘 RGBA，tile 宽高为16倍数、16..16384、物理块严格升序不重叠，禁止混合 strip 标签。右/下边缘仍须完整填充解码，随后裁到实际像素；orientation 独立返回，不自动旋转。可见像素及单完整 tile ≤4,194,304，累计填充≤8,388,608，最多4096 tiles/32MiB输入，Deflate每块/累计保守工作上限500m/2e9，分配前检查。无稀疏/平面/金字塔/通用TIFF、JPEG/LZW/PackBits tiles、编码器、实际大文件或设备性能承诺。旧strip保持不变。
+
+官方 Wang1.0.11 Mac ARM64 CWANG=0 strict576/27零诊断，新增5+旧63个TIFF测试每种Source/WBC/native（204次真实运行）；凭证 `a68d5894e589ba76d454fc1c5bf9cc717980412b05097457fcb54f132bd47b34`。四个独立极小struct/zlib样本414/3260/605/1058B，完整可见RGBA（含透明隐藏RGB）与独立预期及Pillow/libtiff一致；锁定开发者FFmpeg四例均exit0且长度正确，但像素全部不一致，不声称FFmpeg等价性、原因未知。参考 `156c30d6f70c150a1ff2c6caf94ef2c2aafb378ab8317d073b755bed86c89ab6`。无运行时外部工具，旧v0.23.0不可变。

@@ -207,3 +207,7 @@ pub fn EncodeWebpCompressedRgba8(rgba:bytes,w:int32,h:int32,maxPixels:int64,maxO
 pub fn NewWebpCompressedAnimationWriter(w:int32,h:int32,frames:int32,loop:int32,backgroundRgba:bytes,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->WebpAnimation.WebpAnimationWriter{return WebpAnimation.NewWebpCompressedAnimationWriter(w,h,frames,loop,backgroundRgba,maxPixels,maxOutputBytes,maxWork);}
 
 pub fn DecodeJpegExifBaseline(data:bytes,maxPixels:int64,maxInputBytes:int32,maxMcus:int32)->JpegDecode.JpegDecoded{return JpegDecode.DecodeJpegExifBaseline(data,maxPixels,maxInputBytes,maxMcus);}
+
+// Explicit full-padded TIFF6 tile decode, separate from strip profiles.
+pub fn DecodeTiffRawTiles(data:bytes,maxPixels:int64,maxInputBytes:int32,maxTiles:int32)->Tiff.TiffDecoded{return Tiff.DecodeTiffRawTiles(data,maxPixels,maxInputBytes,maxTiles);}
+pub fn DecodeTiffDeflateTiles(data:bytes,maxPixels:int64,maxInputBytes:int32,maxTiles:int32,maxTileWork:int64,maxTotalWork:int64)->Tiff.TiffDecoded{return Tiff.DecodeTiffDeflateTiles(data,maxPixels,maxInputBytes,maxTiles,maxTileWork,maxTotalWork);}
