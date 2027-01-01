@@ -270,3 +270,25 @@ fn CheckOwner(owner:Image.PngAtlas,png:bytes){
     rgba[4*254]=87;
     const retry=page.Update(rgba,mask);Assert(retry.Ok);Verify(retry.Data,rgba,1,h);
 }
+
+@Test fn MovingRowsResumeOnlyAnUnchangedPrefix(){
+    const w=9;const h=14;const row=w*4;
+    const pixels=Fill(w,h);const dirty=Bytes.New(h);
+    const owner=Image.NewPngAtlasRgba8(w,h,w*h,4096,16000000000);
+    const target=Bytes.New(4096);Assert(owner.Encode(pixels).Ok);
+    // Resume, revisit a prior row, include the trailer and move backwards.
+    // Shifted staging ordinals must not refer to the old committed pixels.
+    for y in [5,8,10,10,3,7,13,0,12]{
+        const at=y*row;dirty[y]=1;pixels[at]=((pixels[at] as int32)+79)%256;
+        const result=owner.UpdateInto(pixels,dirty,target);
+        Assert(result.Ok&&result.Data.Len()==0);
+        dirty[y]=0;
+        const wire=target.Slice(0,owner.EncodedBytes());
+        CheckOwner(owner,wire);Verify(wire,pixels,w,h);
+    }
+    // Replacing the baseline must also invalidate the prior checkpoint.
+    const fresh=Bytes.New(w*h*4);Assert(owner.Encode(fresh).Ok);
+    fresh[(h-2)*row]=93;dirty[h-2]=1;
+    const next=owner.Update(fresh,dirty);
+    Assert(next.Ok);Verify(next.Data,fresh,w,h);
+}

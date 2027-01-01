@@ -181,7 +181,11 @@ per-row metadata, up to 2 MiB each for active and staging checkpoints,
 2 MiB of active padding, 8 MiB of retained inactive chunks and detached
 outputs. Only the exact IDAT prefix participates in replay, checksums
 and publication. Exercise growth, shrinkage and failed retries with
-PngAtlasPatch. Keep both source and native PngLargeRead coverage for
+PngAtlasPatch. The staged IDAT indices follow the edit order and exchange
+with the committed indices only after assembly. On a moving strip, reuse
+the validated compressed length, work cost and Adler prefix strictly before
+its first predictor row. Rewind on earlier edits and invalidate the checkpoint
+when replacing the baseline. Keep source and native PngLargeRead coverage for
 fixed-code lookup, overlapping matches and final short vectors.
 At widths of at least 256 pixels also budget 132,248 bytes for the fixed
 token table and 65,536 typed dictionary slots per active encoder. Keep

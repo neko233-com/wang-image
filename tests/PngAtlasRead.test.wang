@@ -40,7 +40,12 @@ fn Verify(reader:Image.PngAtlasReader,png:bytes,raw:bytes,w:int32,h:int32){
     Binary.write_be(broken,n-16,4,crc.sum());
     const d=reader.Decode(broken,512,n,16000000000);
     Assert(!d.Ok&&d.Error=="checksum_mismatch"&&d.Data.Len()==0);
-    raw[0]=0;Verify(reader,first,raw,64,8);AssertEq(reader.ReusedRows(),8);
+    const live=Bytes.New(raw.Len());
+    AssertEq(reader.PreparePrefix(broken,n,512,n,16000000000),"checksum_mismatch");
+    Assert(!reader.CopyChangesInto(live));
+    AssertEq(reader.Prepare(first,512,first.Len(),16000000000),"");
+    Assert(reader.CopyInto(live));AssertEq(reader.ReusedRows(),8);
+    raw[0]=0;AssertEq(live,raw);Verify(reader,first,raw,64,8);AssertEq(reader.ReusedRows(),8);
     const clone=first.Slice(0,first.Len());first[49]=(first[49]+1)%256;
     Assert(!reader.Decode(first,512,first.Len(),16000000000).Ok);
     Assert(!reader.Decode(clone,511,clone.Len(),16000000000).Ok);

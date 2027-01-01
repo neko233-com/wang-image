@@ -63,8 +63,9 @@ class Row {
         while(i<n){if(a[i]!=b[i]){return false;}i+=1;}
         return true;
     }
+    fn Reuse(sum:int64){self.Changed=false;self.Sum=sum;}
     fn Restore(input:Large.AtlasAudit,stride:int32,spare:SpareRows)->bool{
-        self.Index=spare.Take(stride);
+        self.Changed=true;self.Index=spare.Take(stride);
         self.Up=input.Up();self.Sum=input.FilteredSum();
         return input.CopyRestoredRow(spare.Rows[self.Index]);
     }
@@ -104,6 +105,7 @@ pub class Page {
     private Spare:[SpareRows];
     private ScanWidth:int32;private Audit:[Large.AtlasAudit];private Crc:Sums.Rows;
     private Ready:int32;private Whole:bytes;
+    private Success:string;private Adler:Checksum.Adler32;
     pub fn DecodedRows()->int32{return self.Decoded;}
     pub fn ReusedRows()->int32{return self.Reused;}
     fn Full(data:bytes,n:int32,pixels:int64,limit:int32,work:int64,destination:bytes)->Codec.PngDecoded{
@@ -155,9 +157,34 @@ pub class Page {
         return self.PrepareChecked(data,used,pixels,limit,work);
     }
     fn PrepareChecked(data:bytes,used:int32,pixels:int64,limit:int32,work:int64)->string{
-        self.Decoded=0;self.Reused=0;self.Whole=b"";
+        self.Decoded=0;self.Reused=0;
+        if(self.Whole.Len()>0){self.Whole=b"";}
         self.Ready=self.Extent(data,pixels);
         if(self.Ready==0){return "InvalidRgbaExtent";}
+        // A matching private history needs neither fresh slot arrays nor
+        // a detached result. Preserve both the work debit and fallback.
+        const w=Binary.read_be(data,16,4) as int32;const h=Binary.read_be(data,20,4) as int32;
+        if(w==self.Width&&self.Slots.Len()==h&&self.ScanWidth==w&&pixels<=67108864&&
+           limit<=33554432&&work<=16000000000&&used<=limit&&used>=65){
+            const bound=65536+(used as int64)*64+(h as int64)*(4*w+1)*24;
+            if(work>=bound){
+                var debit:int64=0;
+                if(Large.AtlasEnvelopeChecked(data,used,w,h,self.Crc)){debit=65536;}
+                if(debit>0&&Large.RowLayoutPrefix(data,used,h)){
+                    const done=self.RestoreRows(data,used,limit,w*4,h,true,self.Slots,self.Spare[0]);
+                    if(done>=0){
+                        for y in 0..h{self.Slots[y].Commit(self.Spare[0]);}
+                        self.Reused=done;self.Decoded=h-done;
+                        return self.Success;
+                    }
+                    if(done!= -1){self.ResetCandidates();self.Ready=0;return RowError(done);}
+                    debit=bound;
+                }
+                const fallback=self.Full(data,used,pixels,limit,work-debit,b"");
+                if(!fallback.Ok){self.ResetCandidates();self.Ready=0;}
+                return fallback.Error.AsBytes().AsString();
+            }
+        }
         const result=self.Run(data,used,pixels,limit,work,b"");
         if(!result.Ok){self.Ready=0;}
         return result.Error.AsBytes().AsString();
@@ -185,8 +212,54 @@ pub class Page {
         const result=self.TryDecode(data,n,pixels,limit,work,destination);
         // Failed candidates may contain a mixture of freshly allocated
         // and previous slots. Discard them without touching verified rows.
-        if(!result.Ok){for i in 0..self.Slots.Len(){self.Slots[i].Reset(self.Spare[0]);}}
+        if(!result.Ok){self.ResetCandidates();}
         return result;
+    }
+    fn ResetCandidates(){
+        for i in 0..self.Slots.Len(){self.Slots[i].Reset(self.Spare[0]);}
+    }
+    // Return the number of unchanged rows, -1 for a non-atlas encoding,
+    // or an error code. The caller alone commits the detached candidates.
+    fn RestoreRows(data:bytes,n:int32,limit:int32,stride:int32,h:int32,compatible:bool,slots:[Slot],spare:SpareRows)->int32{
+        const input=self.Audit[0];const crc=self.Crc;
+        const adler=self.Adler;adler.reset();
+        var reused=0;var priorChanged=false;var priorSkipped=false;
+        // At most 2 MiB of unused capacity per set, charged against
+        // the caller's PNG limit. Every candidate spends this once.
+        var room=limit-n;if(room>2097152){room=2097152;}
+        var pos=33;
+        for y in 0..h{
+            const slot=slots[y];var row=slot.B;var active=slot.A;
+            if(!slot.First){row=slot.A;active=slot.B;}
+            const length=12+(Binary.read_be(data,pos,4) as int32);
+            if(!row.Read(data,pos,length,room)){return -2;}
+            room-=row.Idat.Len()-length;
+            const idat=row.Idat;pos+=length;
+            // Equal means the entire previously verified chunk including
+            // length, type and CRC. Up also requires equal restored history.
+            if(compatible&&active.Matches(row)&&(!priorChanged||!active.Up)){
+                row.Reuse(active.Sum);
+                priorChanged=false;priorSkipped=true;reused+=1;
+            }else{
+                if(crc.Window(idat,4,length-8)!=Binary.read_be(idat,length-4,4)){
+                    return -3;
+                }
+                if(priorSkipped){
+                    const previous=slots[y-1];var anchor=previous.A;
+                    if(!previous.First){anchor=previous.B;}
+                    if(!input.Seed(spare.Rows[anchor.Index])){return -4;}
+                }
+                if(!input.ReplayPrefix(idat,length,y==0,y==h-1)){return -1;}
+                if(!row.Restore(input,stride,spare)){return -5;}
+                priorChanged=!compatible||spare.Rows[active.Index]!=spare.Rows[row.Index];
+                priorSkipped=false;
+            }
+            const sum=adler.combine(row.Sum,(stride+1) as int64);
+            if(sum<0){return -6;}
+            adler.a=sum%65536;adler.b=sum/65536;
+        }
+        if(Binary.read_be(data,n-20,4)!=adler.sum()){return -6;}
+        return reused;
     }
     fn TryDecode(data:bytes,n:int32,pixels:int64,limit:int32,work:int64,destination:bytes)->Codec.PngDecoded{
         if(pixels<1||pixels>67108864||limit<1||limit>33554432||work<0||work>16000000000||n>limit||n<65){
@@ -214,44 +287,9 @@ pub class Page {
         if(self.ScanWidth!=w){
             self.Audit=[Large.NewAtlasAudit(w)];self.ScanWidth=w;
         }
-        const input=self.Audit[0];const crc=self.Crc;
-        const adler=Checksum.new_adler32();
-        var reused=0;var priorChanged=false;var priorSkipped=false;
-        // At most 2 MiB of unused capacity per set, charged against
-        // the caller's PNG limit. Every candidate spends this once.
-        var room=limit-n;if(room>2097152){room=2097152;}
-        var pos=33;
-        for y in 0..h{
-            const slot=slots[y];var row=slot.B;var active=slot.A;
-            if(!slot.First){row=slot.A;active=slot.B;}
-            const length=12+(Binary.read_be(data,pos,4) as int32);
-            if(!row.Read(data,pos,length,room)){return Fail("InvalidChunk");}
-            room-=row.Idat.Len()-length;
-            const idat=row.Idat;pos+=length;
-            // Equal means the entire previously verified chunk including
-            // length, type and CRC. Up also requires equal restored history.
-            if(compatible&&active.Matches(row)&&(!priorChanged||!active.Up)){
-                row.Changed=false;row.Sum=active.Sum;
-                priorChanged=false;priorSkipped=true;reused+=1;
-            }else{
-                if(crc.Window(idat,4,length-8)!=Binary.read_be(idat,length-4,4)){
-                    return Fail("CRC mismatch");
-                }
-                if(priorSkipped){
-                    const previous=slots[y-1];var anchor=previous.A;
-                    if(!previous.First){anchor=previous.B;}
-                    if(!input.Seed(spare.Rows[anchor.Index])){return Fail("Predictor");}
-                }
-                if(!input.ReplayPrefix(idat,length,y==0,y==h-1)){return self.Full(data,n,pixels,limit,work-bound,destination);}
-                if(!row.Restore(input,stride,spare)){return Fail("PixelMismatch");}
-                priorChanged=!compatible||spare.Rows[active.Index]!=spare.Rows[row.Index];
-                priorSkipped=false;row.Changed=true;
-            }
-            const sum=adler.combine(row.Sum,(stride+1) as int64);
-            if(sum<0){return Fail("checksum_mismatch");}
-            adler.a=sum%65536;adler.b=sum/65536;
-        }
-        if(Binary.read_be(data,n-20,4)!=adler.sum()){return Fail("checksum_mismatch");}
+        const reused=self.RestoreRows(data,n,limit,stride,h,compatible,slots,spare);
+        if(reused== -1){return self.Full(data,n,pixels,limit,work-bound,destination);}
+        if(reused<0){return Fail(RowError(reused));}
         var dataOut=b"";
         if(self.Ready==0){
             if(destination.Len()==0){dataOut=Bytes.New(stride*h);}
@@ -269,4 +307,12 @@ pub class Page {
         return new Codec.PngDecoded{Ok:true,Error:"",Width:w,Height:h,Data:dataOut};
     }
 }
-pub fn NewPage()->Page{return new Page{Width:0,Slots:[],Spare:[Pool()],Reused:0,Decoded:0,ScanWidth:0,Audit:[],Crc:Sums.New(),Ready:0,Whole:b""};}
+pub fn NewPage()->Page{return new Page{Width:0,Slots:[],Spare:[Pool()],Reused:0,Decoded:0,ScanWidth:0,Audit:[],Crc:Sums.New(),Ready:0,Whole:b"",
+    Adler:Checksum.new_adler32(),Success:""};}
+fn RowError(code:int32)->string{
+    if(code== -2){return "InvalidChunk";}
+    if(code== -3){return "CRC mismatch";}
+    if(code== -4){return "Predictor";}
+    if(code== -5){return "PixelMismatch";}
+    return "checksum_mismatch";
+}

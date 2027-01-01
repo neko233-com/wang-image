@@ -167,9 +167,7 @@ class Reader {
         // its empty stored separator can reuse the filtered bytes.
         self.Repeated=false;
         if(!last&&self.Previous>0&&n>0&&n<=self.End-start){
-            var i=0;
-            while(i<n&&self.Z[self.Previous+i]==self.Z[start+i]){i+=1;}
-            if(i==n){
+            if(SameRow(self.Z,self.Previous,self.Z,start,n)){
                 self.Previous=start;self.Pos+=n;self.Repeated=true;
                 return true;
             }
@@ -205,9 +203,9 @@ fn SameRow(a:bytes,ai:int32,b:bytes,bi:int32,n:int32)->bool{
     return true;
 }
 class Pixels {
-    Rgba:bytes; Expected:bytes; Output:bytes; Compare:bytes;
+    Rgba:bytes; Idle:bytes; Expected:bytes; Output:bytes; Compare:bytes;
     fn Restore(raw:bytes,offset:int32)->bool{
-        return self.RestoreRow(raw,offset,self.Rgba.Len(),offset/self.Rgba.Len(),b"");
+        return self.RestoreRow(raw,offset,self.Rgba.Len(),offset/self.Rgba.Len(),self.Idle);
     }
     // The first source row has no predictor above it, even when the tile
     // starts in the middle of a larger, already populated atlas.
@@ -215,12 +213,13 @@ class Pixels {
         return self.RestoreTo(raw,offset,stride,y,changes,self.Output,self.Rgba.Len());
     }
     fn RestoreTo(raw:bytes,offset:int32,stride:int32,y:int32,changes:bytes,output:bytes,row:int32)->bool{
+        const restored=self.Rgba;
         const first=y==0;
         const filter=raw[0] as int32;
         const verify=self.Expected.Len()>0;
         var prior=output;if(verify){prior=self.Expected;}
         if(filter==0||(filter==2&&first)){
-            if(!Binary.copy(self.Rgba,0,raw,1,row)){return false;}
+            if(!Binary.copy(restored,0,raw,1,row)){return false;}
         }else if(filter==1){
             // Four RGBA pixels form four independent word lanes. Prefix
             // additions at offsets 1 and 2 recover Sub within each group.
@@ -239,10 +238,10 @@ class Pixels {
                 const d=Simd.Int32x4(carry,carry,carry,carry);
                 const value=Simd.BitXorInt32(Simd.Add(Simd.BitAndInt32(triple,low),Simd.BitAndInt32(d,low)),
                     Simd.BitAndInt32(Simd.BitXorInt32(triple,d),high));
-                Simd.Store(self.Rgba,x,value);carry=Simd.Lane(value,3);x+=16;
+                Simd.Store(restored,x,value);carry=Simd.Lane(value,3);x+=16;
             }
-            if(x==0){for j in 0..4{self.Rgba[j]=raw[1+j];}x=4;}
-            while(x<row){self.Rgba[x]=((raw[1+x] as int32)+(self.Rgba[x-4] as int32))%256;x+=1;}
+            if(x==0){for j in 0..4{restored[j]=raw[1+j];}x=4;}
+            while(x<row){restored[x]=((raw[1+x] as int32)+(restored[x-4] as int32))%256;x+=1;}
         }else if(filter==2){
             // Add the low seven bits independently, then XOR back the
             // two high bits. No carry may enter an adjacent byte.
@@ -253,30 +252,30 @@ class Pixels {
                 const a=Simd.Load(raw,1+x);const b=Simd.Load(prior,offset-stride+x);
                 const sum=Simd.Add(Simd.BitAndInt32(a,low),Simd.BitAndInt32(b,low));
                 const mask=Simd.BitAndInt32(Simd.BitXorInt32(a,b),high);
-                Simd.Store(self.Rgba,x,Simd.BitXorInt32(sum,mask));x+=16;
+                Simd.Store(restored,x,Simd.BitXorInt32(sum,mask));x+=16;
             }
-            while(x<row){self.Rgba[x]=((raw[1+x] as int32)+(prior[offset-stride+x] as int32))%256;x+=1;}
+            while(x<row){restored[x]=((raw[1+x] as int32)+(prior[offset-stride+x] as int32))%256;x+=1;}
         }else{
             for x in 0..row{
                 var left=0;var above=0;var corner=0;
-                if(x>=4){left=self.Rgba[x-4] as int32;}
+                if(x>=4){left=restored[x-4] as int32;}
                 if(!first){
                     above=prior[offset-stride+x] as int32;
                     if(x>=4){corner=prior[offset-stride+x-4] as int32;}
                 }
-                self.Rgba[x]=((raw[1+x] as int32)+Codec.Predict(filter,left,above,corner))%256;
+                restored[x]=((raw[1+x] as int32)+Codec.Predict(filter,left,above,corner))%256;
             }
         }
         if(verify){
             // A successful prior comparison proves Expected contains the
             // previous restored row. No full-size decode allocation here.
-            return Binary.copy(self.Compare,0,self.Expected,offset,row)&&self.Compare==self.Rgba;
+            return Binary.copy(self.Compare,0,self.Expected,offset,row)&&self.Compare==restored;
         }
         if(changes.Len()>0){
-            if(SameRow(output,offset,self.Rgba,0,row)){Binary.write_be(changes,y,1,0);return true;}
+            if(SameRow(output,offset,restored,0,row)){Binary.write_be(changes,y,1,0);return true;}
             Binary.write_be(changes,y,1,1);
         }
-        return Binary.copy(output,offset,self.Rgba,0,row);
+        return Binary.copy(output,offset,restored,0,row);
     }
 }
 
@@ -400,7 +399,7 @@ fn Read(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,expect:byte
         else{compare=Bytes.New(row);}
     }
     var target=out;if(destination.Len()>0){target=destination;}
-    const pixels=new Pixels{Rgba:Bytes.New(row),Expected:expect,Output:target,Compare:compare};
+    const pixels=new Pixels{Idle:b"",Rgba:Bytes.New(row),Expected:expect,Output:target,Compare:compare};
     const adler=Checksum.new_adler32();var part:int64=1;
     for y in 0..snap.height{
         if(!input.Next(y==snap.height-1,true)){
@@ -591,7 +590,7 @@ pub class TileReader{
     }
 }
 pub fn NewTileReader()->TileReader{
-    const scan=new Pixels{Rgba:Bytes.New(32768),Expected:b"",Output:b"",Compare:b""};
+    const scan=new Pixels{Idle:b"",Rgba:Bytes.New(32768),Expected:b"",Output:b"",Compare:b""};
     return new TileReader{Stream:NewReader(0),Input:NewReader(0),Scan:scan,Wire:b"",Line:Bytes.New(32769),
         Crc:Sums.New(),Sum:Checksum.new_adler32()};
 }
@@ -676,6 +675,6 @@ pub class AtlasAudit {
 pub fn NewAtlasAudit(width:int32)->AtlasAudit{
     var row=4;if(width>=1&&width<=8192){row=width*4;}
     const reader=NewReader(row);
-    const scan=new Pixels{Rgba:Bytes.New(row),Expected:b"",Output:Bytes.New(row*2),Compare:Bytes.New(row)};
+    const scan=new Pixels{Idle:b"",Rgba:Bytes.New(row),Expected:b"",Output:Bytes.New(row*2),Compare:Bytes.New(row)};
     return new AtlasAudit{Input:reader,Scan:scan,Crc:Sums.New(),Filter:0,CopyIdat:b"",CopySum:0};
 }
