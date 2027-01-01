@@ -277,6 +277,14 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 压缩块、行索引和最多 2 MiB 的检查点，单个边缘校验最多回放 128 行。另计画布、
 本次待替换的块和完整输出。工作量预算要为回读留足余量。
 
+读取频繁刷新的图集时，为每一页创建独立的 `Image.NewPngAtlasReader()`。
+将完整 PNG 传给 `reader.Decode(png,maxPixels,maxInputBytes,maxWork)`。
+预算与大图解码相同。读取器仅在压缩块及预测所需像素匹配时复用已验证行，
+仍校验全图。其他布局采用完整解码。成功后用 `DecodedRows()` 和
+`ReusedRows()` 查看计数。失败保留上次有效缓存。除了独立返回的像素，
+读取器还保存压缩块和原始行，8192 方页另需 256 MiB 缓存像素，
+更新过程还需暂存变更。换页时释放读取器，单次读取可用无状态接口。
+
 需要验证 4096 方页时，运行 `CWANG=0 wang build tests/PngLargeProbe.wang -o build/page-check`
 和 `CWANG=0 PATH=/nonexistent build/page-check/wang-image`。探针在内存中逐字节核对 RGBA。
 上一版 1ad87a7 在 Apple ARM64 上用 Wang 1.1.0 实测 4096 方页和 32 MiB 编码预算的 8192 方页，

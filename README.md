@@ -438,6 +438,18 @@ and allow extra work for verification. The owner retains compressed
 blocks, per-row metadata and up to 2 MiB of raw checkpoint rows. Allow for
 the output, pending changes and caller's canvas separately.
 
+Use one `Image.NewPngAtlasReader()` per live atlas page. Call
+`reader.Decode(png,maxPixels,maxInputBytes,maxWork)` with the complete
+file and the same limits as `DecodePngLargeRgba8`. The reader can reuse
+previously verified independent rows when the entire IDAT chunk and its
+predictor inputs still match. It validates the complete stream checksum.
+Other layouts use the full decoder. Inspect `DecodedRows()` and
+`ReusedRows()` after a successful decode. Failed input leaves the prior
+history intact. The reader keeps private compressed rows and pixels in
+addition to the detached output. Budget another 256 MiB of cached pixels
+for an 8192 square, plus compressed data and pending rows. Release the
+reader with the page or use the stateless decoder for one-shot reads.
+
 For an optional in-memory 4096² round trip, build `tests/PngLargeProbe.wang`
 with `CWANG=0 wang build tests/PngLargeProbe.wang -o build/page-check`
 and run `CWANG=0 PATH=/nonexistent build/page-check/wang-image`.

@@ -299,6 +299,10 @@ pub class AtlasAudit {
         var pos=row;if(first){pos=0;}
         return self.Scan.Restore(self.Input.Raw,pos)&&Binary.copy(self.Scan.Output,0,self.Scan.Rgba,0,row);
     }
+    // Detached row and checksum after a successful Replay. The private
+    // filter buffer includes the predictor byte required by zlib Adler.
+    pub fn RestoredRow()->bytes{return self.Scan.Rgba.Slice(0,self.Scan.Rgba.Len());}
+    pub fn FilteredSum()->int64{return Checksum.adler32(self.Input.Raw);}
     pub fn Matches(pixels:bytes,y:int32)->bool{
         const row=self.Scan.Rgba.Len();
         return y>=0&&y<8192&&Binary.copy(self.Scan.Compare,0,pixels,y*row,row)&&

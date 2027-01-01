@@ -1,0 +1,58 @@
+import Binary;
+import Checksum;
+import "../src/Image.wang" as Image;
+
+fn Encode(raw:bytes,w:int32,h:int32)->bytes{
+    const result=Image.EncodePngLargeCompressedRgba8(raw,w,h,w*h,65536,16000000000);
+    Assert(result.Ok);return result.Data;
+}
+fn Verify(reader:Image.PngAtlasReader,png:bytes,raw:bytes,w:int32,h:int32){
+    const got=reader.Decode(png,w*h,png.Len(),16000000000);
+    Assert(got.Ok&&got.Width==w&&got.Height==h&&got.Data==raw);
+    AssertEq(reader.DecodedRows()+reader.ReusedRows(),h);
+    got.Data[0]=(got.Data[0]+5)%256;
+}
+@Test fn IncrementalReaderRejectsStaleUpRows(){
+    const w=35;const h=19;const stride=4*w;const raw=Bytes.New(stride*h);
+    for y in 0..h{for x in 0..stride{raw[y*stride+x]=(x*79+15+y)%256;}}
+    const reader=Image.NewPngAtlasReader();const first=Encode(raw,w,h);
+    Verify(reader,first,raw,w,h);AssertEq(reader.ReusedRows(),0);
+    Verify(reader,first,raw,w,h);AssertEq(reader.ReusedRows(),h);
+    // All IDATs in the middle encode the same relative Up deltas, but
+    // their absolute restored values depend on the changed first row.
+    for y in 0..h{raw[y*stride+8]=(raw[y*stride+8]+3)%256;}
+    const shifted=Encode(raw,w,h);Verify(reader,shifted,raw,w,h);
+    AssertEq(reader.ReusedRows(),0);
+    raw[3*stride+3]=0;raw[3*stride+1]=233;
+    const patch=Encode(raw,w,h);Verify(reader,patch,raw,w,h);
+    Assert(reader.ReusedRows()>=h-3);Verify(reader,patch,raw,w,h);
+    AssertEq(reader.ReusedRows(),h);
+}
+@Test fn BadTrailerKeepsLastVerifiedPage(){
+    const raw=Bytes.New(64*8*4);const reader=Image.NewPngAtlasReader();
+    const first=Encode(raw,64,8);Verify(reader,first,raw,64,8);
+    raw[0]=19;const broken=Encode(raw,64,8);const n=broken.Len();
+    broken[n-20]=(broken[n-20]+1)%256;
+    Assert(!reader.Decode(broken,512,n,16000000000).Ok);
+    var pos=33;
+    for y in 0..7{pos+=12+(Binary.read_be(broken,pos,4) as int32);}
+    const crc=Checksum.new_crc32();Assert(crc.write_window(broken,pos+4,n-pos-20));
+    Binary.write_be(broken,n-16,4,crc.sum());
+    const d=reader.Decode(broken,512,n,16000000000);
+    Assert(!d.Ok&&d.Error=="checksum_mismatch"&&d.Data.Len()==0);
+    raw[0]=0;Verify(reader,first,raw,64,8);AssertEq(reader.ReusedRows(),8);
+    const clone=first.Slice(0,first.Len());first[49]=(first[49]+1)%256;
+    Assert(!reader.Decode(first,512,first.Len(),16000000000).Ok);
+    Assert(!reader.Decode(clone,511,clone.Len(),16000000000).Ok);
+    Assert(!reader.Decode(clone,512,clone.Len()-1,16000000000).Ok);
+    Assert(!reader.Decode(clone,512,clone.Len(),1).Ok);
+    Verify(reader,clone,raw,64,8);AssertEq(reader.ReusedRows(),8);
+}
+@Test fn StockFallbackAndResizing(){
+    const reader=Image.NewPngAtlasReader();const raw=Bytes.New(64);raw[2]=99;
+    Verify(reader,Encode(raw,4,4),raw,4,4);
+    Verify(reader,Encode(raw,8,2),raw,8,2);AssertEq(reader.ReusedRows(),0);
+    const stock=Image.EncodePngRgba8(raw,8,2,16,4096);
+    Assert(stock.Ok);Verify(reader,stock.Data,raw,8,2);AssertEq(reader.ReusedRows(),0);
+    Verify(reader,Encode(raw,8,2),raw,8,2);AssertEq(reader.ReusedRows(),0);
+}
