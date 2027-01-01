@@ -323,6 +323,10 @@ bytes. Accept only an empty error. Keep live pixels detached until all
 checks pass. Budget two sets of compressed rows and up to 16 MiB of spare
 pixel rows in addition to verified history. Exercise destination reuse,
 caller mutation, strict size checks and failed updates in PngAtlasRead.
+On a stride of at least 4,096 bytes, the reader can reserve 2 KiB for
+a shorter IDAT of at least 1/128 stride. Charge all padding to the
+2 MiB per-set allowance and the caller's remaining input budget. Use
+`WideStripGrowthHonorsTightInputLimit` to check shrinking limits.
 
 For transactional updates prepare each page with
 `reader.Prepare(png,maxPixels,maxInputBytes,maxWork)`. Require an empty

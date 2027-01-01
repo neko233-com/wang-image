@@ -32,18 +32,21 @@ class SpareRows {
 fn Pool()->SpareRows{return new SpareRows{Rows:[],Free:[],Empty:[]};}
 class Row {
     Idat:bytes; Used:int32; Index:int32; Up:bool; Sum:int64; Changed:bool;
-    fn Read(data:bytes,pos:int32,n:int32,room:int32)->bool{
+    fn Read(data:bytes,pos:int32,n:int32,room:int32,stride:int32)->bool{
         const capacity=self.Idat.Len();
-        // Allocate exact copies for the first two generations. Only
-        // grant headroom once a row has actually changed its extent.
-        // One 256-pixel RGBA brush can alter about a kilobyte
-        // on a row. The aggregate page budget takes precedence.
+        // Short chunks on wide pages often contain a single painted
+        // strip. Allocate one 2 KiB bin on first use so small changes in
+        // compression need not replace both row buffers. Leave near-empty
+        // rows (below 1/128 of the stride) and dense rows exact until
+        // they grow. The per-set room debit still caps every allocation.
         if(capacity<n||capacity-n>room||capacity-n>2048){
             var extra=0;
-            if(capacity>0){
+            if(stride>=4096&&n>=stride/128&&n<2048){
+                extra=2048-n;
+            }else if(capacity>0){
                 extra=n/2;if(extra>1024){extra=1024;}
-                if(extra>room){extra=room;}
             }
+            if(extra>room){extra=room;}
             self.Idat=Bytes.New(n+extra);
         }
         self.Used=n;
@@ -232,7 +235,7 @@ pub class Page {
             const slot=slots[y];var row=slot.B;var active=slot.A;
             if(!slot.First){row=slot.A;active=slot.B;}
             const length=12+(Binary.read_be(data,pos,4) as int32);
-            if(!row.Read(data,pos,length,room)){return -2;}
+            if(!row.Read(data,pos,length,room,stride)){return -2;}
             room-=row.Idat.Len()-length;
             const idat=row.Idat;pos+=length;
             // Equal means the entire previously verified chunk including

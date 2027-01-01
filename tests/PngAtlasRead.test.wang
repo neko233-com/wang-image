@@ -241,3 +241,22 @@ fn Verify(reader:Image.PngAtlasReader,png:bytes,raw:bytes,w:int32,h:int32){
     AssertEq(reader.Prepare(png,w*h,n,16000000000),"");
     AssertEq(reader.ReusedRows(),h);
 }
+
+@Test fn WideStripGrowthHonorsTightInputLimit(){
+    const w=1024;const h=3;const stride=4*w;const raw=Bytes.New(stride*h);
+    const reader=Image.NewPngAtlasReader();const out=Bytes.New(raw.Len());
+    const line=Bytes.New(stride);var seed:int64=317;
+    for i in 0..stride{seed=seed*48271%2147483647;line[i]=(seed%256) as int32;}
+    // Cross the bin in both directions, retaining the detached pixels.
+    // The exact limit forces removal of all padding after each shrink.
+    for size in [740,902,2361,878,812]{
+        for x in 0..stride{raw[stride+x]=0;}
+        Assert(Binary.copy(raw,stride,line,0,size));
+        const png=Encode(raw,w,h);
+        AssertEq(reader.Prepare(png,w*h,65536,16000000000),"");
+        Assert(reader.CopyChangesInto(out));AssertEq(out,raw);
+        AssertEq(reader.Prepare(png,w*h,png.Len(),16000000000),"");
+        AssertEq(reader.ReusedRows(),h);
+        Assert(reader.CopyChangesInto(out));AssertEq(out,raw);
+    }
+}
