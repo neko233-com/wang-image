@@ -467,6 +467,9 @@ fn Capacity(need:int32,limit:int32)->int32{
     return n;
 }
 pub class TileReader{
+    // Both warm paths return the same immutable success value. Returning
+    // a fresh empty string retains two small allocations per tile on AOT.
+    private Success:string;
     private Stream:Reader;
     // One owned snapshot. Compact the verified IDAT payloads towards
     // offset zero, behind the cursor. Never retain a caller buffer.
@@ -502,7 +505,7 @@ pub class TileReader{
             }
         }
         if(Binary.read_be(z,input.End,4)!=self.Sum.sum()){return "checksum_mismatch";}
-        return "";
+        return self.Success;
     }
     private Input:Reader;private Scan:Pixels;private Wire:bytes;private Line:bytes;
     private Crc:Sums.Rows;private Sum:Checksum.Adler32;
@@ -539,7 +542,7 @@ pub class TileReader{
     }
     pub fn DecodePrefixInto(data:bytes,n:int32,w:int32,h:int32,destination:bytes,offset:int32,stride:int32,
                             maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
-        return self.Place(data,n,w,h,destination,offset,stride,b"",maxPixels,maxInputBytes,maxWork);
+        return self.Place(data,n,w,h,destination,offset,stride,self.Scan.Idle,maxPixels,maxInputBytes,maxWork);
     }
     fn Place(data:bytes,n:int32,w:int32,h:int32,destination:bytes,offset:int32,stride:int32,changes:bytes,
              maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
@@ -571,7 +574,7 @@ pub class TileReader{
                         return "InvalidRgbaExtent";
                     }
                 }
-                return "";
+                return self.Success;
             }
             work-=attempt;
         }
@@ -591,7 +594,7 @@ pub class TileReader{
 }
 pub fn NewTileReader()->TileReader{
     const scan=new Pixels{Idle:b"",Rgba:Bytes.New(32768),Expected:b"",Output:b"",Compare:b""};
-    return new TileReader{Stream:NewReader(0),Input:NewReader(0),Scan:scan,Wire:b"",Line:Bytes.New(32769),
+    return new TileReader{Success:"",Stream:NewReader(0),Input:NewReader(0),Scan:scan,Wire:b"",Line:Bytes.New(32769),
         Crc:Sums.New(),Sum:Checksum.new_adler32()};
 }
 
