@@ -571,3 +571,11 @@ Adobe规范和独立原创微型struct/PackBits开发验证器 `scripts/PsdCompo
 `Image.DecodeRadianceRgbeFlat(data,maxPixels,maxInputBytes)` 仅处理完整、有限、无压缩交错 RGBE 栅格，复用原严格可打印 LF 头、FORMAT、注释、`-Y height +X width` 及16 KiB头部限制；宽高1..16384，最多4,194,304像素/32 MiB输入，精确 width×height×4 字节且无尾随数据。输出分配前拒绝任意旧式 `1,1,1,n` 重复标记；宽度≥8时拒绝任意行首 `2,2,<128,...` 现代RLE前缀（即使编码宽度不符）。不自动回退或解码旧重复；原 `DecodeRadianceRgbe` 仍为宽度≥8 的现代RLE原接口和错误行为。保留原RGBE字节，含 E=0 隐藏分量，返回独立数据；不声称色调映射、曝光、朝向/色彩变换、GPU/设备、通用HDR或外部运行时。原显式 Float32中点转换不变。
 
 实际限定验收：正式Wang 1.1.0 Mac ARM64，CWANG=0、空 PATH、单worker，入口严格所有权通过799函数/40模块/112结构体，零诊断。4个新增合成用例 + 3个直接受共享头影响的原现代用例（Mixed、PacketBoundary、StrictRefusals），Source/WBC/native各7/7，共21次实际通过，无失败、跳过或不支持，成功步骤stderr全空。精确39文件/422,140字节本地闭包，临时路径引用锁定ByteCodec e5fda831，自有临时目录已清理。未重复其他历史测试、未验安装消费者/Kiri/其他平台/设备或吞吐；现有发布引用及manifest/lock/toolchain不变。
+
+## 连续压缩静态 PNG
+
+每个工作线程创建一个 `Image.NewPngCompressor()`，按顺序调用
+`Encode(rgba, width, height, maxPixels, maxOutputBytes, maxWork)`。参数、
+预算和输出与 `Image.EncodePngCompressedRgba8` 一致。每份结果独立保存，
+后续调用不会覆盖。工作区保留 256 KiB 字典以及已申请的最大过滤和压缩缓冲区，
+下次传入较小预算时仍按新预算检查。同一个工作区不能并发调用。

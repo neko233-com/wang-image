@@ -1,0 +1,28 @@
+import "../src/Image.wang" as Image;
+
+@Test fn GrowthTightLimitsAndIndependentPngs(){
+    const owner=Image.NewPngCompressor();
+    var prior=b"";var saved=b"";
+    for w in [12,97,8,3,51,12]{
+        const h=w%9+2;const count=w*h;
+        const raw=Bytes.New(count*4);
+        for i in 0..raw.Len(){raw[i]=(i*193+w)%256;}
+        const png=Image.EncodePngCompressedRgba8(raw,w,h,count,65536,2000000000);
+        Assert(png.Ok);
+        const limit=png.Data.Len();
+        const short=owner.Encode(raw,w,h,count,limit-1,2000000000);
+        Assert(!short.Ok&&short.Error=="OutputLimit"&&short.Data.Len()==0);
+        AssertEq(owner.Encode(raw,w,h,count,limit,1).Error,"WorkLimit");
+        const exact=owner.Encode(raw,w,h,count,limit,2000000000);
+        Assert(exact.Ok&&exact.Data==png.Data&&prior==saved);
+        const decoded=Image.DecodePngRgba8(exact.Data,count,limit,2000000000);
+        Assert(decoded.Ok&&decoded.Data==raw);
+        saved=png.Data;prior=exact.Data;raw[0]=0;
+    }
+    prior[0]=0;
+    const empty=Bytes.New(4);
+    AssertEq(owner.Encode(empty,1,1,1,64,2000000000).Error,"InvalidLimit");
+    AssertEq(owner.Encode(empty,2,1,2,2048,2000000000).Error,"InvalidRgbaExtent");
+    const reset=owner.Encode(empty,1,1,1,2048,2000000000);
+    Assert(reset.Ok&&reset.Data[0]==137&&saved[0]==137);
+}

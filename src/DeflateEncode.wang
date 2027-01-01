@@ -30,6 +30,12 @@ pub fn EncodedBound(n:int32)->int32{if(n<0||n>16793600){return -1;}return ((9*(n
 class BitWriter{
     private Out:bytes;private Codes:bytes;private Heads:bytes;private At:int32;private Acc:int32;private Bits:int32;private Tail:int32;
     private Base:int32;private Fast:bool;private Tokens:bytes;private Slots:List<int32>;
+    fn ResetDictionary(){
+        const zero=Simd.Int32x4(0,0,0,0);
+        for i in 0..self.Heads.Len()/16{Simd.Store(self.Heads,16*i,zero);}
+        for i in 0..self.Slots.Len(){self.Slots.Set(i,0);}
+        self.Base=0;
+    }
     fn Put(value:int32,width:int32)->bool{
         if(width<0||width>13||value<0||value>=Pow2(width)){return false;}
         self.Acc+=value*Pow2(self.Bits);self.Bits+=width;
@@ -74,13 +80,13 @@ class BitWriter{
         return self.Fixed(ls)&&self.Put(length-LengthBase(ls),le)&&self.Put(Reverse(ds,5),5)&&self.Put(distance-DistanceBase(ds),de);
     }
     // Sole fixed-code/LZ body, row mode resets the dictionary each call.
-    fn Body(data:bytes,final:bool)->bool{
+    fn Body(data:bytes,final:bool,n:int32)->bool{
         if(self.Codes[2]==0){self.MakeCodes();}
         // Keep tiny and ordinary rows on the compact writer.
-        const fast=self.Fast&&data.Len()>=1024;
+        const fast=self.Fast&&n>=1024;
         if(fast&&self.Tokens[0]==0){self.InitTokens();}
         var header:int32=2;if(final){header=3;}if(!self.Put(header,3)){return false;}
-        var p:int32=0;const n=data.Len();
+        var p:int32=0;
         const tokens=self.Tokens;const codes=self.Codes;
         const heads=self.Heads;const slots=self.Slots;const base=self.Base;const out=self.Out;
         var cursor=self.At;
@@ -204,39 +210,56 @@ class BitWriter{
     fn Pad()->bool{
         if(self.Bits>0){if(self.At>=self.Out.Len()-self.Tail){return false;}self.Out[self.At]=self.Acc;self.At+=1;self.Acc=0;self.Bits=0;}return true;
     }
-    fn Run(data:bytes,work:int64)->Encoded{
-        if(!self.Body(data,true)||!self.Pad()||self.At>self.Out.Len()-self.Tail){return Bad("OutputLimit");}
-        Binary.write_be(self.Out,self.At,4,Checksum.adler32(data));self.At+=4;
-        return new Encoded{Ok:true,Error:"",Data:self.Out.Slice(0,self.At),Work:work};
-    }
-    fn Row(data:bytes,final:bool,work:int64,header:int32,scratch:bytes)->Encoded{
-        if(!self.Body(data,final)){return Bad("OutputLimit");}
+    fn Row(data:bytes,final:bool)->bool{
+        if(!self.Body(data,final,data.Len())){return false;}
         // Nonfinal rows use an EMPTY nonfinal stored block only to align the
         // stream. No pixel data is encoded as stored; all rows are fixed.
-        if(!final){if(!self.Put(0,3)||!self.Pad()||self.At>self.Out.Len()-4){return Bad("OutputLimit");}self.Out[self.At]=0;self.Out[self.At+1]=0;self.Out[self.At+2]=255;self.Out[self.At+3]=255;self.At+=4;}
-        else if(!self.Pad()){return Bad("OutputLimit");}
-        if(header!=0){
-            // Leave zero space around the detached raw block so the PNG
-            // writer can seal it in place without duplicating the payload.
-            var suffix=4;if(final){suffix=8;}
-            if(scratch.Len()>0){
-                if(scratch.Len()<header+self.At+suffix||!Binary.copy(scratch,header,self.Out,0,self.At)){return Bad("OutputLimit");}
-                return new Encoded{Ok:true,Error:"",Data:b"",Work:work};
-            }
-            const frame=Bytes.New(header+self.At+suffix);
-            if(!Binary.copy(frame,header,self.Out,0,self.At)){return Bad("OutputLimit");}
-            return new Encoded{Ok:true,Error:"",Data:frame,Work:work};
-        }
-        return new Encoded{Ok:true,Error:"",Data:self.Out.Slice(0,self.At),Work:work};
+        if(!final){if(!self.Put(0,3)||!self.Pad()||self.At>self.Out.Len()-4){return false;}self.Out[self.At]=0;self.Out[self.At+1]=0;self.Out[self.At+2]=255;self.Out[self.At+3]=255;self.At+=4;}
+        else if(!self.Pad()){return false;}
+        return true;
     }
 }
+// Single-owner whole-stream scratch. Dictionary positions are offset
+// by the input extent even on failure. A later PNG can never refer to
+// history from an earlier stream.
+pub class Stream {
+    private Writer:BitWriter;private Size:int32;private Sum:Checksum.Adler32;
+    pub fn Fill(data:bytes,used:int32,maxOutputBytes:int32,maxWork:int64)->int32{
+        self.Size=0;if(used<0||used>data.Len()){return -1;}
+        const work=WorkBound(used);const bound=EncodedBound(used);
+        if(work<0||maxOutputBytes<8||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return -1;}
+        if(work>maxWork){return -2;}
+        var capacity=maxOutputBytes;if(bound<capacity){capacity=bound;}
+        const w=self.Writer;
+        if(w.Base>2147483647-used){w.ResetDictionary();}
+        if(w.Heads.Len()==0){w.Heads=Bytes.New(262144);}
+        if(w.Codes.Len()==0){w.Codes=Bytes.New(858);}
+        if(w.Out.Len()<capacity){w.Out=Bytes.New(capacity);}
+        w.At=2;w.Acc=0;w.Bits=0;w.Tail=w.Out.Len()-capacity+4;
+        w.Out[0]=0x78;w.Out[1]=0x01;
+        const ok=w.Body(data,true,used);w.Base+=used;
+        if(!ok||!w.Pad()||w.At>capacity-4){return -3;}
+        self.Sum.reset();if(!self.Sum.write_window(data,0,used)){return -3;}
+        Binary.write_be(w.Out,w.At,4,self.Sum.sum());self.Size=w.At+4;
+        return self.Size;
+    }
+    pub fn CopyInto(out:bytes,at:int32)->bool{
+        return self.Size>0&&Binary.copy(out,at,self.Writer.Out,0,self.Size);
+    }
+}
+pub fn NewStream()->Stream{
+    return new Stream{Size:0,Sum:Checksum.new_adler32(),Writer:new BitWriter{Out:b"",Codes:b"",Heads:b"",Base:0,Tokens:b"",
+        Slots:List.New(),At:0,Acc:0,Bits:0,Tail:0,Fast:false}};
+}
 pub fn EncodeZlibFixed(data:bytes,maxOutputBytes:int32,maxWork:int64)->Encoded{
-    const work=WorkBound(data.Len());const bound=EncodedBound(data.Len());
-    if(work<0||maxOutputBytes<8||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return Bad("InvalidLimit");}
-    if(work>maxWork){return Bad("WorkLimit");}
-    var capacity=maxOutputBytes;if(bound<capacity){capacity=bound;}
-    const w=new BitWriter{Out:Bytes.New(capacity),Codes:Bytes.New(858),Heads:Bytes.New(262144),At:2,Acc:0,Bits:0,Tail:4,Base:0,Fast:false,Tokens:b"",Slots:List.New()};
-    w.Out[0]=0x78;w.Out[1]=0x01;return w.Run(data,work);
+    const stream=NewStream();
+    const n=stream.Fill(data,data.Len(),maxOutputBytes,maxWork);
+    if(n== -1){return Bad("InvalidLimit");}
+    if(n== -2){return Bad("WorkLimit");}
+    if(n<0){return Bad("OutputLimit");}
+    const out=Bytes.New(n);
+    if(!stream.CopyInto(out,0)){return Bad("OutputLimit");}
+    return new Encoded{Ok:true,Error:"",Data:out,Work:WorkBound(data.Len())};
 }
 
 // Raw fixed block fragment aligned for the next independent fixed block.
@@ -277,17 +300,37 @@ pub class RowEncoder{
         var header=8;if(first){header=10;}
         return self.Write(data,final,maxOutputBytes,maxWork,true,header,b"");
     }
+    // The mutable atlas consumes a private scratch prefix immediately.
+    // Keep hot successes scalar. The detached wrappers below retain their
+    // original result objects and can be held across subsequent calls.
+    pub fn FillAtlas(data:bytes,first:bool,final:bool,maxOutputBytes:int32,maxWork:int64,scratch:bytes)->int32{
+        var header=8;if(first){header=10;}
+        if(scratch.Len()==0){self.Size=0;return 3;}
+        return self.Compute(data,final,maxOutputBytes,maxWork,true,header,scratch);
+    }
     fn Write(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64,fast:bool,header:int32,scratch:bytes)->Encoded{
+        const status=self.Compute(data,final,maxOutputBytes,maxWork,fast,header,scratch);
+        if(status==1){return Bad("InvalidLimit");}
+        if(status==2){return Bad("WorkLimit");}
+        if(status!=0){return Bad("OutputLimit");}
+        const w=self.Writer;const work=WorkBound(data.Len());
+        if(header==0){return new Encoded{Ok:true,Error:"",Data:w.Out.Slice(0,w.At),Work:work};}
+        if(scratch.Len()>0){return new Encoded{Ok:true,Error:"",Data:b"",Work:work};}
+        const frame=Bytes.New(self.Size);
+        if(!Binary.copy(frame,header,w.Out,0,w.At)){return Bad("OutputLimit");}
+        return new Encoded{Ok:true,Error:"",Data:frame,Work:work};
+    }
+    fn Compute(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64,fast:bool,header:int32,scratch:bytes)->int32{
         self.Size=0;
         const bound=LargeRowBlockBound(data.Len(),final);const work=WorkBound(data.Len());
-        if(bound<0||maxOutputBytes<1||maxOutputBytes>36871||maxWork<1||maxWork>2000000000){return Bad("InvalidLimit");}
-        if(work>maxWork){return Bad("WorkLimit");}
+        if(bound<0||maxOutputBytes<1||maxOutputBytes>36871||maxWork<1||maxWork>2000000000){return 1;}
+        if(work>maxWork){return 2;}
         var capacity=maxOutputBytes;if(bound<capacity){capacity=bound;}
         var tail:int32=4;if(final){tail=0;}
-        if(capacity<tail+1){return Bad("OutputLimit");}
+        if(capacity<tail+1){return 3;}
         const w=self.Writer;
         if(w.Base>2147483647-data.Len()){
-            w.Heads=b"";w.Slots=List.New();w.Base=0;
+            w.ResetDictionary();
         }
         if(fast&&data.Len()>=1024){
             if(w.Slots.Len()==0){for i in 0..65536{w.Slots.Push(0);}}
@@ -300,12 +343,15 @@ pub class RowEncoder{
         // The owner reuses private buffers and cursor state. Reset
         // all cursors even after a failed or size-limited attempt.
         w.At=0;w.Acc=0;w.Bits=0;w.Tail=w.Out.Len()-capacity+tail;w.Fast=fast;
-        const result=w.Row(data,final,work,header,scratch);
+        const ok=w.Row(data,final);
         w.Base+=data.Len();
-        if(result.Ok&&header!=0){
-            self.Size=header+w.At+4;if(final){self.Size+=4;}
+        if(!ok){return 3;}
+        if(header!=0){
+            var size=header+w.At+4;if(final){size+=4;}
+            if(scratch.Len()>0&&(scratch.Len()<size||!Binary.copy(scratch,header,w.Out,0,w.At))){return 3;}
+            self.Size=size;
         }
-        return result;
+        return 0;
     }
 }
 pub fn NewRowEncoder()->RowEncoder{

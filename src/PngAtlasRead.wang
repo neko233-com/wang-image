@@ -198,7 +198,7 @@ pub class Page {
         // Includes framing, CRC, bounded fixed-code inflation, reverse
         // filtering, comparisons, combining checksums and output assembly.
         const bound=65536+(n as int64)*64+height*(4*width+1)*24;
-        if(work<bound||!Large.AtlasEnvelopePrefix(data,n,w,h)){
+        if(work<bound||!Large.AtlasEnvelopeChecked(data,n,w,h,self.Crc)){
             return self.Full(data,n,pixels,limit,work,destination);
         }
         if(!Large.RowLayoutPrefix(data,n,h)){return self.Full(data,n,pixels,limit,work-65536,destination);}

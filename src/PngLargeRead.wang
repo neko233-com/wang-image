@@ -293,9 +293,20 @@ pub fn AtlasEnvelope(data:bytes,w:int32,h:int32)->bool{
     return AtlasEnvelopePrefix(data,data.Len(),w,h);
 }
 pub fn AtlasEnvelopePrefix(data:bytes,n:int32,w:int32,h:int32)->bool{
+    return AtlasEnvelopeChecked(data,n,w,h,Sums.New());
+}
+// Readers own a reusable CRC table. Check the complete 33-byte header
+// and the canonical 12-byte IEND in place, including its constant CRC.
+pub fn AtlasEnvelopeChecked(data:bytes,n:int32,w:int32,h:int32,crc:Sums.Rows)->bool{
     return n<=data.Len()&&w>=1&&w<=8192&&h>=1&&h<=8192&&n>=65&&n<=33554432&&
         data[41]==120&&data[42]==1&&data[43]/2%4==1&&
-        data.Slice(0,33)==Codec.BuildLargeRgba8Header(w,h)&&data.Slice(n-12,n)==Codec.BuildIend();
+        Binary.read_be(data,0,4)==0x89504e47&&Binary.read_be(data,4,4)==0x0d0a1a0a&&
+        Binary.read_be(data,8,4)==13&&Binary.read_be(data,12,4)==0x49484452&&
+        Binary.read_be(data,16,4)==w&&Binary.read_be(data,20,4)==h&&
+        Binary.read_be(data,24,4)==0x08060000&&data[28]==0&&
+        crc.Window(data,12,17)==Binary.read_be(data,29,4)&&
+        Binary.read_be(data,n-12,4)==0&&Binary.read_be(data,n-8,4)==0x49454e44&&
+        Binary.read_be(data,n-4,4)==0xae426082;
 }
 pub fn RowLayout(data:bytes,h:int32)->bool{
     return RowLayoutPrefix(data,data.Len(),h);
@@ -464,7 +475,7 @@ pub class TileReader{
         const input=self.Stream;const row=w*4;
         if(input.Z.Len()<n){input.Z=Bytes.New(Capacity(n,8388608));}
         const z=input.Z;
-        if(!Binary.copy(z,0,data,0,n)||!AtlasEnvelopePrefix(z,n,w,h)||!RowLayoutPrefix(z,n,h)){
+        if(!Binary.copy(z,0,data,0,n)||!AtlasEnvelopeChecked(z,n,w,h,self.Crc)||!RowLayoutPrefix(z,n,h)){
             return "invalid_structure";
         }
         var pos=33;var at=0;
@@ -566,7 +577,7 @@ pub class TileReader{
             work-=attempt;
         }
         else if(n<=8388608&&maxWork>=2*attempt+(row as int64)*h*3&&
-                AtlasEnvelopePrefix(data,n,w,h)&&RowLayoutPrefix(data,n,h)){
+                AtlasEnvelopeChecked(data,n,w,h,self.Crc)&&RowLayoutPrefix(data,n,h)){
             const result=self.ScanRows(data,n,w,h,destination,offset,stride,changes);
             if(result!="retry"){return result;}
             work-=attempt;

@@ -221,3 +221,18 @@ fn Verify(reader:Image.PngAtlasReader,png:bytes,raw:bytes,w:int32,h:int32){
     AssertEq(reader.Prepare(clean,w*h,clean.Len(),16000000000),"");
     AssertEq(reader.ReusedRows(),h);Assert(reader.CopyInto(out));AssertEq(out,raw);
 }
+
+@Test fn ReusedReaderRevalidatesTheCompleteEnvelope(){
+    const w=39;const h=3;const raw=Bytes.New(4*w*h);
+    raw[0]=224;raw[4*w+1]=112;
+    const reader=Image.NewPngAtlasReader();const png=Encode(raw,w,h);
+    const n=png.Len();
+    AssertEq(reader.Prepare(png,w*h,n,16000000000),"");
+    for at in [0,7,11,13,24,28,29,32,n-12,n-5,n-1]{
+        const old=png[at] as int32;png[at]=(old+1)%256;
+        Assert(reader.Prepare(png,w*h,n,16000000000)!="");
+        Assert(!reader.CopyInto(raw));png[at]=old;
+    }
+    AssertEq(reader.Prepare(png,w*h,n,16000000000),"");
+    AssertEq(reader.ReusedRows(),h);
+}

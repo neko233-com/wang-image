@@ -137,23 +137,55 @@ pub fn CompressedPngWorkBound(width:int32,height:int32,maxOutputBytes:int32)->in
 // Explicit fixed-Huffman compressed PNG, no implicit stored fallback. Filter
 // score = sum of absolute signed-byte residuals, lower filter wins ties.
 pub fn EncodePngCompressedRgba8(rgba:bytes,width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->PngEncoded{
-    if(width<1||width>16384||height<1||height>16384||maxPixels<1||maxPixels>4194304){return BadEncode("PixelLimit");}
-    const pixels=(width as int64)*(height as int64);if(pixels>maxPixels){return BadEncode("PixelLimit");}if(rgba.Len() as int64!=pixels*4){return BadEncode("InvalidRgbaExtent");}
-    if(maxOutputBytes<65||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return BadEncode("InvalidLimit");}
-    const row=width*4;const filteredSize=(row+1)*height;
-    const bound=CompressedPngBound(width,height,maxOutputBytes);const work=CompressedPngWorkBound(width,height,maxOutputBytes);
-    if(bound<0||work<0||work>maxWork){return BadEncode("WorkLimit");}
-    const available=bound-57;const deflateWork=DeflateEncode.WorkBound(filteredSize);
-    const filtered=Bytes.New(filteredSize);
-    for y in 0..height{
-        const offset=y*row;var previousAt:int32=0;if(y>0){previousAt=offset-row;}
-        const chosen=ChooseFilter(rgba,offset,rgba,previousAt,row,y>0);const dst=y*(row+1);filtered[dst]=chosen;
-        for x in 0..row{filtered[dst+1+x]=Residual(rgba,offset,rgba,previousAt,x,y>0,chosen);}
+    return NewCompressor().Encode(rgba,width,height,maxPixels,maxOutputBytes,maxWork);
+}
+// Ordinary fixed-Huffman PNG with a reusable dictionary and filtered
+// pixels. Only immutable frame constants and private capacity survive.
+// No reference to the input or detached PNG escapes to the next call.
+pub class Compressor {
+    private Encoder:DeflateEncode.Stream;private Filtered:bytes;
+    private Width:int32;private Height:int32;private Header:bytes;private End:bytes;
+    private Crc:[Checksum.Crc32];
+    pub fn Encode(rgba:bytes,width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->PngEncoded{
+        if(width<1||width>16384||height<1||height>16384||maxPixels<1||maxPixels>4194304){return BadEncode("PixelLimit");}
+        const pixels=(width as int64)*(height as int64);if(pixels>maxPixels){return BadEncode("PixelLimit");}if(rgba.Len() as int64!=pixels*4){return BadEncode("InvalidRgbaExtent");}
+        if(maxOutputBytes<65||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return BadEncode("InvalidLimit");}
+        const row=width*4;const filteredSize=(row+1)*height;
+        const bound=CompressedPngBound(width,height,maxOutputBytes);const work=CompressedPngWorkBound(width,height,maxOutputBytes);
+        if(bound<0||work<0||work>maxWork){return BadEncode("WorkLimit");}
+        const available=bound-57;const deflateWork=DeflateEncode.WorkBound(filteredSize);
+        if(self.Filtered.Len()<filteredSize){self.Filtered=Bytes.New(filteredSize);}
+        const filtered=self.Filtered;
+        for y in 0..height{
+            const offset=y*row;var previousAt:int32=0;if(y>0){previousAt=offset-row;}
+            const chosen=ChooseFilter(rgba,offset,rgba,previousAt,row,y>0);const dst=y*(row+1);filtered[dst]=chosen;
+            for x in 0..row{filtered[dst+1+x]=Residual(rgba,offset,rgba,previousAt,x,y>0,chosen);}
+        }
+        const n=self.Encoder.Fill(filtered,filteredSize,available,deflateWork);
+        if(n== -1){return BadEncode("InvalidLimit");}
+        if(n== -2){return BadEncode("WorkLimit");}
+        if(n<8||n>available){return BadEncode("OutputLimit");}
+        if(self.Crc.Len()==0){
+            self.Crc.Push(Checksum.new_crc32());self.End=BuildIend();
+            self.Header=Rgba8Header(width,height);self.Width=width;self.Height=height;
+        }
+        const crc=self.Crc[0];
+        if(width!=self.Width||height!=self.Height){
+            Binary.write_be(self.Header,16,4,width);Binary.write_be(self.Header,20,4,height);
+            crc.reset();crc.write_window(self.Header,12,17);Binary.write_be(self.Header,29,4,crc.sum());
+            self.Width=width;self.Height=height;
+        }
+        const out=Bytes.New(57+n);
+        if(!Binary.copy(out,0,self.Header,0,33)||!self.Encoder.CopyInto(out,41)||
+           !Binary.copy(out,45+n,self.End,0,12)){return BadEncode("FrameHeader");}
+        Binary.write_be(out,33,4,n);Binary.write_be(out,37,4,0x49444154);
+        crc.reset();crc.write_window(out,37,4+n);
+        Binary.write_be(out,41+n,4,crc.sum());
+        return new PngEncoded{Ok:true,Error:"",Data:out,Width:width,Height:height};
     }
-    const z=DeflateEncode.EncodeZlibFixed(filtered,available,deflateWork);if(!z.Ok){return BadEncode(z.Error);}
-    const n=z.Data.Len();if(n<8||n>maxOutputBytes-57){return BadEncode("OutputLimit");}
-    const out=BuildFramePng(z.Data,0,n,width,height,n,0);if(out.Len()!=n+57){return BadEncode("FrameHeader");}
-    return new PngEncoded{Ok:true,Error:"",Data:out,Width:width,Height:height};
+}
+pub fn NewCompressor()->Compressor{
+    return new Compressor{Encoder:DeflateEncode.NewStream(),Filtered:b"",Width:0,Height:0,Header:b"",End:b"",Crc:[]};
 }
 
 // Bounded row IDAT chunk with the one zlib header/Adler trailer placed
