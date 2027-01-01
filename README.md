@@ -422,8 +422,13 @@ copies. Keep all three buffers independent and use only private staging
 storage. Repaint after a failed operation before publishing.
 For reusable input capacity use `UpdatePrefixInto(data,used,w,h,...)` with
 the same remaining arguments. Only the first `used` bytes form the PNG.
-Keep the whole backing buffer separate from both outputs. The fixed-block
-path validates directly from that extent. Other layouts copy the exact prefix.
+Keep the whole backing buffer separate from both outputs. For cold placement
+use `DecodePrefixInto(data,used,w,h,destination,offset,stride,maxPixels,maxInputBytes,maxWork)`
+without a mask. Both calls support single fixed blocks and the atlas writer's
+row streams. With sufficient work budget the latter compact checked IDATs
+in one private buffer up to 8 MiB per reader. A failed cold placement may
+have written provisional pixels. Discard or fully repaint the staging tile.
+Other layouts use the general decoder on the exact extent.
 
 The reader reuses bounded scratch for noninterlaced RGBA8 tiles with a
 single IDAT and a single final fixed-Huffman block, up to 262144 pixels and

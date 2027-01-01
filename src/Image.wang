@@ -213,6 +213,10 @@ pub fn UpdatePngLargeRgba8Into(data:bytes,width:int32,height:int32,destination:b
 // Reuse one reader across successive edits to small private tiles.
 pub class PngTileReader{
     private Scratch:PngLargeRead.TileReader;
+    pub fn DecodePrefixInto(data:bytes,used:int32,width:int32,height:int32,destination:bytes,offset:int32,stride:int32,
+                            maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
+        return self.Scratch.DecodePrefixInto(data,used,width,height,destination,offset,stride,maxPixels,maxInputBytes,maxWork);
+    }
     pub fn UpdatePrefixInto(data:bytes,used:int32,width:int32,height:int32,destination:bytes,offset:int32,stride:int32,
                             changes:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
         return self.Scratch.UpdatePrefixInto(data,used,width,height,destination,offset,stride,changes,maxPixels,maxInputBytes,maxWork);

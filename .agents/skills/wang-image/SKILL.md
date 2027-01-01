@@ -341,8 +341,13 @@ use the existing bounded route. Run PngTileReader.test.wang for malformed
 blocks, changing dimensions, all five predictors, work limits and aliasing.
 For reusable input capacity use `UpdatePrefixInto(data,used,w,h,...)` with
 the same remaining arguments. Only the first `used` bytes form the PNG.
-Keep the whole backing buffer separate from both outputs. The fixed-block
-path validates directly from that extent. Other layouts copy the exact prefix.
+Keep the whole backing buffer separate from both outputs. For cold placement
+use `DecodePrefixInto(data,used,w,h,destination,offset,stride,maxPixels,maxInputBytes,maxWork)`
+without a mask. Both calls support single fixed blocks and the atlas writer's
+row streams. With sufficient work budget the latter compact checked IDATs
+in one private buffer up to 8 MiB per reader. A failed cold placement may
+have written provisional pixels. Discard or fully repaint the staging tile.
+Other layouts use the general decoder on the exact extent.
 
 For frequent writes, use `Image.NewPngAtlasRgba8(...)`, then `Encode` once
 and `UpdateInto(rgba,dirtyRows,spare)`. Pass independent inactive storage

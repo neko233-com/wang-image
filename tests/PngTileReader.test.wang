@@ -101,3 +101,32 @@ fn Reject(reader:Image.PngTileReader,png:bytes){
     Assert(reader.UpdatePrefixInto(padded,n,3,3,dst,0,12,mask,9,n-1,16000000000)!="");
     AssertEq(reader.UpdatePrefixInto(padded,n,3,3,padded,0,12,mask,9,n,16000000000),"OutputAlias");
 }
+@Test fn ScanlineTileRetainsNoInputOrOutputAndResetsPredictors(){
+    const reader=Image.NewPngTileReader();const storage=Bytes.New(8192);
+    const work:int64=16000000000;
+    for w in [33,128,15,67,33]{
+        const h=6;const step=w*4+11;const start=step+5;
+        const pixels=Bytes.New(4*w*h);
+        for i in 0..pixels.Len(){pixels[i]=(i*61+7)%256;}
+        pixels[3]=0;
+        const frame=Image.EncodePngLargeCompressedRgba8(pixels,w,h,w*h,8192,work);Assert(frame.Ok);
+        const n=frame.Data.Len();
+        for i in 0..n{storage[i]=frame.Data[i];}
+        const dst=Bytes.New(start+h*step);const mask=Bytes.New(h);
+        AssertEq(reader.DecodePrefixInto(storage,n,w,h,dst,start,step,w*h,n,work),"");
+        dst[start+step]=0;
+        AssertEq(reader.UpdatePrefixInto(storage,n,w,h,dst,start,step,mask,w*h,n,work),"");
+        AssertEq(mask,Crypto.HexDecodeBytes("000100000000"));
+        for y in 0..h{
+            AssertEq(dst.Slice(start+y*step,start+y*step+4*w),pixels.Slice(y*4*w,(y+1)*4*w));
+            AssertEq(dst[start+y*step+4*w],0);
+        }
+        AssertEq(storage.Slice(0,n),frame.Data);
+        storage[n-13]=((storage[n-13] as int32)+1)%256;
+        Assert(reader.DecodePrefixInto(storage,n,w,h,dst,start,step,w*h,n,work)!="");
+        storage[n-13]=frame.Data[n-13];
+        Assert(reader.UpdatePrefixInto(storage,n-1,w,h,dst,start,step,mask,w*h,n,work)!="");
+        AssertEq(reader.UpdatePrefixInto(storage,n,w,h,dst,start,step,mask,w*h,n,work),"");
+        AssertEq(mask,Bytes.New(h));
+    }
+}
