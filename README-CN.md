@@ -247,7 +247,12 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 `Image.PlanPngLargeCompressedRgba8(w,h,maxPixels,maxOutputBytes,maxWork)`
 只计算预算。用 `Image.EncodePngLargeCompressedRgba8(rgba,w,h,maxPixels,maxOutputBytes,maxWork)`
 压缩连续排列的直通 RGBA8，用 `Image.DecodePngLargeRgba8(png,maxPixels,maxInputBytes,maxWork)`
-读回。透明像素保留原始 RGB。复用现有逐行压缩器和 Wang 内置解码器。
+读回。透明像素保留原始 RGB。大图编码按行采样选择 None、Sub 或 Up，
+以 16 字节为一组比较匹配区段，连续相同的过滤行可复用压缩结果。不同版本的 PNG 大小可能变化。
+
+用 `Image.VerifyPngLargeRgba8(png,rgba,w,h,maxPixels,maxInputBytes,maxWork)`
+完整核对原图，成功返回空字符串。独立固定码行按行验证，不另分配整张解码图。
+检查容器、CRC、行长度、每个通道和 Adler。其他有效布局在剩余预算内走内置解码器。
 
 每边最高 8192，最多 67,108,864 像素，编码文件上限 32 MiB，工作量上限
 160 亿抽象单位。预算通过后仍可能因噪声过多超出编码字节上限，失败时不返回
@@ -256,9 +261,12 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 
 需要验证 4096 方页时，运行 `CWANG=0 wang build tests/PngLargeProbe.wang -o build/page-check`
 和 `CWANG=0 PATH=/nonexistent build/page-check/wang-image`。探针在内存中逐字节核对 RGBA。
-Apple ARM64 上用 Wang 1.1.0 实测 4096 方页和 32 MiB 编码预算的 8192 方页，
+上一版 1ad87a7 在 Apple ARM64 上用 Wang 1.1.0 实测 4096 方页和 32 MiB 编码预算的 8192 方页，
 分别核对 67,108,864 和 268,435,456 字节。两组稀疏合成图的进程峰值 RSS
 为 356.04 MB 和 1379.16 MB，含源图、编解码和比较开销。
+同一平台和 Wang 1.1.0 下，新路径完成 4096 方页探针需 1.11 秒，
+峰值 RSS 为 140.56 MB。逐字节验证全部 RGBA。包含大量细节和不同扫描行的
+图像可能有不同的压缩率和耗时。
 
 ### 显式顺序 PNG 行流（开发源码）
 

@@ -18,8 +18,8 @@ pub fn PlanPngRows(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxWork:
     if(w<1||w>7680||h<1||h>4320||maxPixels<1||maxPixels>33177600||maxOutputBytes<1||maxOutputBytes>167772160||maxWork<1||maxWork>8000000000){return BadPlan("InvalidLimit");}
     return PlanRows(w,h,maxPixels,maxOutputBytes,maxWork,false);
 }
-// Full-buffer atlas API budgets the detached input rows, the bounded
-// assembly buffer, chunk copies and the final owned output slice.
+// Full-buffer atlas API budgets the detached input rows, encoded chunks
+// and assembly into a single exact-size result.
 pub fn PlanPngLargeCompressedRgba8(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->PngRowPlan{
     if(w<1||w>8192||h<1||h>8192||maxPixels<1||maxPixels>67108864||maxOutputBytes<1||maxOutputBytes>33554432||maxWork<1||maxWork>16000000000){return BadPlan("InvalidLimit");}
     return PlanRows(w,h,maxPixels,maxOutputBytes,maxWork,true);
@@ -40,21 +40,81 @@ fn PlanRows(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxWork:int64,a
 }
 pub class PngRowChunk{Ok:bool;Error:string;Data:bytes;Row:int32;Complete:bool;TotalBytes:int64;}
 fn BadChunk(e:string)->PngRowChunk{return new PngRowChunk{Ok:false,Error:e,Data:Bytes.New(0),Row:-1,Complete:false,TotalBytes:0};}
+// Atlas rows use only None, Sub or Up. Sample up to 32 complete pixels
+// across the row. Flat colour and transparent runs compress directly.
+fn AtlasFilter(current:bytes,previous:bytes,w:int32)->int32{
+    const hasPrevious=previous.Len()!=0;
+    if(hasPrevious&&current==previous){return 2;}
+    var samples=w;if(samples>32){samples=32;}
+    var raw=0;var left=0;var above=0;
+    for i in 0..samples{
+        const x=(i*w/samples)*4;
+        for c in x..x+4{
+            const v=current[c] as int32;
+            var a=v;if(x>0){a=(v+256-(current[c-4] as int32))%256;}
+            var b=v;if(hasPrevious){b=(v+256-(previous[c] as int32))%256;}
+            if(v>128){raw+=256-v;}else{raw+=v;}
+            if(a>128){left+=256-a;}else{left+=a;}
+            if(b>128){above+=256-b;}else{above+=b;}
+        }
+    }
+    if(above<left&&above*4<raw){return 2;}
+    if(raw<=8*samples||(raw<=left&&raw<=above)){return 0;}
+    if(above<left){return 2;}
+    return 1;
+}
 pub class PngRowWriter{
     private W:int32;private H:int32;private RowBytes:int32;private Index:int32;private State:int32;
     private Used:int64;private Cap:int64;private Work:int64;private Previous:bytes;private Adler:Checksum.Adler32;private Reason:string;
+    private Atlas:bool;private Crc:[Checksum.Crc32];
+    private LastFiltered:bytes;private LastIdat:bytes;private LastLength:int32;
     private Filtered:PngCodec.RowFilter;private Encoder:DeflateEncode.RowEncoder;
     pub fn Ready()->bool{return self.State>=1&&self.State<=3;}
     pub fn Error()->string{return self.Reason.AsBytes().AsString();}
     pub fn RowsAccepted()->int32{return self.Index;}
     pub fn TotalBytes()->int64{return self.Used;}
-    fn ReleaseRows(){self.Previous=Bytes.New(0);self.Filtered.Data=Bytes.New(0);self.Encoder=DeflateEncode.NewRowEncoder();}
+    fn ReleaseRows(){self.LastFiltered=b"";self.LastIdat=b"";self.Previous=Bytes.New(0);self.Filtered.Data=Bytes.New(0);self.Encoder=DeflateEncode.NewRowEncoder();}
     pub fn Cancel(){self.State=5;self.ReleaseRows();self.Adler.reset();self.Reason="Cancelled";}
     pub fn Header()->PngRowChunk{
         if(self.State!=1){return BadChunk("State");}
         const data=PngCodec.BuildLargeRgba8Header(self.W,self.H);if(data.Len()!=33){return BadChunk("Header");}
         self.State=2;self.Used=33;self.Work-=33;
         return new PngRowChunk{Ok:true,Error:"",Data:data,Row:-1,Complete:false,TotalBytes:self.Used};
+    }
+    // Keep the high bit of each byte set before subtracting low 7-bit
+    // components. No borrow can cross a byte lane. Restore each high bit
+    // from the two inputs and the local borrow to get exact (x - y) mod 256.
+    fn Difference(data:bytes,predictor:bytes,skip:int32){
+        const out=self.Filtered.Data;
+        const low=Simd.Int32x4(2139062143,2139062143,2139062143,2139062143);
+        const high=Simd.Int32x4(-2139062144,-2139062144,-2139062144,-2139062144);
+        var x=skip;
+        while(x+16<=data.Len()){
+            const a=Simd.Load(data,x);const b=Simd.Load(predictor,x-skip);
+            const base=Simd.Sub(Simd.BitOrInt32(a,high),Simd.BitAndInt32(b,low));
+            const mask=Simd.BitAndInt32(Simd.BitXorInt32(a,b),high);
+            Simd.Store(out,x+1,Simd.BitXorInt32(base,Simd.BitXorInt32(mask,high)));
+            x+=16;
+        }
+        while(x<data.Len()){
+            out[x+1]=((data[x] as int32)+256-(predictor[x-skip] as int32))%256;x+=1;
+        }
+    }
+    fn Prepare(rgba:bytes)->bool{
+        if(!self.Atlas){return self.Filtered.Apply(rgba,self.Previous,self.W,self.Index!=0);}
+        const f=AtlasFilter(rgba,self.Previous,self.W);
+        const out=self.Filtered.Data;out[0]=f;
+        if(f==0){return Binary.copy(out,1,rgba,0,rgba.Len());}
+        if(f==1){
+            if(!Binary.copy(out,1,rgba,0,4)){return false;}
+            self.Difference(rgba,rgba,4);
+        }else{self.Difference(rgba,self.Previous,0);}
+        return true;
+    }
+    fn Block(data:bytes,last:bool,limit:int32)->DeflateEncode.Encoded{
+        const work=DeflateEncode.WorkBound(data.Len());
+        if(self.Atlas){return self.Encoder.EncodeAtlas(data,last,limit,work);}
+        return self.Encoder.Encode(data,last,limit,work);
     }
     pub fn Append(rowIndex:int32,rgba:bytes)->PngRowChunk{
         if(self.State!=2||rowIndex!=self.Index||rowIndex<0||rowIndex>=self.H){return BadChunk("State");}
@@ -70,11 +130,31 @@ pub class PngRowWriter{
         const cost=RowWork(self.RowBytes,last);if(cost>self.Work-12){return BadChunk("WorkLimit");}
         if(self.Filtered.Data.Len()==0){self.Filtered.Data=Bytes.New(self.RowBytes+1);}
         const filtered=self.Filtered.Data;
-        if(!self.Filtered.Apply(rgba,self.Previous,self.W,!first)){return BadChunk("Filter");}
-        const block=self.Encoder.Encode(filtered,last,limit,DeflateEncode.WorkBound(filtered.Len()));if(!block.Ok){return BadChunk(block.Error);}
-        var adler:int64=0;if(last){adler=self.Adler.combine(Checksum.adler32(filtered),filtered.Len() as int64);if(adler<0){return BadChunk("Checksum");}}
-        const chunk=PngCodec.BuildLargeRowIdat(block.Data,first,last,adler);const expected=12+prefix+block.Data.Len()+suffix;
-        if(chunk.Len()!=expected||chunk.Len() as int64>self.Cap-self.Used-12-future){return BadChunk("OutputLimit");}
+        if(!self.Prepare(rgba)){return BadChunk("Filter");}
+        // The full atlas writer keeps all chunks private until final
+        // assembly. A non-boundary IDAT has no global Adler/header bytes.
+        // Equal filtered rows always use the same row-local dictionary.
+        const memo=self.Atlas&&!first&&!last&&self.RowBytes>=128;
+        var chunk=b"";
+        if(memo&&filtered==self.LastFiltered){
+            if(self.LastLength>limit+12){return BadChunk("OutputLimit");}
+            chunk=self.LastIdat.Slice(0,self.LastLength);
+        }else{
+            const block=self.Block(filtered,last,limit);if(!block.Ok){return BadChunk(block.Error);}
+            var adler:int64=0;if(last){adler=self.Adler.combine(Checksum.adler32(filtered),filtered.Len() as int64);if(adler<0){return BadChunk("Checksum");}}
+            if(self.Crc.Len()==0){self.Crc.Push(Checksum.new_crc32());}
+            chunk=PngCodec.BuildRowChunk(block.Data,first,last,adler,self.Crc[0]);
+            const expected=12+prefix+block.Data.Len()+suffix;
+            if(chunk.Len()!=expected||chunk.Len() as int64>self.Cap-self.Used-12-future){return BadChunk("OutputLimit");}
+            if(memo){
+                if(self.LastFiltered.Len()==0){
+                    self.LastFiltered=Bytes.New(filtered.Len());self.LastIdat=Bytes.New(bound+12);
+                }
+                if(!Binary.copy(self.LastFiltered,0,filtered,0,filtered.Len())||
+                   !Binary.copy(self.LastIdat,0,chunk,0,chunk.Len())){return BadChunk("Filter");}
+                self.LastLength=chunk.Len();
+            }
+        }
         // All source/output/CRC/budget checks are complete before any effect.
         if(!last){
             if(first){self.Previous=Bytes.New(self.RowBytes);}
@@ -95,12 +175,12 @@ pub class PngRowWriter{
 }
 pub fn NewPngRowWriter(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxWork:int64)->PngRowWriter{
     const p=PlanPngRows(w,h,maxPixels,maxOutputBytes,maxWork);
-    return StartRows(p,maxOutputBytes,maxWork);
+    return StartRows(p,maxOutputBytes,maxWork,false);
 }
-fn StartRows(p:PngRowPlan,maxOutputBytes:int64,maxWork:int64)->PngRowWriter{
-    if(!p.Ok){return new PngRowWriter{W:0,H:0,RowBytes:0,Index:0,State:0,Used:0,Cap:0,Work:0,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:p.Error.AsBytes().AsString(),Filtered:new PngCodec.RowFilter{Data:Bytes.New(0)},Encoder:DeflateEncode.NewRowEncoder()};}
+fn StartRows(p:PngRowPlan,maxOutputBytes:int64,maxWork:int64,atlas:bool)->PngRowWriter{
+    if(!p.Ok){return new PngRowWriter{Atlas:atlas,Crc:[],LastFiltered:b"",LastIdat:b"",LastLength:0,W:0,H:0,RowBytes:0,Index:0,State:0,Used:0,Cap:0,Work:0,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:p.Error.AsBytes().AsString(),Filtered:new PngCodec.RowFilter{Data:Bytes.New(0)},Encoder:DeflateEncode.NewRowEncoder()};}
     // No image-sized allocation. Previous row acquired only after first row.
-    return new PngRowWriter{W:p.Width,H:p.Height,RowBytes:p.RowBytes,Index:0,State:1,Used:0,Cap:maxOutputBytes,Work:maxWork,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:"",Filtered:new PngCodec.RowFilter{Data:Bytes.New(0)},Encoder:DeflateEncode.NewRowEncoder()};
+    return new PngRowWriter{Atlas:atlas,Crc:[],LastFiltered:b"",LastIdat:b"",LastLength:0,W:p.Width,H:p.Height,RowBytes:p.RowBytes,Index:0,State:1,Used:0,Cap:maxOutputBytes,Work:maxWork,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:"",Filtered:new PngCodec.RowFilter{Data:Bytes.New(0)},Encoder:DeflateEncode.NewRowEncoder()};
 }
 fn Reject(e:string)->PngCodec.PngEncoded{
     return new PngCodec.PngEncoded{Ok:false,Error:e.AsBytes().AsString(),Data:Bytes.New(0),Width:0,Height:0};
@@ -110,19 +190,28 @@ pub fn EncodePngLargeCompressedRgba8(rgba:bytes,w:int32,h:int32,maxPixels:int64,
     if(!p.Ok){return Reject(p.Error);}
     if(rgba.Len() as int64!=p.Pixels*4){return Reject("InvalidRgbaExtent");}
     var capacity=maxOutputBytes;if(p.WorstBytes<capacity as int64){capacity=p.WorstBytes as int32;}
-    const writer=StartRows(p,capacity,maxWork-p.Pixels*4-3*(capacity as int64));
+    const writer=StartRows(p,capacity,maxWork-p.Pixels*4-3*(capacity as int64),true);
     const header=writer.Header();if(!header.Ok){return Reject(header.Error);}
-    const output=Bytes.New(capacity);
-    if(!Binary.copy(output,0,header.Data,0,header.Data.Len())){return Reject("OutputLimit");}
-    var at=header.Data.Len();const pixels=Bytes.New(p.RowBytes);
+    // Keep only the accepted IDAT bytes. Reserve no caller-capacity arena
+    // and do not duplicate the full encoded image to trim its unused tail.
+    var chunks:[bytes]=[];
+    const pixels=Bytes.New(p.RowBytes);
     for y in 0..h{
         if(!Binary.copy(pixels,0,rgba,y*p.RowBytes,p.RowBytes)){return Reject("InvalidRgbaExtent");}
         const row=writer.Append(y,pixels);
         if(!row.Ok){return Reject(row.Error);}
-        if(!Binary.copy(output,at,row.Data,0,row.Data.Len())){return Reject("OutputLimit");}
-        at+=row.Data.Len();
+        chunks.Push(row.Data);
     }
     const end=writer.Finish();if(!end.Ok){return Reject(end.Error);}
-    if(!end.Complete||end.TotalBytes!=at+end.Data.Len()||!Binary.copy(output,at,end.Data,0,end.Data.Len())){return Reject("OutputLimit");}
-    return new PngCodec.PngEncoded{Ok:true,Error:"",Data:output.Slice(0,end.TotalBytes as int32),Width:w,Height:h};
+    if(!end.Complete||end.TotalBytes>capacity||end.TotalBytes<57){return Reject("OutputLimit");}
+    const output=Bytes.New(end.TotalBytes as int32);
+    if(!Binary.copy(output,0,header.Data,0,header.Data.Len())){return Reject("OutputLimit");}
+    var at=header.Data.Len();
+    for i in 0..chunks.Len(){
+        const block=chunks[i];
+        if(!Binary.copy(output,at,block,0,block.Len())){return Reject("OutputLimit");}
+        at+=block.Len();
+    }
+    if(end.TotalBytes!=at+end.Data.Len()||!Binary.copy(output,at,end.Data,0,end.Data.Len())){return Reject("OutputLimit");}
+    return new PngCodec.PngEncoded{Ok:true,Error:"",Data:output,Width:w,Height:h};
 }

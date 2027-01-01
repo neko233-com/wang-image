@@ -370,18 +370,29 @@ New explicit fixed-Huffman compressed intrinsic RGBA8 PNG and variable-size full
 
 Use the explicit large profile for atlas pages up to 8192 × 8192. It takes
 straight, tightly packed RGBA8, preserves RGB under transparent pixels and
-shares the bounded row compressor and stock PNG decoder.
+uses the bounded row compressor. The atlas profile samples None, Sub and
+Up filters, compares matching spans in 16-byte groups and reuses consecutive
+identical filtered rows. PNG sizes can differ from the previous encoder.
+The decoder checks the container and CRCs, verifies independent fixed-code
+scanlines and checks the Adler trailer. Other valid layouts use the stock
+decoder within the remaining budget.
 
 ```wang
 const plan=Image.PlanPngLargeCompressedRgba8(w,h,67108864,33554432,16000000000);
 if(plan.Ok){
     const image=Image.EncodePngLargeCompressedRgba8(rgba,w,h,plan.Pixels,33554432,plan.WorkBound);
     if(image.Ok){
-        const read=Image.DecodePngLargeRgba8(image.Data,plan.Pixels,image.Data.Len(),16000000000);
-        Assert(read.Ok);
+        // Check every byte without allocating a second atlas on this path.
+        const error=Image.VerifyPngLargeRgba8(image.Data,rgba,w,h,plan.Pixels,image.Data.Len(),16000000000);
+        AssertEq(error,"");
     }
 }
 ```
+
+Use `Image.DecodePngLargeRgba8(data,maxPixels,maxInputBytes,maxWork)` to
+obtain independent decoded pixels. Verification rejects wrong dimensions,
+hidden RGB differences and malformed input. Its row path needs only scanline
+scratch beyond the encoded data and the expected source image.
 
 Planning allocates no image buffer. The maximum encoded size is 32 MiB
 and the work cap is 16 billion abstract units. A noisy image can exceed
@@ -393,10 +404,13 @@ PNG, APNG and sequential row APIs keep their previous limits.
 For an optional in-memory 4096² round trip, build `tests/PngLargeProbe.wang`
 with `CWANG=0 wang build tests/PngLargeProbe.wang -o build/page-check`
 and run `CWANG=0 PATH=/nonexistent build/page-check/wang-image`.
-On Apple ARM64 with Wang 1.1.0 the probe compared all 67,108,864 RGBA bytes.
+The previous 1ad87a7 implementation on Apple ARM64 with Wang 1.1.0 compared all 67,108,864 RGBA bytes.
 A separate run at 8192² with a 32 MiB encoded cap checked all 268,435,456
 bytes. Peak process RSS was 356.04 MB and 1379.16 MB respectively for these
 sparse synthetic fixtures, including the source, codec and comparison.
+The optimized 4096² probe with Wang 1.1.0 completed in 1.11 s with
+140.56 MB peak RSS and checked every RGBA byte on Apple ARM64. Detailed
+images with distinct scanlines may have different compression and timing.
 
 ### Explicit bounded sequential PNG row chunks (development source)
 

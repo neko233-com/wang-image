@@ -29,7 +29,7 @@ pub fn WorkBound(n:int32)->int64{if(n<0||n>16793600){return -1;}return 32*(n as 
 pub fn EncodedBound(n:int32)->int32{if(n<0||n>16793600){return -1;}return ((9*(n as int64)+10+7)/8+6) as int32;}
 class BitWriter{
     private Out:bytes;private Codes:bytes;private Heads:bytes;private At:int32;private Acc:int32;private Bits:int32;private Tail:int32;
-    private Base:int32;
+    private Base:int32;private Fast:bool;
     fn Put(value:int32,width:int32)->bool{
         if(width<0||width>13||value<0||value>=Pow2(width)){return false;}
         self.Acc+=value*Pow2(self.Bits);self.Bits+=width;
@@ -47,6 +47,13 @@ class BitWriter{
         }
     }
     fn Match(length:int32,distance:int32)->bool{
+        // A length-258 run has no extra length bits. Combine the eight
+        // reversed bits of symbol 285 and the five reversed distance bits.
+        if(self.Fast&&length==258&&distance>=1&&distance<=4){
+            var bits=163;
+            if(distance==2){bits+=4096;}else if(distance==3){bits+=2048;}else if(distance==4){bits+=6144;}
+            return self.Put(bits,13);
+        }
         const ls=LengthSymbol(length);const ds=DistanceSymbol(distance);if(ls<0||ds<0){return false;}
         const le=LengthExtra(ls);const de=DistanceExtra(ds);
         return self.Fixed(ls)&&self.Put(length-LengthBase(ls),le)&&self.Put(Reverse(ds,5),5)&&self.Put(distance-DistanceBase(ds),de);
@@ -63,6 +70,13 @@ class BitWriter{
                     var limit=n-p;if(limit>258){limit=258;}
                     // Source comparison verifies hash collisions and permits
                     // overlapping matches against already-known source bytes.
+                    if(self.Fast){
+                        while(matchLen+16<=limit){
+                            const diff=Simd.Sub(Simd.Load(data,prior+matchLen),Simd.Load(data,p+matchLen));
+                            if(Simd.MaskBits(diff)!=0){break;}
+                            matchLen+=16;
+                        }
+                    }
                     while(matchLen<limit&&data[prior+matchLen]==data[p+matchLen]){matchLen+=1;}
                     dist=p-prior;
                 }
@@ -70,7 +84,10 @@ class BitWriter{
             var step:int32=1;
             if(matchLen>=3){if(!self.Match(matchLen,dist)){return false;}step=matchLen;}
             else{if(!self.Fixed(data[p] as int32)){return false;}}
-            for i in p..p+step{if(i<=n-3){Binary.write_le(self.Heads,Hash(data,i)*4,4,self.Base+i+1);}}
+            // The large profile keeps the last four starting positions
+            // of a long match. This retains all phases of an RGBA run.
+            var begin=p;if(self.Fast&&step>4){begin=p+step-4;}
+            for i in begin..p+step{if(i<=n-3){Binary.write_le(self.Heads,Hash(data,i)*4,4,self.Base+i+1);}}
             p+=step;
         }
         return self.Fixed(256);
@@ -97,7 +114,7 @@ pub fn EncodeZlibFixed(data:bytes,maxOutputBytes:int32,maxWork:int64)->Encoded{
     if(work<0||maxOutputBytes<8||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return Bad("InvalidLimit");}
     if(work>maxWork){return Bad("WorkLimit");}
     var capacity=maxOutputBytes;if(bound<capacity){capacity=bound;}
-    const w=new BitWriter{Out:Bytes.New(capacity),Codes:Bytes.New(858),Heads:Bytes.New(262144),At:2,Acc:0,Bits:0,Tail:4,Base:0};
+    const w=new BitWriter{Out:Bytes.New(capacity),Codes:Bytes.New(858),Heads:Bytes.New(262144),At:2,Acc:0,Bits:0,Tail:4,Base:0,Fast:false};
     w.Out[0]=0x78;w.Out[1]=0x01;return w.Run(data,work);
 }
 
@@ -121,6 +138,12 @@ pub fn EncodeFixedRowBlock(data:bytes,final:bool,maxOutputBytes:int32,maxWork:in
 pub class RowEncoder{
     private Out:bytes;private Codes:bytes;private Heads:bytes;private Base:int32;
     pub fn Encode(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64)->Encoded{
+        return self.Write(data,final,maxOutputBytes,maxWork,false);
+    }
+    pub fn EncodeAtlas(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64)->Encoded{
+        return self.Write(data,final,maxOutputBytes,maxWork,true);
+    }
+    fn Write(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64,fast:bool)->Encoded{
         const bound=LargeRowBlockBound(data.Len(),final);const work=WorkBound(data.Len());
         if(bound<0||maxOutputBytes<1||maxOutputBytes>36871||maxWork<1||maxWork>2000000000){return Bad("InvalidLimit");}
         if(work>maxWork){return Bad("WorkLimit");}
@@ -133,7 +156,7 @@ pub class RowEncoder{
         if(self.Codes.Len()==0){self.Codes=Bytes.New(858);}
         if(self.Out.Len()<bound){self.Out=Bytes.New(bound);}
         const w=new BitWriter{Out:self.Out,Codes:self.Codes,Heads:self.Heads,At:0,Acc:0,Bits:0,
-            Tail:self.Out.Len()-capacity+tail,Base:self.Base};
+            Tail:self.Out.Len()-capacity+tail,Base:self.Base,Fast:fast};
         self.Base+=data.Len();
         return w.Row(data,final,work);
     }

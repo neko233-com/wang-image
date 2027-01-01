@@ -1,0 +1,82 @@
+import "../src/Image.wang" as Image;
+import "../src/PngCodec.wang" as Codec;
+import Png;
+
+fn Compare(png:bytes,raw:bytes,w:int32,h:int32){
+    const stock=Image.DecodePngRgba8(png,w*h,png.Len(),2000000000);
+    Assert(stock.Ok&&stock.Width==w&&stock.Height==h&&stock.Data==raw);
+    const atlas=Image.DecodePngLargeRgba8(png,w*h,png.Len(),16000000000);
+    Assert(atlas.Ok&&atlas.Width==w&&atlas.Height==h&&atlas.Data==stock.Data);
+    AssertEq(Image.VerifyPngLargeRgba8(png,raw,w,h,w*h,png.Len(),16000000000),"");
+}
+
+@Test fn RowHistoryAndHiddenChannels(){
+    const width=513;const row=4*width;const h=5;
+    const pixels=Bytes.New(row*h);
+    for i in 0..row{
+        pixels[row+i]=(i*97+127)%256;pixels[2*row+i]=pixels[row+i];
+        pixels[3*row+i]=i%4;pixels[4*row+i]=((i/4)+i%4)%256;
+    }
+    pixels[0]=233;pixels[row-3]=232;pixels[5*row-4]=27;pixels[5*row-1]=0;
+    const out=Image.EncodePngLargeCompressedRgba8(pixels,width,h,width*h,65536,16000000000);
+    Assert(out.Ok);Compare(out.Data,pixels,width,h);
+    AssertEq(Image.VerifyPngLargeRgba8(out.Data,pixels,h,width,width*h,65536,16000000000),"PixelMismatch");
+    AssertEq(Image.VerifyPngLargeRgba8(out.Data,pixels,width,h-1,width*h,65536,16000000000),"InvalidRgbaExtent");
+    pixels[5*row-4]=26;
+    AssertEq(Image.VerifyPngLargeRgba8(out.Data,pixels,width,h,width*h,65536,16000000000),"PixelMismatch");
+}
+
+fn Reject(png:bytes,pixels:bytes,w:int32,h:int32){
+    Assert(!Image.DecodePngRgba8(png,w*h,65536,2000000000).Ok);
+    const d=Image.DecodePngLargeRgba8(png,w*h,65536,16000000000);
+    Assert(!d.Ok&&d.Data.Len()==0);
+    Assert(Image.VerifyPngLargeRgba8(png,pixels,w,h,w*h,65536,16000000000)!="");
+}
+fn Framed(z:bytes)->bytes{return Codec.BuildFramePng(z,0,z.Len(),66,2,z.Len(),0);}
+
+@Test fn DamagedRowsAndEnvelope(){
+    const raw=Bytes.New(66*2*4);raw[0]=23;raw[265]=31;
+    const enc=Image.EncodePngLargeCompressedRgba8(raw,66,2,132,65536,16000000000);Assert(enc.Ok);
+    const png=enc.Data;Compare(png,raw,66,2);
+    Assert(Image.VerifyPngLargeRgba8(png,raw,66,2,132,png.Len(),1)!="");
+    Assert(Image.VerifyPngLargeRgba8(png,raw,66,2,131,png.Len(),16000000000)!="");
+    Assert(Image.VerifyPngLargeRgba8(png,raw,66,2,132,png.Len()-1,16000000000)!="");
+    Reject(png.Slice(0,png.Len()-1),raw,66,2);
+    const packet=Png.checked_idat_snapshot(png,0,png.Len(),png.Len(),raw.Len());AssertEq(packet.code,"");
+    const z=packet.data;const end=z.Len();
+    // Rebuild a valid PNG CRC around an invalid Adler trailer, an extra
+    // byte, a bad zlib header and a reserved first block.
+    const bad=z.Slice(0,end);bad[end-1]=((bad[end-1] as int32)+1)%256;
+    Reject(Framed(bad),raw,66,2);
+    Reject(Framed(z.Slice(0,end-1)),raw,66,2);
+    bad[end-1]=z[end-1];bad[1]=0;Reject(Framed(bad),raw,66,2);
+    bad[1]=z[1];bad[2]=6;Reject(Framed(bad),raw,66,2);
+    const trailing=Bytes.New(end+1);
+    for i in 0..end-4{trailing[i]=z[i];}
+    for i in end-4..end{trailing[i+1]=z[i];}
+    Reject(Framed(trailing),raw,66,2);
+    png[44]=((png[44] as int32)+1)%256;
+    Reject(png,raw,66,2);
+}
+
+@Test fn SmallerBudgetsAndStockLayouts(){
+    const raw=Crypto.HexDecodeBytes("feff0000ab899381bbbbaaaa0f02f3fc");
+    const stored=Image.EncodePngRgba8(raw,2,2,4,4096);Assert(stored.Ok);Compare(stored.Data,raw,2,2);
+    const fixed=Image.EncodePngCompressedRgba8(raw,2,2,4,4096,2000000000);
+    Assert(fixed.Ok);Compare(fixed.Data,raw,2,2);
+    const atlas=Image.EncodePngLargeCompressedRgba8(raw,2,2,4,4096,16000000000);Assert(atlas.Ok);
+    // Insufficient for the extra shape walk but enough for the original route.
+    AssertEq(Image.VerifyPngLargeRgba8(atlas.Data,raw,2,2,4,4096,32768),"");
+    AssertEq(Image.VerifyPngLargeRgba8(stored.Data,raw,2,2,4,4096,0),"work_limit");
+}
+
+@Test fn RepeatedFilteredRowsStillUseDifferentPriorPixels(){
+    const w=75;const h=8;const row=w*4;const pixels=Bytes.New(row*h);
+    for y in 0..h{
+        for x in 0..row{pixels[y*row+x]=(x*71+y*3+87)%256;}
+    }
+    const image=Image.EncodePngLargeCompressedRgba8(pixels,w,h,w*h,65536,16000000000);
+    Assert(image.Ok);Compare(image.Data,pixels,w,h);
+    pixels[4*row+22]=0;
+    AssertEq(Image.VerifyPngLargeRgba8(image.Data,pixels,w,h,w*h,65536,16000000000),"PixelMismatch");
+}

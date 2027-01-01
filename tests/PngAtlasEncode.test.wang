@@ -1,0 +1,67 @@
+// Check the packed texture encoder against the stock inflater and scanline
+// reconstruction, independent of any fast path in the large-page reader.
+import Binary;
+import PngCompressed;
+import "../src/Image.wang" as Image;
+
+fn Encode(raw:bytes,w:int32,h:int32)->bytes{
+    const result=Image.EncodePngLargeCompressedRgba8(raw,w,h,w*h,65536,16000000000);
+    Assert(result.Ok);
+    const png=result.Data;
+    const decoded=PngCompressed.decode_rgba8(png,0,png.Len(),png.Len(),raw.Len(),2000000000);
+    Assert(decoded.ok);AssertEq(decoded.width,w);AssertEq(decoded.height,h);
+    Assert(decoded.data==raw);
+    return png;
+}
+fn Next(png:bytes,pos:int32)->int32{return pos+12+(Binary.read_be(png,pos,4) as int32);}
+
+@Test
+fn UpAndSubAcrossSignedLanesAndTails(){
+    const w=69;const h=8;const raw=Bytes.New(w*h*4);
+    // Cross 0x7f/0x80 and 0xff/0x00 independently in each component.
+    // Consecutive vertical deltas repeat until a single late texel changes.
+    for y in 0..h{
+        for x in 0..w{
+            const p=(y*w+x)*4;
+            raw[p]=(126+x+y)%256;raw[p+1]=(256+125-x+y)%256;
+            raw[p+2]=(255+2*x+y)%256;raw[p+3]=(512-x-y)%256;
+        }
+    }
+    raw[(5*w+w-1)*4+2]=244;
+    const png=Encode(raw,w,h);
+    const a=Next(png,33);const b=Next(png,a);const c=Next(png,b);
+    Assert(png.Slice(a,b)==png.Slice(b,c));
+    const n=png.Len();
+    const exact=Image.EncodePngLargeCompressedRgba8(raw,w,h,w*h,n,16000000000);
+    Assert(exact.Ok&&exact.Data==png);
+    const short=Image.EncodePngLargeCompressedRgba8(raw,w,h,w*h,n-1,16000000000);
+    AssertEq(short.Error,"OutputLimit");AssertEq(short.Data.Len(),0);
+}
+
+@Test
+fn RepeatedBytesAndRgbaMatches(){
+    const w=143;const h=4;const raw=Bytes.New(w*h*4);
+    for y in 0..h{
+        for x in 0..w*4{raw[y*w*4+x]=x%(y+1);}
+    }
+    // A changed high bit near the end of an otherwise long run must not
+    // compare equal even when the containing word is negative.
+    raw[w*h*4-19]=128;
+    const png=Encode(raw,w,h);
+    Assert(png.Len()<raw.Len()/4);
+}
+
+@Test
+fn RepeatedNoiseAndIndependentRowOwnership(){
+    const w=127;const h=6;const row=w*4;const raw=Bytes.New(row*h);
+    var seed:int64=8179;
+    for x in 0..row{seed=seed*48271%2147483647;raw[x]=(seed%256) as int32;}
+    for y in 1..h{Assert(Binary.copy(raw,y*row,raw,0,row));}
+    const first=Encode(raw,w,h);Assert(first.Len()<raw.Len()/2);
+    raw[row*4+127]=0;raw[row*4+126]=1;
+    const second=Encode(raw,w,h);
+    Assert(first!=second);
+    const again=PngCompressed.decode_rgba8(first,0,first.Len(),first.Len(),raw.Len(),2000000000);
+    Assert(again.ok&&again.data!=raw);
+    for y in 1..h{Assert(again.data.Slice(0,row)==again.data.Slice(y*row,(y+1)*row));}
+}

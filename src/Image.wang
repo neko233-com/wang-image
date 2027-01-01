@@ -10,6 +10,7 @@ import "./ImageTransform.wang" as ImageTransform;
 import "./Bmp.wang" as Bmp;
 import "./PngCodec.wang" as PngCodec;
 import "./PngRows.wang" as PngRows;
+import "./PngLargeRead.wang" as PngLargeRead;
 import "./Tga.wang" as Tga;
 import "./Gif.wang" as Gif;
 import "./GifPalette.wang" as GifPalette;
@@ -191,7 +192,12 @@ pub fn EncodePngLargeCompressedRgba8(rgba:bytes,width:int32,height:int32,maxPixe
     return PngRows.EncodePngLargeCompressedRgba8(rgba,width,height,maxPixels,maxOutputBytes,maxWork);
 }
 pub fn DecodePngLargeRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->PngCodec.PngDecoded{
-    return PngCodec.DecodePngLargeRgba8(data,maxPixels,maxInputBytes,maxWork);
+    return PngLargeRead.Decode(data,maxPixels,maxInputBytes,maxWork);
+}
+
+// Empty string means every straight RGBA8 byte and the geometry matched.
+pub fn VerifyPngLargeRgba8(data:bytes,expected:bytes,width:int32,height:int32,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
+    return PngLargeRead.Verify(data,expected,width,height,maxPixels,maxInputBytes,maxWork);
 }
 
 // Explicit classic TIFF single-IFD, uncompressed straight RGBA8 export.

@@ -1,0 +1,232 @@
+// Strict specialization of the atlas writer's reset-per-scanline format.
+// Png owns all container, IHDR and CRC checks. Other Zlib block layouts,
+// cross-row matches and tighter work budgets keep the stock decoder.
+import Binary;
+import Checksum;
+import Png;
+import "./DeflateEncode.wang" as Codes;
+import "./PngCodec.wang" as Codec;
+
+fn Failed(reason:string)->Codec.PngDecoded{
+    return new Codec.PngDecoded{Ok:false,Error:reason.AsBytes().AsString(),Width:0,Height:0,Data:b""};
+}
+
+class Reader {
+    Z:bytes; Pos:int32; End:int32; Bits:int32; Acc:int32;
+    Fixed:bytes; Width:bytes; Distances:bytes; Pow:bytes;
+    Raw:bytes; Zero:bytes; Previous:int32; Repeated:bool;
+
+    fn Init(){
+        for i in 0..512{
+            var x=i;var r=0;
+            for j in 0..9{r=2*r+x%2;x/=2;}
+            // Width + 10 marks the symbols >= 256 (EOB and matches).
+            // Canonical 7, 8 and 9-bit fixed codes, in wire order.
+            if(r<96){self.Fixed[i]=r/4;self.Width[i]=17;}
+            else if(r<384){self.Fixed[i]=r/2-48;self.Width[i]=8;}
+            else if(r<400){self.Fixed[i]=r/2-192+24;self.Width[i]=18;}
+            else{self.Fixed[i]=r-400+144;self.Width[i]=9;}
+            if(i<32){self.Distances[i]=r/16;}
+        }
+    }
+    fn Scale(n:int32)->int32{
+        if(n<=7){return self.Pow[n] as int32;}
+        return (self.Pow[n-8] as int32)*256;
+    }
+    fn Fill(n:int32){
+        while(self.Bits<n&&self.Pos<self.End){
+            self.Acc+=(self.Z[self.Pos] as int32)*self.Scale(self.Bits);
+            self.Bits+=8;self.Pos+=1;
+        }
+    }
+    fn Take(n:int32)->int32{
+        if(n==0){return 0;}
+        if(self.Bits<n){self.Fill(n);if(self.Bits<n){return -1;}}
+        const scale=self.Scale(n);const v=self.Acc%scale;
+        self.Bits-=n;self.Acc/=scale;return v;
+    }
+    fn Symbol()->int32{
+        if(self.Bits<9){self.Fill(9);}
+        const ix=self.Acc%512;var width=self.Width[ix] as int32;
+        var sym=self.Fixed[ix] as int32;
+        if(width>10){width-=10;sym+=256;}
+        // A final EOB can have just seven bits left in the payload.
+        if(self.Bits<width){return -1;}
+        self.Bits-=width;self.Acc/=self.Scale(width);
+        return sym;
+    }
+    fn Copy(at:int32,distance:int32,length:int32)->bool{
+        if(distance>=length){return Binary.copy(self.Raw,at,self.Raw,at-distance,length);}
+        if(distance==1&&self.Raw[at-1]==0){return Binary.copy(self.Raw,at,self.Zero,0,length);}
+        // DEFLATE sees its own writes. Double the valid prefix on overlap.
+        var stride=distance;var pos=at;const stop=at+length;
+        while(pos<stop){
+            var n=stride;if(n>stop-pos){n=stop-pos;}
+            if(!Binary.copy(self.Raw,pos,self.Raw,pos-stride,n)){return false;}
+            pos+=n;stride+=n;
+        }
+        return true;
+    }
+    fn Row(last:bool,emit:bool)->bool{
+        var kind=2;if(last){kind=3;}
+        if(self.Take(3)!=kind){return false;}
+        var at=0;const size=self.Raw.Len();
+        while(at<size){
+            const sym=self.Symbol();
+            if(sym<0||sym==256||sym>285){return false;}
+            if(sym<256){
+                if(at==0&&sym>4){return false;}
+                if(emit){self.Raw[at]=sym;}
+                at+=1;
+            }else{
+                const extra=self.Take(Codes.LengthExtra(sym));
+                if(extra<0||(sym==284&&extra==31)){return false;}
+                const n=Codes.LengthBase(sym)+extra;
+                if(n>size-at){return false;}
+                const index=self.Take(5);if(index<0){return false;}
+                const ds=self.Distances[index] as int32;if(ds>29){return false;}
+                const de=self.Take(Codes.DistanceExtra(ds));if(de<0){return false;}
+                const distance=Codes.DistanceBase(ds)+de;
+                if(distance>at){return false;}
+                if(emit&&!self.Copy(at,distance,n)){return false;}
+                at+=n;
+            }
+        }
+        if(self.Symbol()!=256){return false;}
+        if(!last&&self.Take(3)!=0){return false;}
+        // Undo whole-byte lookahead before aligning to LEN/NLEN or Adler.
+        self.Pos-=self.Bits/8;self.Bits=0;self.Acc=0;
+        if(last){return self.Pos==self.End;}
+        const p=self.Pos;
+        if(p>self.End-4||self.Z[p]!=0||self.Z[p+1]!=0||self.Z[p+2]!=255||self.Z[p+3]!=255){return false;}
+        self.Pos+=4;return true;
+    }
+    fn Next(last:bool,emit:bool)->bool{
+        const start=self.Pos;const n=start-self.Previous;
+        // Each admitted row resets the dictionary and starts at a byte
+        // boundary. Only an exact repeat of a checked nonfinal block plus
+        // its empty stored separator can reuse the filtered bytes.
+        self.Repeated=false;
+        if(!last&&self.Previous>0&&n>0&&n<=self.End-start){
+            var i=0;
+            while(i<n&&self.Z[self.Previous+i]==self.Z[start+i]){i+=1;}
+            if(i==n){
+                self.Previous=start;self.Pos+=n;self.Repeated=true;
+                return true;
+            }
+        }
+        self.Previous=start;return self.Row(last,emit);
+    }
+    fn Shape(height:int32)->bool{
+        for y in 0..height{if(!self.Next(y==height-1,false)){return false;}}
+        self.Pos=2;self.Previous=0;return true;
+    }
+}
+
+class Pixels {
+    Rgba:bytes; Expected:bytes; Output:bytes; Compare:bytes;
+    fn Restore(raw:bytes,offset:int32)->bool{
+        const filter=raw[0] as int32;const row=self.Rgba.Len();
+        const verify=self.Expected.Len()>0;
+        var prior=self.Output;if(verify){prior=self.Expected;}
+        if(filter==0||(filter==2&&offset==0)){
+            if(!Binary.copy(self.Rgba,0,raw,1,row)){return false;}
+        }else if(filter==1){
+            for x in 0..4{self.Rgba[x]=raw[1+x];}
+            for x in 4..row{self.Rgba[x]=((raw[1+x] as int32)+(self.Rgba[x-4] as int32))%256;}
+        }else if(filter==2){
+            // Add the low seven bits independently, then XOR back the
+            // two high bits. No carry may enter an adjacent byte.
+            const low=Simd.Int32x4(2139062143,2139062143,2139062143,2139062143);
+            const high=Simd.Int32x4(-2139062144,-2139062144,-2139062144,-2139062144);
+            var x=0;
+            while(x<=row-16){
+                const a=Simd.Load(raw,1+x);const b=Simd.Load(prior,offset-row+x);
+                const sum=Simd.Add(Simd.BitAndInt32(a,low),Simd.BitAndInt32(b,low));
+                const mask=Simd.BitAndInt32(Simd.BitXorInt32(a,b),high);
+                Simd.Store(self.Rgba,x,Simd.BitXorInt32(sum,mask));x+=16;
+            }
+            while(x<row){self.Rgba[x]=((raw[1+x] as int32)+(prior[offset-row+x] as int32))%256;x+=1;}
+        }else{
+            for x in 0..row{
+                var left=0;var above=0;var corner=0;
+                if(x>=4){left=self.Rgba[x-4] as int32;}
+                if(offset>0){
+                    above=prior[offset-row+x] as int32;
+                    if(x>=4){corner=prior[offset-row+x-4] as int32;}
+                }
+                self.Rgba[x]=((raw[1+x] as int32)+Codec.Predict(filter,left,above,corner))%256;
+            }
+        }
+        if(verify){
+            // A successful prior comparison proves Expected contains the
+            // previous restored row. No full-size decode allocation here.
+            return Binary.copy(self.Compare,0,self.Expected,offset,row)&&self.Compare==self.Rgba;
+        }
+        return Binary.copy(self.Output,offset,self.Rgba,0,row);
+    }
+}
+
+fn Stock(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,expect:bytes,w:int32,h:int32)->Codec.PngDecoded{
+    const d=Codec.DecodePngLargeRgba8(data,maxPixels,maxInputBytes,maxWork);
+    if(d.Ok&&expect.Len()>0&&(d.Width!=w||d.Height!=h||d.Data!=expect)){return Failed("PixelMismatch");}
+    return d;
+}
+
+fn Read(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,expect:bytes,w:int32,h:int32)->Codec.PngDecoded{
+    const n=data.Len();
+    if(maxPixels<1||maxPixels>67108864||maxInputBytes<1||maxInputBytes>33554432||
+       maxWork<0||maxWork>16000000000||n>maxInputBytes||n<65){
+        return Stock(data,maxPixels,maxInputBytes,maxWork,expect,w,h);
+    }
+    const width=Binary.read_be(data,16,4);const height=Binary.read_be(data,20,4);
+    if(width<1||width>8192||height<1||height>8192||width*height>maxPixels){return Failed("PixelLimit");}
+    if(expect.Len()>0&&(width!=w||height!=h)){return Failed("PixelMismatch");}
+    const filtered=(4*width+1)*height;
+    // Reserve container checks, lookup construction and a shape-only
+    // traversal. The full bound includes a second fixed-code walk, row
+    // matches, checksumming, prediction and output copies. Preserve stock
+    // semantics for callers near a work boundary.
+    const preflight=65536+(n as int64)*48;
+    const bound=preflight+(n as int64)*48+filtered*20;
+    if(maxWork<bound||data[41]!=120||data[42]!=1||data[43]/2%4!=1){
+        return Stock(data,maxPixels,maxInputBytes,maxWork,expect,w,h);
+    }
+    const snap=Png.checked_idat_snapshot(data,0,n,maxInputBytes,(maxPixels*4) as int32);
+    if(snap.code!=""){return Failed(snap.code);}
+    const z=snap.data;const row=snap.width*4;
+    if(z.Len()<8||z[0]!=120||z[1]!=1||snap.width!=width||snap.height!=height){
+        return Stock(data,maxPixels,maxInputBytes,maxWork-preflight,expect,w,h);
+    }
+    const input=new Reader{Z:z,Pos:2,End:z.Len()-4,Bits:0,Acc:0,Fixed:Bytes.New(512),
+        Width:Bytes.New(512),Distances:Bytes.New(32),Pow:Crypto.HexDecodeBytes("0102040810204080"),
+        Raw:Bytes.New(row+1),Zero:Bytes.New(258),Previous:0,Repeated:false};
+    input.Init();
+    if(!input.Shape(snap.height)){
+        return Stock(data,maxPixels,maxInputBytes,maxWork-preflight,expect,w,h);
+    }
+    var out=b"";var compare=b"";
+    if(expect.Len()==0){out=Bytes.New(row*snap.height);}
+    else{compare=Bytes.New(row);}
+    const pixels=new Pixels{Rgba:Bytes.New(row),Expected:expect,Output:out,Compare:compare};
+    const adler=Checksum.new_adler32();const part=Checksum.new_adler32();
+    for y in 0..snap.height{
+        if(!input.Next(y==snap.height-1,true)){return Failed("invalid_scanline_length");}
+        if(!input.Repeated){part.reset();part.write(input.Raw);}
+        const sum=adler.combine(part.sum(),input.Raw.Len() as int64);
+        if(sum<0){return Failed("checksum_mismatch");}
+        adler.a=sum%65536;adler.b=sum/65536;
+        if(!pixels.Restore(input.Raw,y*row)){return Failed("PixelMismatch");}
+    }
+    if(Binary.read_be(z,input.End,4)!=adler.sum()){return Failed("checksum_mismatch");}
+    return new Codec.PngDecoded{Ok:true,Error:"",Width:snap.width,Height:snap.height,Data:out};
+}
+
+pub fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->Codec.PngDecoded{
+    return Read(data,maxPixels,maxInputBytes,maxWork,b"",0,0);
+}
+pub fn Verify(data:bytes,expected:bytes,w:int32,h:int32,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
+    if(w<1||w>8192||h<1||h>8192||w*h*4!=expected.Len()){return "InvalidRgbaExtent";}
+    const result=Read(data,maxPixels,maxInputBytes,maxWork,expected,w,h);
+    return result.Error.AsBytes().AsString();
+}

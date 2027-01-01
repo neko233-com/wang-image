@@ -141,6 +141,13 @@ Use `Image.PlanPngLargeCompressedRgba8(w,h,maxPixels,maxOutputBytes,maxWork)`
 before allocating a packed texture. Encode tight straight RGBA8 with
 `Image.EncodePngLargeCompressedRgba8(pixels,w,h,maxPixels,maxOutputBytes,maxWork)`.
 Read with `Image.DecodePngLargeRgba8(png,maxPixels,maxInputBytes,maxWork)`.
+To compare with an existing RGBA8 buffer, require an empty error from
+`Image.VerifyPngLargeRgba8(png,rgba,w,h,maxPixels,maxInputBytes,maxWork)`.
+The independent scanline path validates all channels and the envelope
+without retaining another decoded image. Keep the stock decoder for other
+layouts. Check `PngAtlasEncode` against stock and `PngLargeRead` for
+tampering, repeated rows, fallback and transparent RGB. Atlas compression
+can change PNG bytes. Ordinary PNG and APNG must retain their contracts.
 Each edge is 1–8192, up to 67,108,864 pixels, 32 MiB encoded and 16 billion
 abstract work units. The plan bounds arithmetic. Noisy pages may still hit
 `OutputLimit`. Reject a failed page without publishing its partial stream.
