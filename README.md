@@ -420,6 +420,10 @@ each mask byte to 1 if the corresponding RGBA row changed, otherwise 0.
 The reader refuses input bytes equal to either output, including identical
 copies. Keep all three buffers independent and use only private staging
 storage. Repaint after a failed operation before publishing.
+For reusable input capacity use `UpdatePrefixInto(data,used,w,h,...)` with
+the same remaining arguments. Only the first `used` bytes form the PNG.
+Keep the whole backing buffer separate from both outputs. The fixed-block
+path validates directly from that extent. Other layouts copy the exact prefix.
 
 The reader reuses bounded scratch for noninterlaced RGBA8 tiles with a
 single IDAT and a single final fixed-Huffman block, up to 262144 pixels and

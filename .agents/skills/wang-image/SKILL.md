@@ -327,6 +327,10 @@ The scratch path handles one final fixed block, one IDAT, RGBA8, at most
 262144 pixels and 1200000 input bytes. Other layouts and tight budgets
 use the existing bounded route. Run PngTileReader.test.wang for malformed
 blocks, changing dimensions, all five predictors, work limits and aliasing.
+For reusable input capacity use `UpdatePrefixInto(data,used,w,h,...)` with
+the same remaining arguments. Only the first `used` bytes form the PNG.
+Keep the whole backing buffer separate from both outputs. The fixed-block
+path validates directly from that extent. Other layouts copy the exact prefix.
 
 For frequent writes, use `Image.NewPngAtlasRgba8(...)`, then `Encode` once
 and `UpdateInto(rgba,dirtyRows,spare)`. Pass independent inactive storage

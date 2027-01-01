@@ -84,3 +84,20 @@ fn Reject(reader:Image.PngTileReader,png:bytes){
     AssertEq(reader.UpdateInto(png,3,3,png,0,12,mask,9,1024,16000000000),"OutputAlias");
     AssertEq(mask,Bytes.New(3));AssertEq(dst,Bytes.New(36));
 }
+@Test fn ChangingExtentNeverAcceptsStaleTail(){
+    const reader=Image.NewPngTileReader();
+    const filtered=Bytes.New(39);filtered[1]=87;filtered[38]=213;
+    const png=Frame(Block(filtered),3,3);const n=png.Len();
+    const padded=Bytes.New(n+41);
+    for i in 0..n{padded[i]=png[i];}
+    const dst=Bytes.New(36);const mask=Bytes.New(3);
+    AssertEq(reader.UpdatePrefixInto(padded,n,3,3,dst,0,12,mask,9,n,16000000000),"");
+    AssertEq(dst[0],87);AssertEq(dst[35],213);padded[n]=227;
+    AssertEq(reader.UpdatePrefixInto(padded,n,3,3,dst,0,12,mask,9,n,16000000000),"");
+    AssertEq(mask,Bytes.New(3));
+    for length in [-1,0,56,n-1,n+1,n+42]{
+        Assert(reader.UpdatePrefixInto(padded,length,3,3,dst,0,12,mask,9,n+41,16000000000)!="");
+    }
+    Assert(reader.UpdatePrefixInto(padded,n,3,3,dst,0,12,mask,9,n-1,16000000000)!="");
+    AssertEq(reader.UpdatePrefixInto(padded,n,3,3,padded,0,12,mask,9,n,16000000000),"OutputAlias");
+}

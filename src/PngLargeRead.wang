@@ -430,8 +430,7 @@ fn Capacity(need:int32,limit:int32)->int32{
 pub class TileReader{
     private Input:Reader;private Scan:Pixels;private Wire:bytes;private Line:bytes;
     private Crc:Sums.Rows;private Sum:Checksum.Adler32;
-    fn Prepare(data:bytes,w:int32,h:int32,row:int32,filtered:int32)->bool{
-        const n=data.Len();
+    fn Prepare(data:bytes,n:int32,w:int32,h:int32,row:int32,filtered:int32)->bool{
         if(self.Wire.Len()<n){self.Wire=Bytes.New(Capacity(n,1200000));}
         const z=self.Wire;
         // Validate the frozen bytes. Exact signature, RGBA8 IHDR, one
@@ -455,13 +454,19 @@ pub class TileReader{
     }
     pub fn UpdateInto(data:bytes,w:int32,h:int32,destination:bytes,offset:int32,stride:int32,changes:bytes,
                       maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
+        return self.UpdatePrefixInto(data,data.Len(),w,h,destination,offset,stride,changes,maxPixels,maxInputBytes,maxWork);
+    }
+    pub fn UpdatePrefixInto(data:bytes,n:int32,w:int32,h:int32,destination:bytes,offset:int32,stride:int32,changes:bytes,
+                            maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
+        if(n<0||n>data.Len()){return "InvalidPngExtent";}
         if(h<1||changes.Len()!=h){return "InvalidRowMask";}
         if(w<1||w>8192||h>8192||w*h>maxPixels){return "PixelLimit";}
-        const row=w*4;const n=data.Len();
+        const row=w*4;
         if(destination.Len()>268435456||offset<0||stride<row||offset>destination.Len()-row||
            h-1>(destination.Len()-offset-row)/stride){return "InvalidRgbaExtent";}
         if(n>33554432||n>maxInputBytes||maxInputBytes>33554432||maxPixels>67108864||
            maxWork<0||maxWork>16000000000){
+            if(n!=data.Len()){return "InvalidPngExtent";}
             return DecodeInto(data,w,h,destination,offset,stride,changes,maxPixels,maxInputBytes,maxWork);
         }
         // Equality is conservative for distinct buffers with equal bytes.
@@ -475,7 +480,7 @@ pub class TileReader{
         if(w*h<=262144&&n>=65&&n<=1200000&&maxWork>=2*attempt+(row as int64)*h*3&&
            data[41]==120&&data[42]==1&&data[43]%8==3&&Binary.read_be(data,33,4)==n-57&&
            Binary.read_be(data,37,4)==0x49444154){
-            if(self.Prepare(data,w,h,row,filtered)){
+            if(self.Prepare(data,n,w,h,row,filtered)){
                 for y in 0..h{
                     if(!Binary.copy(self.Line,0,self.Input.Raw,y*(row+1),row+1)||
                        !self.Scan.RestoreTo(self.Line,offset+y*stride,stride,y,changes,destination,row)){
@@ -485,6 +490,10 @@ pub class TileReader{
                 return "";
             }
             work-=attempt;
+        }
+        // Always detach the exact extent for the general decoder.
+        if(n!=data.Len()){
+            return DecodeInto(data.Slice(0,n),w,h,destination,offset,stride,changes,maxPixels,maxInputBytes,work);
         }
         return DecodeInto(data,w,h,destination,offset,stride,changes,maxPixels,maxInputBytes,work);
     }
