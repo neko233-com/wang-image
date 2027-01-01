@@ -29,11 +29,31 @@ pub fn WorkBound(n:int32)->int64{if(n<0||n>16793600){return -1;}return 32*(n as 
 pub fn EncodedBound(n:int32)->int32{if(n<0||n>16793600){return -1;}return ((9*(n as int64)+10+7)/8+6) as int32;}
 class BitWriter{
     private Out:bytes;private Codes:bytes;private Heads:bytes;private At:int32;private Acc:int32;private Bits:int32;private Tail:int32;
-    private Base:int32;private Fast:bool;
+    private Base:int32;private Fast:bool;private Tokens:bytes;private Slots:List<int32>;
     fn Put(value:int32,width:int32)->bool{
         if(width<0||width>13||value<0||value>=Pow2(width)){return false;}
         self.Acc+=value*Pow2(self.Bits);self.Bits+=width;
         while(self.Bits>=8){if(self.At>=self.Out.Len()-self.Tail){return false;}self.Out[self.At]=self.Acc%256;self.At+=1;self.Acc/=256;self.Bits-=8;}return true;
+    }
+    // The atlas profile reuses the fixed wire representation for all
+    // matches across an image. Entries hold low-first bits and their exact
+    // bit count. No row-specific dictionary history lives in this table.
+    fn InitTokens(){
+        const t=self.Tokens;
+        for i in 0..8{t[i]=Pow2(i);}
+        for length in 3..259{
+            const ls=LengthSymbol(length);const at=ls*3;
+            const bits=self.Codes[at+2] as int32;
+            const v=Binary.read_le(self.Codes,at,2)+(length-LengthBase(ls))*Pow2(bits);
+            Binary.write_le(t,length*4,2,v);t[length*4+3]=bits+LengthExtra(ls);
+        }
+        for symbol in 0..30{
+            const r=Reverse(symbol,5);const width=DistanceExtra(symbol);const base=DistanceBase(symbol);
+            for extra in 0..Pow2(width){
+                const at=(258+base+extra)*4;
+                Binary.write_le(t,at,3,r+extra*32);t[at+3]=5+width;
+            }
+        }
     }
     fn Fixed(symbol:int32)->bool{
         if(symbol<0||symbol>285){return false;}const at=symbol*3;
@@ -47,30 +67,34 @@ class BitWriter{
         }
     }
     fn Match(length:int32,distance:int32)->bool{
-        // A length-258 run has no extra length bits. Combine the eight
-        // reversed bits of symbol 285 and the five reversed distance bits.
-        if(self.Fast&&length==258&&distance>=1&&distance<=4){
-            var bits=163;
-            if(distance==2){bits+=4096;}else if(distance==3){bits+=2048;}else if(distance==4){bits+=6144;}
-            return self.Put(bits,13);
-        }
         const ls=LengthSymbol(length);const ds=DistanceSymbol(distance);if(ls<0||ds<0){return false;}
         const le=LengthExtra(ls);const de=DistanceExtra(ds);
         return self.Fixed(ls)&&self.Put(length-LengthBase(ls),le)&&self.Put(Reverse(ds,5),5)&&self.Put(distance-DistanceBase(ds),de);
     }
     // Sole fixed-code/LZ body, row mode resets the dictionary each call.
     fn Body(data:bytes,final:bool)->bool{
-        if(self.Codes[2]==0){self.MakeCodes();}var header:int32=2;if(final){header=3;}if(!self.Put(header,3)){return false;}
+        if(self.Codes[2]==0){self.MakeCodes();}
+        // Keep tiny and ordinary rows on the compact writer.
+        const fast=self.Fast&&data.Len()>=1024;
+        if(fast&&self.Tokens[0]==0){self.InitTokens();}
+        var header:int32=2;if(final){header=3;}if(!self.Put(header,3)){return false;}
         var p:int32=0;const n=data.Len();
+        const tokens=self.Tokens;const codes=self.Codes;
+        const heads=self.Heads;const slots=self.Slots;const base=self.Base;const out=self.Out;
+        var cursor=self.At;var acc=self.Acc;var bits=self.Bits;
+        const stop=out.Len()-self.Tail;
         while(p<n){
-            var matchLen:int32=0;var dist:int32=0;
+            var matchLen:int32=0;var dist:int32=0;var slot=0;
             if(p<=n-3){
-                const h=Hash(data,p);const prior=(Binary.read_le(self.Heads,h*4,4) as int32)-self.Base-1;
+                slot=Hash(data,p);
+                var prior=0;
+                if(fast){prior=slots.Get(slot)-base-1;}
+                else{prior=(Binary.read_le(heads,slot*4,4) as int32)-base-1;}
                 if(prior>=0&&prior<p&&p-prior<=32768){
                     var limit=n-p;if(limit>258){limit=258;}
                     // Source comparison verifies hash collisions and permits
                     // overlapping matches against already-known source bytes.
-                    if(self.Fast){
+                    if(fast){
                         while(matchLen+16<=limit){
                             const diff=Simd.Sub(Simd.Load(data,prior+matchLen),Simd.Load(data,p+matchLen));
                             if(Simd.MaskBits(diff)!=0){break;}
@@ -82,14 +106,44 @@ class BitWriter{
                 }
             }
             var step:int32=1;
-            if(matchLen>=3){if(!self.Match(matchLen,dist)){return false;}step=matchLen;}
+            if(fast){
+                // Locally pack one literal or one length/distance pair.
+                // The first half is at most thirteen bits plus seven carry
+                // bits. Flush bytes before adding the 18-bit distance.
+                var at=0;var table=codes;
+                if(matchLen>=3){
+                    at=4*matchLen;table=tokens;step=matchLen;
+                }else{at=(data[p] as int32)*3;}
+                acc+=((table[at] as int32)+256*(table[at+1] as int32))*(tokens[bits] as int32);
+                if(step>1){bits+=tokens[at+3] as int32;}else{bits+=codes[at+2] as int32;}
+                if(cursor>stop-bits/8){return false;}
+                if(bits>=8){out[cursor]=acc%256;cursor+=1;acc/=256;bits-=8;}
+                if(bits>=8){out[cursor]=acc%256;cursor+=1;acc/=256;bits-=8;}
+                if(step>1){
+                    at=4*(258+dist);
+                    const code=(tokens[at] as int32)+256*(tokens[at+1] as int32)+65536*(tokens[at+2] as int32);
+                    acc+=code*(tokens[bits] as int32);
+                    bits+=tokens[at+3] as int32;
+                    if(cursor>stop-bits/8){return false;}
+                    while(bits>=8){out[cursor]=acc%256;cursor+=1;acc/=256;bits-=8;}
+                }
+            }else if(matchLen>=3){if(!self.Match(matchLen,dist)){return false;}step=matchLen;}
             else{if(!self.Fixed(data[p] as int32)){return false;}}
             // The large profile keeps the last four starting positions
             // of a long match. This retains all phases of an RGBA run.
-            var begin=p;if(self.Fast&&step>4){begin=p+step-4;}
-            for i in begin..p+step{if(i<=n-3){Binary.write_le(self.Heads,Hash(data,i)*4,4,self.Base+i+1);}}
+            if(fast){
+                if(step==1){if(p<=n-3){slots.Set(slot,base+p+1);}}
+                else{
+                    var begin=p;if(step>4){begin=p+step-4;}
+                    for i in begin..p+step{if(i<=n-3){slots.Set(Hash(data,i),base+i+1);}}
+                }
+            }else{
+                var begin=p;if(self.Fast&&step>4){begin=p+step-4;}
+                for i in begin..p+step{if(i<=n-3){Binary.write_le(heads,Hash(data,i)*4,4,base+i+1);}}
+            }
             p+=step;
         }
+        if(fast){self.At=cursor;self.Acc=acc;self.Bits=bits;}
         return self.Fixed(256);
     }
     fn Pad()->bool{
@@ -114,7 +168,7 @@ pub fn EncodeZlibFixed(data:bytes,maxOutputBytes:int32,maxWork:int64)->Encoded{
     if(work<0||maxOutputBytes<8||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return Bad("InvalidLimit");}
     if(work>maxWork){return Bad("WorkLimit");}
     var capacity=maxOutputBytes;if(bound<capacity){capacity=bound;}
-    const w=new BitWriter{Out:Bytes.New(capacity),Codes:Bytes.New(858),Heads:Bytes.New(262144),At:2,Acc:0,Bits:0,Tail:4,Base:0,Fast:false};
+    const w=new BitWriter{Out:Bytes.New(capacity),Codes:Bytes.New(858),Heads:Bytes.New(262144),At:2,Acc:0,Bits:0,Tail:4,Base:0,Fast:false,Tokens:b"",Slots:List.New()};
     w.Out[0]=0x78;w.Out[1]=0x01;return w.Run(data,work);
 }
 
@@ -133,10 +187,10 @@ pub fn EncodeFixedRowBlock(data:bytes,final:bool,maxOutputBytes:int32,maxWork:in
     if(data.Len()>30721||maxOutputBytes>34567){return Bad("InvalidLimit");}
     const rows=NewRowEncoder();return rows.Encode(data,final,maxOutputBytes,maxWork);
 }
-// Reuse the 256 KiB dictionary across rows. Monotonically increasing
+// Reuse the 65,536 hash slots across rows. Monotonically increasing
 // offsets make old positions negative, even after a failed row retry.
 pub class RowEncoder{
-    private Out:bytes;private Codes:bytes;private Heads:bytes;private Base:int32;
+    private Out:bytes;private Codes:bytes;private Heads:bytes;private Base:int32;private Tokens:bytes;private Slots:List<int32>;
     pub fn Encode(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64)->Encoded{
         return self.Write(data,final,maxOutputBytes,maxWork,false);
     }
@@ -150,17 +204,22 @@ pub class RowEncoder{
         var capacity=maxOutputBytes;if(bound<capacity){capacity=bound;}
         var tail:int32=4;if(final){tail=0;}
         if(capacity<tail+1){return Bad("OutputLimit");}
-        if(self.Heads.Len()==0||self.Base>2147483647-data.Len()){
-            self.Heads=Bytes.New(262144);self.Base=0;
+        if(self.Base>2147483647-data.Len()){
+            self.Heads=b"";self.Slots=List.New();self.Base=0;
         }
+        if(fast&&data.Len()>=1024){
+            if(self.Slots.Len()==0){for i in 0..65536{self.Slots.Push(0);}}
+            // Four bytes per index 0..258+32768, including powers 0..7.
+            if(self.Tokens.Len()==0){self.Tokens=Bytes.New(132108);}
+        }else if(self.Heads.Len()==0){self.Heads=Bytes.New(262144);}
         if(self.Codes.Len()==0){self.Codes=Bytes.New(858);}
         if(self.Out.Len()<bound){self.Out=Bytes.New(bound);}
         const w=new BitWriter{Out:self.Out,Codes:self.Codes,Heads:self.Heads,At:0,Acc:0,Bits:0,
-            Tail:self.Out.Len()-capacity+tail,Base:self.Base,Fast:fast};
+            Tail:self.Out.Len()-capacity+tail,Base:self.Base,Fast:fast,Tokens:self.Tokens,Slots:self.Slots};
         self.Base+=data.Len();
         return w.Row(data,final,work);
     }
 }
 pub fn NewRowEncoder()->RowEncoder{
-    return new RowEncoder{Out:Bytes.New(0),Codes:Bytes.New(0),Heads:Bytes.New(0),Base:0};
+    return new RowEncoder{Out:Bytes.New(0),Codes:Bytes.New(0),Heads:Bytes.New(0),Base:0,Tokens:b"",Slots:List.New()};
 }

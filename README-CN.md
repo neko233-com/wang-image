@@ -248,7 +248,9 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 只计算预算。用 `Image.EncodePngLargeCompressedRgba8(rgba,w,h,maxPixels,maxOutputBytes,maxWork)`
 压缩连续排列的直通 RGBA8，用 `Image.DecodePngLargeRgba8(png,maxPixels,maxInputBytes,maxWork)`
 读回。透明像素保留原始 RGB。大图编码按行采样选择 None、Sub 或 Up，
-以 16 字节为一组比较匹配区段，连续相同的过滤行可复用压缩结果。不同版本的 PNG 大小可能变化。
+以 16 字节为一组比较匹配区段，连续相同的过滤行可复用压缩结果。
+各区段中与上一行完全相同的像素行可共用已压缩的零差值块。宽度达到 256 像素后，
+编码器复用 132,108 字节的固定码表和 65,536 个字典槽。每行独立匹配，历史不跨行。不同版本的 PNG 大小可能变化。
 
 用 `Image.VerifyPngLargeRgba8(png,rgba,w,h,maxPixels,maxInputBytes,maxWork)`
 完整核对原图，成功返回空字符串。独立固定码行按行验证，不另分配整张解码图。

@@ -15,8 +15,12 @@ class Reader {
     Z:bytes; Pos:int32; End:int32; Bits:int32; Acc:int32;
     Fixed:bytes; Width:bytes; Distances:bytes; Pow:bytes;
     Raw:bytes; Zero:bytes; Previous:int32; Repeated:bool;
+    Lengths:List<int32>; Steps:List<int32>;
 
     fn Init(){
+        // Fixed match tables use four low bits for the extra-field width.
+        for s in 257..286{self.Lengths.Push(16*Codes.LengthBase(s)+Codes.LengthExtra(s));}
+        for s in 0..30{self.Steps.Push(16*Codes.DistanceBase(s)+Codes.DistanceExtra(s));}
         for i in 0..512{
             var x=i;var r=0;
             for j in 0..9{r=2*r+x%2;x/=2;}
@@ -79,14 +83,16 @@ class Reader {
                 if(emit){self.Raw[at]=sym;}
                 at+=1;
             }else{
-                const extra=self.Take(Codes.LengthExtra(sym));
+                const info=self.Lengths.Get(sym-257);
+                const extra=self.Take(info%16);
                 if(extra<0||(sym==284&&extra==31)){return false;}
-                const n=Codes.LengthBase(sym)+extra;
+                const n=info/16+extra;
                 if(n>size-at){return false;}
                 const index=self.Take(5);if(index<0){return false;}
                 const ds=self.Distances[index] as int32;if(ds>29){return false;}
-                const de=self.Take(Codes.DistanceExtra(ds));if(de<0){return false;}
-                const distance=Codes.DistanceBase(ds)+de;
+                const step=self.Steps.Get(ds);
+                const de=self.Take(step%16);if(de<0){return false;}
+                const distance=step/16+de;
                 if(distance>at){return false;}
                 if(emit&&!self.Copy(at,distance,n)){return false;}
                 at+=n;
@@ -126,7 +132,7 @@ class Reader {
 fn NewReader(row:int32)->Reader{
     const input=new Reader{Z:b"",Pos:2,End:0,Bits:0,Acc:0,Fixed:Bytes.New(512),
         Width:Bytes.New(512),Distances:Bytes.New(32),Pow:Crypto.HexDecodeBytes("0102040810204080"),
-        Raw:Bytes.New(row+1),Zero:Bytes.New(258),Previous:0,Repeated:false};
+        Raw:Bytes.New(row+1),Zero:Bytes.New(258),Previous:0,Repeated:false,Lengths:List.New(),Steps:List.New()};
     input.Init();
     return input;
 }
@@ -242,7 +248,7 @@ pub fn Verify(data:bytes,expected:bytes,w:int32,h:int32,maxPixels:int64,maxInput
 // decoding the rest of the image or retaining a second full canvas.
 pub class AtlasAudit {
     private Input:Reader;private Scan:Pixels;private Crc:Checksum.Crc32;
-    private Filter:int32;
+    private Filter:int32;private CopyIdat:bytes;private CopySum:int64;
     pub fn Up()->bool{return self.Filter==2;}
     fn Unpack(chunk:bytes,first:bool,last:bool)->bool{
         var start=8;var end=chunk.Len()-4;
@@ -259,6 +265,13 @@ pub class AtlasAudit {
         const n=chunk.Len();const row=self.Scan.Rgba.Len();
         if(y<0||y>=8192||pixels.Len()<(y+1)*row||n<13||n>36889||
             Binary.read_be(chunk,0,4)!=n-12||Binary.read_be(chunk,4,4)!=0x49444154){return -1;}
+        // A previously checked zero-delta Up block is reusable only with
+        // an identical IDAT (including CRC) and identical pixel rows.
+        if(y>0&&!last&&self.CopyIdat==chunk){
+            if(!Binary.copy(self.Scan.Rgba,0,pixels,(y-1)*row,row)||
+                !Binary.copy(self.Scan.Compare,0,pixels,y*row,row)||self.Scan.Rgba!=self.Scan.Compare){return -1;}
+            self.Filter=2;return self.CopySum;
+        }
         self.Crc.reset();
         if(!self.Crc.write_window(chunk,4,n-8)||self.Crc.sum()!=Binary.read_be(chunk,n-4,4)){return -1;}
         if(!self.Unpack(chunk,y==0,last)){return -1;}
@@ -269,7 +282,12 @@ pub class AtlasAudit {
         }
         if(!self.Scan.Restore(self.Input.Raw,at)||
             !Binary.copy(self.Scan.Compare,0,pixels,y*row,row)||self.Scan.Compare!=self.Scan.Rgba){return -1;}
-        return Checksum.adler32(self.Input.Raw);
+        const sum=Checksum.adler32(self.Input.Raw);
+        if(self.CopyIdat.Len()==0&&y>0&&!last&&self.Up()&&
+            Binary.copy(self.Scan.Compare,0,pixels,(y-1)*row,row)&&self.Scan.Rgba==self.Scan.Compare){
+            self.CopyIdat=chunk.Slice(0,n);self.CopySum=sum;
+        }
+        return sum;
     }
     pub fn Seed(anchor:bytes)->bool{
         const row=self.Scan.Rgba.Len();
@@ -292,5 +310,5 @@ pub fn NewAtlasAudit(width:int32)->AtlasAudit{
     var row=4;if(width>=1&&width<=8192){row=width*4;}
     const reader=NewReader(row);
     const scan=new Pixels{Rgba:Bytes.New(row),Expected:b"",Output:Bytes.New(row*2),Compare:Bytes.New(row)};
-    return new AtlasAudit{Input:reader,Scan:scan,Crc:Checksum.new_crc32(),Filter:0};
+    return new AtlasAudit{Input:reader,Scan:scan,Crc:Checksum.new_crc32(),Filter:0,CopyIdat:b"",CopySum:0};
 }

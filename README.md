@@ -372,7 +372,10 @@ Use the explicit large profile for atlas pages up to 8192 × 8192. It takes
 straight, tightly packed RGBA8, preserves RGB under transparent pixels and
 uses the bounded row compressor. The atlas profile samples None, Sub and
 Up filters, compares matching spans in 16-byte groups and reuses consecutive
-identical filtered rows. PNG sizes can differ from the previous encoder.
+identical filtered rows. Duplicate source rows share their zero-delta
+blocks across separate bands. For widths of at least 256 pixels, a
+writer also reuses a 132,108-byte fixed-code table and 65,536 dictionary
+slots. Each scanline still starts with an empty match history. PNG sizes can differ from the previous encoder.
 The decoder checks the container and CRCs, verifies independent fixed-code
 scanlines and checks the Adler trailer. Other valid layouts use the stock
 decoder within the remaining budget.
