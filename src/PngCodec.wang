@@ -4,6 +4,7 @@ import Png;
 import PngCompressed;
 import Binary;
 import Checksum;
+import "./PngSums.wang" as Sums;
 import "./DeflateEncode.wang" as DeflateEncode;
 pub class PngEncoded {Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;}
 pub class PngDecoded {Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;}
@@ -166,10 +167,19 @@ pub fn BuildLargeRowIdat(block:bytes,first:bool,last:bool,adler:int64)->bytes{
 }
 // A writer owns one CRC table. Reset its word between independent IDATs.
 pub fn BuildRowChunk(block:bytes,first:bool,last:bool,adler:int64,crc:Checksum.Crc32)->bytes{
+    const out=FrameRow(block,first,last,adler);if(out.Len()==0){return out;}
+    crc.reset();crc.write_window(out,4,out.Len()-8);Binary.write_be(out,out.Len()-4,4,crc.sum());return out;
+}
+pub fn BuildAtlasChunk(block:bytes,first:bool,last:bool,adler:int64,crc:Sums.Rows)->bytes{
+    const out=FrameRow(block,first,last,adler);if(out.Len()==0){return out;}
+    const sum=crc.Window(out,4,out.Len()-8);if(sum<0){return b"";}
+    Binary.write_be(out,out.Len()-4,4,sum);return out;
+}
+fn FrameRow(block:bytes,first:bool,last:bool,adler:int64)->bytes{
     if(block.Len()<1||block.Len()>36871||(last&&(adler<0||adler>4294967295))){return Bytes.New(0);}
     var prefix:int32=0;var suffix:int32=0;if(first){prefix=2;}if(last){suffix=4;}
     const n=prefix+block.Len()+suffix;const out=Bytes.New(12+n);Binary.write_be(out,0,4,n);Binary.write_be(out,4,4,0x49444154);
     if(first){out[8]=0x78;out[9]=0x01;}Binary.copy(out,8+prefix,block,0,block.Len());
     if(last){Binary.write_be(out,8+prefix+block.Len(),4,adler);}
-    crc.reset();crc.write_window(out,4,n+4);Binary.write_be(out,8+n,4,crc.sum());return out;
+    return out;
 }

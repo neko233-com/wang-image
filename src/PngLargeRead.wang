@@ -1,6 +1,7 @@
 // Strict specialization of the atlas writer's reset-per-scanline format.
-// Png owns all container, IHDR and CRC checks. Other Zlib block layouts,
-// cross-row matches and tighter work budgets keep the stock decoder.
+// The atlas layout admits an exact generated envelope and one IDAT per
+// row. Other layouts, cross-row matches and tighter budgets keep the
+// stock container parser and decoder.
 import Binary;
 import Checksum;
 import "./PngSums.wang" as Sums;
@@ -225,6 +226,50 @@ fn Stock(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,expect:byt
     return d;
 }
 
+// Structural probes shared by the stateless and incremental readers.
+// Exact header and IEND comparisons include both CRCs. Verify IDATs
+// independently before exposing any payload.
+pub fn AtlasEnvelope(data:bytes,w:int32,h:int32)->bool{
+    const n=data.Len();
+    return w>=1&&w<=8192&&h>=1&&h<=8192&&n>=65&&n<=33554432&&
+        data[41]==120&&data[42]==1&&data[43]/2%4==1&&
+        data.Slice(0,33)==Codec.BuildLargeRgba8Header(w,h)&&data.Slice(n-12,n)==Codec.BuildIend();
+}
+pub fn RowLayout(data:bytes,h:int32)->bool{
+    const n=data.Len();var pos=33;
+    if(h<1||h>8192||n<53+12*h){return false;}
+    for y in 0..h{
+        if(pos>n-24||Binary.read_be(data,pos+4,4)!=0x49444154){return false;}
+        const size=Binary.read_be(data,pos,4);
+        if(size<1||size>36877||size>n-pos-24){return false;}
+        pos+=12+(size as int32);
+    }
+    return pos==n-12;
+}
+// Caller already checked input and pixel budgets. Keep the stock
+// Png.checked_idat_snapshot frozen-input guarantee for our row format.
+fn Snapshot(data:bytes,w:int32,h:int32,limit:int32,maxOutput:int32)->Png.IdatSnapshot{
+    const n=data.Len();
+    if(!AtlasEnvelope(data,w,h)||!RowLayout(data,h)){
+        return Png.checked_idat_snapshot(data,0,n,limit,maxOutput);
+    }
+    const frozen=data.Slice(0,n);
+    const bad=new Png.IdatSnapshot{code:"invalid_structure",data:b"",width:0,height:0};
+    if(!AtlasEnvelope(frozen,w,h)||!RowLayout(frozen,h)){return bad;}
+    const stream=Bytes.New(n-45-12*h);const crc=Sums.New();
+    var pos=33;var at=0;
+    for y in 0..h{
+        const size=Binary.read_be(frozen,pos,4) as int32;
+        if(crc.Window(frozen,pos+4,4+size)!=Binary.read_be(frozen,pos+8+size,4)){
+            return new Png.IdatSnapshot{code:"checksum_mismatch",data:b"",width:0,height:0};
+        }
+        if(!Binary.copy(stream,at,frozen,pos+8,size)){return bad;}
+        pos+=size+12;at+=size;
+    }
+    if(at!=stream.Len()){return bad;}
+    return new Png.IdatSnapshot{code:"",data:stream,width:w,height:h};
+}
+
 fn Read(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,expect:bytes,w:int32,h:int32)->Codec.PngDecoded{
     const n=data.Len();
     if(maxPixels<1||maxPixels>67108864||maxInputBytes<1||maxInputBytes>33554432||
@@ -244,7 +289,7 @@ fn Read(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,expect:byte
     if(maxWork<bound||data[41]!=120||data[42]!=1||data[43]/2%4!=1){
         return Stock(data,maxPixels,maxInputBytes,maxWork,expect,w,h);
     }
-    const snap=Png.checked_idat_snapshot(data,0,n,maxInputBytes,(maxPixels*4) as int32);
+    const snap=Snapshot(data,width as int32,height as int32,maxInputBytes,(maxPixels*4) as int32);
     if(snap.code!=""){return Failed(snap.code);}
     const z=snap.data;const row=snap.width*4;
     if(z.Len()<8||z[0]!=120||z[1]!=1||snap.width!=width||snap.height!=height){

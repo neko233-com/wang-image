@@ -2,6 +2,7 @@
 // belong to caller; only Header + all IDAT rows + Finish IEND is a PNG.
 // A transactional caller must discard incomplete/cancelled streams.
 import Checksum;
+import "./PngSums.wang" as Sums;
 import "./PngLargeRead.wang" as LargeRead;
 import Binary;
 import "./PngCodec.wang" as PngCodec;
@@ -67,7 +68,7 @@ fn AtlasFilter(current:bytes,previous:bytes,w:int32)->int32{
 pub class PngRowWriter{
     private W:int32;private H:int32;private RowBytes:int32;private Index:int32;private State:int32;
     private Used:int64;private Cap:int64;private Work:int64;private Previous:bytes;private Adler:Checksum.Adler32;private Reason:string;
-    private Atlas:bool;private Audited:bool;private Crc:[Checksum.Crc32];
+    private Atlas:bool;private Audited:bool;private Crc:[Checksum.Crc32];private Packed:[Sums.Rows];
     private CopyIdat:bytes;private CopySum:int64;
     private LastFiltered:bytes;private LastIdat:bytes;private LastLength:int32;
     private Filtered:PngCodec.RowFilter;private Encoder:DeflateEncode.RowEncoder;
@@ -156,9 +157,20 @@ pub class PngRowWriter{
             chunk=self.LastIdat.Slice(0,self.LastLength);
         }else{
             const block=self.Block(filtered,last,limit);if(!block.Ok){return BadChunk(block.Error);}
-            var adler:int64=0;if(last){adler=self.Adler.combine(Checksum.adler32(filtered),filtered.Len() as int64);if(adler<0){return BadChunk("Checksum");}}
-            if(self.Crc.Len()==0){self.Crc.Push(Checksum.new_crc32());}
-            chunk=PngCodec.BuildRowChunk(block.Data,first,last,adler,self.Crc[0]);
+            var adler:int64=0;
+            if(last){
+                var sum:int64=0;
+                if(self.Atlas){sum=Sums.Adler(filtered);}else{sum=Checksum.adler32(filtered);}
+                adler=self.Adler.combine(sum,filtered.Len() as int64);
+                if(adler<0){return BadChunk("Checksum");}
+            }
+            if(self.Atlas){
+                if(self.Packed.Len()==0){self.Packed.Push(Sums.New());}
+                chunk=PngCodec.BuildAtlasChunk(block.Data,first,last,adler,self.Packed[0]);
+            }else{
+                if(self.Crc.Len()==0){self.Crc.Push(Checksum.new_crc32());}
+                chunk=PngCodec.BuildRowChunk(block.Data,first,last,adler,self.Crc[0]);
+            }
             const expected=12+prefix+block.Data.Len()+suffix;
             if(chunk.Len()!=expected||chunk.Len() as int64>self.Cap-self.Used-12-future){return BadChunk("OutputLimit");}
             if(memo){
@@ -176,9 +188,15 @@ pub class PngRowWriter{
             if(!Binary.copy(self.Previous,0,rgba,0,self.RowBytes)){return BadChunk("RowExtent");}
         }
         if(duplicate){
-            self.CopyIdat=chunk.Slice(0,chunk.Len());self.CopySum=Checksum.adler32(filtered);
+            self.CopyIdat=chunk.Slice(0,chunk.Len());self.CopySum=Sums.Adler(filtered);
         }
-        if(!self.Audited){self.Adler.write(filtered);}
+        if(!self.Audited&&!last){
+            if(self.Atlas){
+                const total=self.Adler.combine(Sums.Adler(filtered),filtered.Len() as int64);
+                if(total<0){return BadChunk("Checksum");}
+                self.Adler.a=total%65536;self.Adler.b=total/65536;
+            }else{self.Adler.write(filtered);}
+        }
         if(last){self.ReleaseRows();self.State=3;}
         self.Index+=1;self.Used+=chunk.Len() as int64;self.Work-=cost;
         return new PngRowChunk{Ok:true,Error:"",Data:chunk,Row:rowIndex,Complete:false,TotalBytes:self.Used};
@@ -229,9 +247,9 @@ pub fn NewPngRowWriter(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxW
     return StartRows(p,maxOutputBytes,maxWork,false);
 }
 fn StartRows(p:PngRowPlan,maxOutputBytes:int64,maxWork:int64,atlas:bool)->PngRowWriter{
-    if(!p.Ok){return new PngRowWriter{Atlas:atlas,Audited:false,CopyIdat:b"",CopySum:0,Crc:[],LastFiltered:b"",LastIdat:b"",LastLength:0,W:0,H:0,RowBytes:0,Index:0,State:0,Used:0,Cap:0,Work:0,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:p.Error.AsBytes().AsString(),Filtered:new PngCodec.RowFilter{Data:Bytes.New(0)},Encoder:DeflateEncode.NewRowEncoder()};}
+    if(!p.Ok){return new PngRowWriter{Atlas:atlas,Audited:false,CopyIdat:b"",CopySum:0,Crc:[],Packed:[],LastFiltered:b"",LastIdat:b"",LastLength:0,W:0,H:0,RowBytes:0,Index:0,State:0,Used:0,Cap:0,Work:0,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:p.Error.AsBytes().AsString(),Filtered:new PngCodec.RowFilter{Data:Bytes.New(0)},Encoder:DeflateEncode.NewRowEncoder()};}
     // No image-sized allocation. Previous row acquired only after first row.
-    return new PngRowWriter{Atlas:atlas,Audited:false,CopyIdat:b"",CopySum:0,Crc:[],LastFiltered:b"",LastIdat:b"",LastLength:0,W:p.Width,H:p.Height,RowBytes:p.RowBytes,Index:0,State:1,Used:0,Cap:maxOutputBytes,Work:maxWork,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:"",Filtered:new PngCodec.RowFilter{Data:Bytes.New(0)},Encoder:DeflateEncode.NewRowEncoder()};
+    return new PngRowWriter{Atlas:atlas,Audited:false,CopyIdat:b"",CopySum:0,Crc:[],Packed:[],LastFiltered:b"",LastIdat:b"",LastLength:0,W:p.Width,H:p.Height,RowBytes:p.RowBytes,Index:0,State:1,Used:0,Cap:maxOutputBytes,Work:maxWork,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:"",Filtered:new PngCodec.RowFilter{Data:Bytes.New(0)},Encoder:DeflateEncode.NewRowEncoder()};
 }
 fn Reject(e:string)->PngCodec.PngEncoded{
     return new PngCodec.PngEncoded{Ok:false,Error:e.AsBytes().AsString(),Data:Bytes.New(0),Width:0,Height:0};

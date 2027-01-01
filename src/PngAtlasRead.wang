@@ -91,18 +91,10 @@ pub class Page {
         // Includes framing, CRC, bounded fixed-code inflation, reverse
         // filtering, comparisons, combining checksums and output assembly.
         const bound=65536+(n as int64)*64+height*(4*width+1)*24;
-        if(work<bound||data.Slice(0,33)!=Codec.BuildLargeRgba8Header(w,h)||
-           data.Slice(n-12,n)!=Codec.BuildIend()||data[41]!=120||data[42]!=1||data[43]/2%4!=1){
+        if(work<bound||!Large.AtlasEnvelope(data,w,h)){
             return self.Full(data,pixels,limit,work,destination);
         }
-        var pos=33;
-        for y in 0..h{
-            if(pos>n-24||Binary.read_be(data,pos+4,4)!=0x49444154){return self.Full(data,pixels,limit,work-65536,destination);}
-            const size=Binary.read_be(data,pos,4);
-            if(size<1||size>36877||size>n-pos-24){return self.Full(data,pixels,limit,work-65536,destination);}
-            pos+=12+(size as int32);
-        }
-        if(pos!=n-12){return self.Full(data,pixels,limit,work-65536,destination);}
+        if(!Large.RowLayout(data,h)){return self.Full(data,pixels,limit,work-65536,destination);}
         // Retain bounded detached staging slots. Check every input
         // byte before it can replace the last verified row history.
         const compatible=self.Width==w&&self.Slots.Len()==h;
@@ -118,7 +110,7 @@ pub class Page {
         const input=self.Audit[0];const crc=self.Crc;
         const adler=Checksum.new_adler32();
         var reused=0;var priorChanged=false;var priorSkipped=false;
-        pos=33;
+        var pos=33;
         for y in 0..h{
             const slot=slots[y];var row=slot.B;var active=slot.A;
             if(!slot.First){row=slot.A;active=slot.B;}
