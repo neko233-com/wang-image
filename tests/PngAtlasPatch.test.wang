@@ -193,3 +193,31 @@ fn CheckOwner(owner:Image.PngAtlas,png:bytes){
     Assert(fresh.Ok&&fresh.Data.Len()>=page.EncodedBytes());
     Assert(fresh.Data.Slice(0,page.EncodedBytes())==expected);
 }
+
+@Test fn RetainedTrailerAndRestartedWorkspaceAreIndependent(){
+    const w=33;const h=128;const row=w*4;
+    const rgba=Fill(w,h);
+    // Make the previous transaction's final predictor equal to row zero.
+    // A restart must still encode the first row without an Up predictor.
+    for i in 0..row{rgba[(h-2)*row+i]=rgba[i];}
+    const owner=Image.NewPngAtlasRgba8(w,h,w*h,65536,16000000000);
+    const first=owner.Encode(rgba);Assert(first.Ok);
+    const second=owner.Encode(rgba);Assert(second.Ok&&first.Data==second.Data);
+    const spare=Bytes.New(65536);const mask=Bytes.New(h);mask[4]=1;
+    rgba[row*4+2]=37;
+    const patch=owner.UpdateInto(rgba,mask,spare);
+    Assert(patch.Ok&&patch.EncodedRows==2&&patch.Data.Len()==0);
+    const n=owner.EncodedBytes();const current=spare.Slice(0,n);
+    spare[0]=0;spare[n-1]=0;
+    CheckOwner(owner,current);
+    // Retain the checked last-row checkpoint across a trailer update.
+    const at=(h-1)*row+1;const saved=rgba[at] as int32;
+    rgba[at]=(saved+1)%256;mask[4]=0;mask[h-2]=1;
+    AssertEq(owner.UpdateInto(rgba,mask,spare).Error,"StaleBorder");
+    AssertEq(spare[0],0);AssertEq(spare[n-1],0);CheckOwner(owner,current);
+    rgba[at]=saved;rgba[(h-2)*row+3]=155;
+    const retry=owner.UpdateInto(rgba,mask,spare);
+    Assert(retry.Ok&&retry.EncodedRows==2&&retry.Data.Len()==0);
+    const wire=spare.Slice(0,owner.EncodedBytes());
+    CheckOwner(owner,wire);Verify(wire,rgba,w,h);
+}
