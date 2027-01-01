@@ -74,3 +74,30 @@ fn RepeatedNoiseAndIndependentRowOwnership(){
     const png=Encode(row,8192,1);
     Assert(png.Len()<2048);
 }
+
+@Test fn WideRowsRemainBitExactAfterLimitedRetry(){
+    // 59bf5977 wire digest. Mixed literal runs, four-byte repetitions,
+    // zeros and non-word-aligned tails exercise both reservoir directions.
+    const w=257;const h=6;const size=w*h*4;const raw=Bytes.New(size);
+    var seed:int64=719;
+    for i in 0..size{
+        seed=seed*48271%2147483647;
+        var v=(seed%256) as int32;
+        if(i>=w*4&&i<2*w*4){v=(i%4)*53;}
+        if(i>=2*w*4&&i<3*w*4){v=0;}
+        if(i>=3*w*4&&i<4*w*4){v=(i/7)%256;}
+        raw[i]=v;
+    }
+    const png=Encode(raw,w,h);
+    AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(png)),"f75f1f8425aa5aedfd86a06d761b6e60f47ef252344d03fd92a33c6cc4201fcf");
+    const page=Image.NewPngAtlasRgba8(w,h,w*h,png.Len(),16000000000);
+    const initial=page.Encode(raw);Assert(initial.Ok&&initial.Data==png);
+    const dirty=Bytes.New(h);dirty[1]=1;
+    const changed=raw.Slice(0,size);
+    Assert(Binary.copy(changed,4*w,raw,16*w,4*w));
+    AssertEq(page.Update(changed,dirty).Error,"OutputLimit");
+    Assert(page.Snapshot()==png);
+    const again=page.Update(raw,dirty);
+    Assert(again.Ok&&again.Data==png);
+    AssertEq(Image.VerifyPngLargeRgba8(again.Data,raw,w,h,w*h,png.Len(),16000000000),"");
+}

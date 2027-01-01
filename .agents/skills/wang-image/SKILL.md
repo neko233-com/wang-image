@@ -171,9 +171,13 @@ outputs. Only the exact IDAT prefix participates in replay, checksums
 and publication. Exercise growth, shrinkage and failed retries with
 PngAtlasPatch. Keep both source and native PngLargeRead coverage for
 fixed-code lookup, overlapping matches and final short vectors.
-At widths of at least 256 pixels also budget 132,108 bytes for the fixed
+At widths of at least 256 pixels also budget 132,248 bytes for the fixed
 token table and 65,536 typed dictionary slots per active encoder. Keep
-row history independent. Check `tests/PngAtlasPatch.test.wang` in strict
+row history independent. Check `WideRowsRemainBitExactAfterLimitedRetry`
+in PngAtlasEncode when changing fixed tokens, reservoir widths or dictionary
+reset. The reader only loads a word through SIMD inside the admitted input
+window. Keep the scalar tail, canonical EOB and distance checks.
+Check `tests/PngAtlasPatch.test.wang` in strict
 VM and native modes, including repeated rows in disjoint bands.
 
 ## Sequential PNG rows

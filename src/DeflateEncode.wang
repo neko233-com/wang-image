@@ -40,7 +40,9 @@ class BitWriter{
     // bit count. No row-specific dictionary history lives in this table.
     fn InitTokens(){
         const t=self.Tokens;
-        for i in 0..8{t[i]=Pow2(i);}
+        t[0]=1;
+        var shift:int64=1;
+        for i in 0..32{Binary.write_le(t,132108+i*4,4,shift);shift*=2;}
         for length in 3..259{
             const ls=LengthSymbol(length);const at=ls*3;
             const bits=self.Codes[at+2] as int32;
@@ -81,8 +83,11 @@ class BitWriter{
         var p:int32=0;const n=data.Len();
         const tokens=self.Tokens;const codes=self.Codes;
         const heads=self.Heads;const slots=self.Slots;const base=self.Base;const out=self.Out;
-        var cursor=self.At;var acc=self.Acc;var bits=self.Bits;
+        var cursor=self.At;
         const stop=out.Len()-self.Tail;
+        // One literal or a complete match fits in 31 bits. Flush
+        // 32 bits at a time so at most 31+31 bits are ever live.
+        var packed=self.Acc as uint64;var used=self.Bits;
         while(p<n){
             var matchLen:int32=0;var dist:int32=0;var slot=0;var literal=0;
             if(fast&&p<=n-16){
@@ -133,31 +138,30 @@ class BitWriter{
             }
             var step:int32=1;
             if(fast){
-                // Locally pack one literal or one length/distance pair.
-                // The first half is at most thirteen bits plus seven carry
-                // bits. Flush bytes before adding the 18-bit distance.
+                var word:uint64=0;var width=0;
                 if(matchLen>=3){
                     const info=Simd.Lane(Simd.Load(tokens,4*matchLen),0) as uint32;
-                    acc+=((info%65536) as int32)*(tokens[bits] as int32);
-                    bits+=(info/16777216) as int32;step=matchLen;
+                    const length=(info/16777216) as int32;
+                    const dd=Simd.Lane(Simd.Load(tokens,4*(258+dist)-12),3) as uint32;
+                    const shift=Simd.Lane(Simd.Load(tokens,132108+4*length),0) as uint32;
+                    word=((info%65536) as uint64)+((dd%16777216) as uint64)*(shift as uint64);
+                    width=length+((dd/16777216) as int32);step=matchLen;
                 }else{
-                    // Each literal uses three bytes. Symbols through
-                    // 285 occupy the table, so 255 admits a full load.
                     const info=Simd.Lane(Simd.Load(codes,literal*3),0) as uint32;
-                    acc+=((info%65536) as int32)*(tokens[bits] as int32);
-                    bits+=(info/65536%256) as int32;
+                    word=(info%65536) as uint64;
+                    width=(info/65536%256) as int32;
                 }
-                if(cursor>stop-bits/8){return false;}
-                if(bits>=8){out[cursor]=acc%256;cursor+=1;acc/=256;bits-=8;}
-                if(bits>=8){out[cursor]=acc%256;cursor+=1;acc/=256;bits-=8;}
-                if(step>1){
-                    // Read the distance token as the last lane. Even
-                    // the farthest dictionary slot ends inside the table.
-                    const info=Simd.Lane(Simd.Load(tokens,4*(258+dist)-12),3) as uint32;
-                    acc+=((info%16777216) as int32)*(tokens[bits] as int32);
-                    bits+=(info/16777216) as int32;
-                    if(cursor>stop-bits/8){return false;}
-                    while(bits>=8){out[cursor]=acc%256;cursor+=1;acc/=256;bits-=8;}
+                const shift=Simd.Lane(Simd.Load(tokens,132108+4*used),0) as uint32;
+                packed+=word*(shift as uint64);used+=width;
+                if(used>=32){
+                    if(cursor>stop-4){return false;}
+                    // Only the low four bytes are committed. The private
+                    // scratch tail is overwritten before publication.
+                    if(cursor<=stop-16){
+                        Simd.Store(out,cursor,Simd.Int32x4((packed as uint32) as int32,0,0,0));
+                    }
+                    else{Binary.write_le(out,cursor,4,(packed%4294967296) as int64);}
+                    packed/=4294967296;used-=32;cursor+=4;
                 }
             }else if(matchLen>=3){if(!self.Match(matchLen,dist)){return false;}step=matchLen;}
             else{if(!self.Fixed(data[p] as int32)){return false;}}
@@ -191,7 +195,10 @@ class BitWriter{
             }
             p+=step;
         }
-        if(fast){self.At=cursor;self.Acc=acc;self.Bits=bits;}
+        if(fast){
+            while(used>=8){if(cursor>=stop){return false;}out[cursor]=(packed%256) as int32;cursor+=1;packed/=256;used-=8;}
+            self.At=cursor;self.Acc=packed as int32;self.Bits=used;
+        }
         return self.Fixed(256);
     }
     fn Pad()->bool{
@@ -250,7 +257,7 @@ pub fn EncodeFixedRowBlock(data:bytes,final:bool,maxOutputBytes:int32,maxWork:in
 // Reuse the 65,536 hash slots across rows. Monotonically increasing
 // offsets make old positions negative, even after a failed row retry.
 pub class RowEncoder{
-    private Size:int32;
+    private Size:int32;private Writer:BitWriter;
     // The caller owns scratch. Use exactly FrameSize() bytes on success.
     // Empty Data designates scratch. Neither input nor output is kept.
     pub fn FrameSize()->int32{return self.Size;}
@@ -258,7 +265,6 @@ pub class RowEncoder{
         var header=8;if(first){header=10;}
         return self.Write(data,final,maxOutputBytes,maxWork,true,header,scratch);
     }
-    private Out:bytes;private Codes:bytes;private Heads:bytes;private Base:int32;private Tokens:bytes;private Slots:List<int32>;
     pub fn Encode(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64)->Encoded{
         return self.Write(data,final,maxOutputBytes,maxWork,false,0,b"");
     }
@@ -279,20 +285,23 @@ pub class RowEncoder{
         var capacity=maxOutputBytes;if(bound<capacity){capacity=bound;}
         var tail:int32=4;if(final){tail=0;}
         if(capacity<tail+1){return Bad("OutputLimit");}
-        if(self.Base>2147483647-data.Len()){
-            self.Heads=b"";self.Slots=List.New();self.Base=0;
+        const w=self.Writer;
+        if(w.Base>2147483647-data.Len()){
+            w.Heads=b"";w.Slots=List.New();w.Base=0;
         }
         if(fast&&data.Len()>=1024){
-            if(self.Slots.Len()==0){for i in 0..65536{self.Slots.Push(0);}}
-            // Four bytes per index 0..258+32768, including powers 0..7.
-            if(self.Tokens.Len()==0){self.Tokens=Bytes.New(132108);}
-        }else if(self.Heads.Len()==0){self.Heads=Bytes.New(262144);}
-        if(self.Codes.Len()==0){self.Codes=Bytes.New(858);}
-        if(self.Out.Len()<bound){self.Out=Bytes.New(bound);}
-        const w=new BitWriter{Out:self.Out,Codes:self.Codes,Heads:self.Heads,At:0,Acc:0,Bits:0,
-            Tail:self.Out.Len()-capacity+tail,Base:self.Base,Fast:fast,Tokens:self.Tokens,Slots:self.Slots};
-        self.Base+=data.Len();
+            if(w.Slots.Len()==0){for i in 0..65536{w.Slots.Push(0);}}
+            // Four bytes per index 0..258+32768, then 32 powers
+            // of two and three pad words for the final vector load.
+            if(w.Tokens.Len()==0){w.Tokens=Bytes.New(132248);}
+        }else if(w.Heads.Len()==0){w.Heads=Bytes.New(262144);}
+        if(w.Codes.Len()==0){w.Codes=Bytes.New(858);}
+        if(w.Out.Len()<bound){w.Out=Bytes.New(bound);}
+        // The owner reuses private buffers and cursor state. Reset
+        // all cursors even after a failed or size-limited attempt.
+        w.At=0;w.Acc=0;w.Bits=0;w.Tail=w.Out.Len()-capacity+tail;w.Fast=fast;
         const result=w.Row(data,final,work,header,scratch);
+        w.Base+=data.Len();
         if(result.Ok&&header!=0){
             self.Size=header+w.At+4;if(final){self.Size+=4;}
         }
@@ -300,5 +309,6 @@ pub class RowEncoder{
     }
 }
 pub fn NewRowEncoder()->RowEncoder{
-    return new RowEncoder{Size:0,Out:Bytes.New(0),Codes:Bytes.New(0),Heads:Bytes.New(0),Base:0,Tokens:b"",Slots:List.New()};
+    return new RowEncoder{Size:0,Writer:new BitWriter{Out:b"",Codes:b"",Heads:b"",Base:0,Tokens:b"",
+        Slots:List.New(),At:0,Acc:0,Bits:0,Tail:0,Fast:false}};
 }

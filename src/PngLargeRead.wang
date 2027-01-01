@@ -17,29 +17,40 @@ class Reader {
     Z:bytes; Pos:int32; End:int32;
     Tokens:bytes; Distances:bytes; Pow:bytes;
     Raw:bytes; Zero:bytes; Previous:int32; Repeated:bool;
-    Steps:List<int32>;
-
     fn Init(){
-        // Fixed distance table uses four low bits for the extra-field width.
-        for s in 0..30{self.Steps.Push(16*Codes.DistanceBase(s)+Codes.DistanceExtra(s));}
+        // Bits 0..4 are the consumed width (16 marks a match), 5..13
+        // the literal or base length. Bits 14..27 hold 2^width. Bit 28
+        // distinguishes eight-bit length codes from seven-bit codes.
+        // Zero denotes EOB or a reserved code inside the row.
+        const t=self.Tokens;const dist=self.Distances;
+        var scale:int64=1;
+        for i in 0..32{
+            Binary.write_le(self.Pow,i*4,4,scale);scale*=2;
+        }
         for i in 0..512{
             var x=i;var r=0;
             for j in 0..9{r=2*r+x%2;x/=2;}
-            // Width + 10 marks the symbols >= 256 (EOB and matches).
-            // Canonical 7, 8 and 9-bit fixed codes, in wire order.
             var symbol=0;var width=0;
             if(r<96){symbol=r/4;width=17;}
             else if(r<384){symbol=r/2-48;width=8;}
             else if(r<400){symbol=r/2-192+24;width=18;}
             else{symbol=r-400+144;width=9;}
-            // One low word includes the code width, symbol and known
-            // length metadata. Leave EOB and reserved codes unexpanded.
             var info=width+32*symbol;
             if(width>9&&symbol>=1&&symbol<=29){
-                info+=8192*Codes.LengthBase(256+symbol)+4194304*Codes.LengthExtra(256+symbol);
+                const code=width-10;
+                const base=Codes.LengthBase(256+symbol);
+                const extra=Codes.LengthExtra(256+symbol);
+                info=16+code+extra+32*base+16384*(Binary.read_le(self.Pow,4*(code+extra),4) as int32);
+                if(code==8){info+=268435456;}
+            }else if(width>9){info=0;}
+            Binary.write_le(t,i*4,4,info);
+            if(i<32){
+                const ds=r/16;
+                if(ds<30){
+                    const base=Codes.DistanceBase(ds);const de=Codes.DistanceExtra(ds);
+                    Binary.write_le(dist,8*i,4,base*16+de);Binary.write_le(dist,8*i+4,4,Binary.read_le(self.Pow,de*4,4));
+                }
             }
-            Binary.write_le(self.Tokens,4*i,4,info);
-            if(i<32){self.Distances[i]=r/16;}
         }
     }
     fn Copy(at:int32,distance:int32,length:int32)->bool{
@@ -67,65 +78,66 @@ class Reader {
         var kind=2;if(last){kind=3;}
         var pos=self.Pos;const end=self.End;
         if(pos>=end||z[pos]%8!=kind){return false;}
-        var acc=(z[pos] as int32)/8;var bits=5;pos+=1;
+        var acc=(z[pos] as uint64)/8;var bits=5;pos+=1;
         const raw=self.Raw;var at=0;
-        const pow=self.Pow;const tokens=self.Tokens;
-        const steps=self.Steps;const distances=self.Distances;
+        const pow=self.Pow;const tokens=self.Tokens;const distances=self.Distances;
         while(at<size){
-            // Symbol length is at most nine. A seven-bit code is
-            // reserved for EOB or a match and never ends a literal run.
-            if(bits<8&&pos<end){
-                acc+=(z[pos] as int32)*(pow[bits] as int32);pos+=1;bits+=8;
+            // At most 13 length bits and 18 distance bits. Refill by
+            // four bytes when a vector fits within the admitted input.
+            // At most 30 pending bits plus the next 32 are live.
+            if(bits<31){
+                if(pos<=end-16){
+                    const word=Simd.Lane(Simd.Load(z,pos),0) as uint32;
+                    const scale=Simd.Lane(Simd.Load(pow,bits*4),0) as uint32;
+                    acc+=(word as uint64)*(scale as uint64);
+                    pos+=4;bits+=32;
+                }else{
+                    while(bits<31&&pos<end){
+                        const scale=Simd.Lane(Simd.Load(pow,bits*4),0) as uint32;
+                        acc+=(z[pos] as uint64)*(scale as uint64);
+                        pos+=1;bits+=8;
+                    }
+                }
             }
-            if(bits==8&&pos<end){acc+=(z[pos] as int32)*256;pos+=1;bits+=8;}
-            const info=Simd.Lane(Simd.Load(tokens,(acc%512)*4),0);
-            const width=info%32;const symbol=info/32%256;
+            const info=Simd.Lane(Simd.Load(tokens,((acc%512) as int32)*4),0) as uint32;
+            const width=(info%32) as int32;const symbol=(info/32%512) as int32;
             if(width<=9){
-                if(bits<width||(at==0&&symbol>4)){return false;}
+                if(width==0||bits<width||(at==0&&symbol>4)){return false;}
                 if(width==8){acc/=256;}else{acc/=512;}
                 bits-=width;
                 if(emit){raw[at]=symbol;}
                 at+=1;
             }else{
-                const length=width-10;
-                if(bits<length||symbol==0||symbol>29){return false;}
-                if(length==7){acc/=128;}else{acc/=256;}
-                bits-=length;
-                const le=info/4194304;
-                const need=le+5;
-                while(bits<need&&pos<end){
-                    var scale=256;if(bits<8){scale=pow[bits] as int32;}else if(bits==9){scale=512;}
-                    acc+=(z[pos] as int32)*scale;pos+=1;bits+=8;
+                const length=width-16;
+                const factor=info/16384%16384;
+                var n=symbol;
+                if(length>7){
+                    if(info>=268435456){n+=((acc%(factor as uint64))/256) as int32;}
+                    else{n+=((acc%(factor as uint64))/128) as int32;}
+                    // Reject the unused 31 extra value of code 284.
+                    if(n==258&&symbol==227){return false;}
                 }
-                if(bits<need){return false;}
-                const factor=pow[le] as int32;const extra=acc%factor;
-                if(symbol==28&&extra==31){return false;}
-                const n=info/8192%512+extra;
-                if(n>size-at){return false;}
-                acc/=factor;
-                const ds=distances[acc%32] as int32;if(ds>29){return false;}
-                bits-=need;acc/=32;
-                const step=steps.Get(ds);const de=step%16;
-                while(bits<de&&pos<end){
-                    var scale=0;
-                    if(bits<8){scale=pow[bits] as int32;}else{scale=(pow[bits-8] as int32)*256;}
-                    acc+=(z[pos] as int32)*scale;pos+=1;bits+=8;
-                }
-                if(bits<de){return false;}
-                var div=0;
-                if(de<8){div=pow[de] as int32;}else{div=(pow[de-8] as int32)*256;}
-                const distance=step/16+acc%div;
-                acc/=div;bits-=de;
+                acc/=factor as uint64;
+                const pair=Simd.Load(distances,((acc%32) as int32)*8);const step=Simd.Lane(pair,0) as uint32;
+                const de=(step%16) as int32;
+                const div=Simd.Lane(pair,1) as uint32;
+                const need=length+5+de;
+                if(step==0||bits<need||n>size-at){return false;}
+                acc/=32;
+                const distance=(step/16) as int32+(acc%(div as uint64)) as int32;
+                acc/=div as uint64;bits-=need;
                 if(distance>at){return false;}
                 if(emit){
-                    // Only write ahead in this reader's private row. A
-                    // non-overlapping source already contains all n bytes.
-                    // Every extra lane is overwritten by a later symbol
-                    // before validation, and cannot seed a backward match.
+                    // Ahead stores touch private scratch only. Every
+                    // subsequent symbol overwrites its own bytes and
+                    // backward references are capped at the true cursor.
                     if(n<=16&&at<=size-16&&distance>=n){
                         Simd.Store(raw,at,Simd.Load(raw,at-distance));
                     }else if(n<=16&&at<=size-16&&distance==1&&raw[at-1]==0){
                         Simd.Store(raw,at,Simd.Int32x4(0,0,0,0));
+                    }else if(n<=16&&at<=size-16&&distance==4){
+                        const p=Simd.Lane(Simd.Load(raw,at-4),0);
+                        Simd.Store(raw,at,Simd.Int32x4(p,p,p,p));
                     }else if(n<=12){
                         for i in 0..n{raw[at+i]=raw[at+i-distance];}
                     }else if(!self.Copy(at,distance,n)){return false;}
@@ -138,10 +150,10 @@ class Reader {
         var tail=7;var modulus=128;
         if(!last){tail=10;modulus=1024;}
         while(bits<tail&&pos<end){
-            var scale=256;if(bits<8){scale=pow[bits] as int32;}else if(bits==9){scale=512;}
-            acc+=(z[pos] as int32)*scale;pos+=1;bits+=8;
+            const scale=Simd.Lane(Simd.Load(pow,bits*4),0) as uint32;
+            acc+=(z[pos] as uint64)*(scale as uint64);pos+=1;bits+=8;
         }
-        if(bits<tail||acc%modulus!=0){return false;}
+        if(bits<tail||acc%(modulus as uint64)!=0){return false;}
         self.Pos=pos-(bits-tail)/8;
         if(last){return self.Pos==end;}
         const p=self.Pos;
@@ -171,10 +183,11 @@ class Reader {
 }
 
 fn NewReader(row:int32)->Reader{
-    // A 16-byte load of the last 4-byte token needs three pad words.
+    // Full SIMD loads at the last entry need padding. The distance
+    // pair requires two pad words, each other table requires three.
     const input=new Reader{Z:b"",Pos:2,End:0,Tokens:Bytes.New(4*515),
-        Distances:Bytes.New(32),Pow:Crypto.HexDecodeBytes("0102040810204080"),
-        Raw:Bytes.New(row+1),Zero:Bytes.New(258),Previous:0,Repeated:false,Steps:List.New()};
+        Distances:Bytes.New(264),Pow:Bytes.New(140),
+        Raw:Bytes.New(row+1),Zero:Bytes.New(258),Previous:0,Repeated:false};
     input.Init();
     return input;
 }

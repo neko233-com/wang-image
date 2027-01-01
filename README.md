@@ -374,8 +374,11 @@ uses the bounded row compressor. The atlas profile samples None, Sub and
 Up filters, compares matching spans in 16-byte groups and reuses consecutive
 identical filtered rows. Duplicate source rows share their zero-delta
 blocks across separate bands. For widths of at least 256 pixels, a
-writer also reuses a 132,108-byte fixed-code table and 65,536 dictionary
-slots. Each scanline still starts with an empty match history. PNG sizes can differ from the previous encoder.
+writer also reuses a 132,248-byte fixed-code table and 65,536 dictionary
+slots. Each scanline starts with an empty match history. The writer
+reuses its bit cursor storage and flushes complete 32-bit words from a
+64-bit buffer. The corresponding reader checks the logical input extent
+before each vector load and handles the tail one byte at a time.
 The decoder checks the container and CRCs, verifies independent fixed-code
 scanlines and checks the Adler trailer. Other valid layouts use the stock
 decoder within the remaining budget.
