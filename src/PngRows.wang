@@ -76,7 +76,7 @@ pub class PngRowWriter{
     pub fn Error()->string{return self.Reason.AsBytes().AsString();}
     pub fn RowsAccepted()->int32{return self.Index;}
     pub fn TotalBytes()->int64{return self.Used;}
-    fn ReleaseRows(){self.CopyIdat=b"";self.LastFiltered=b"";self.LastIdat=b"";self.Previous=Bytes.New(0);self.Filtered.Data=Bytes.New(0);self.Encoder=DeflateEncode.NewRowEncoder();}
+    fn ReleaseRows(){self.CopyIdat=b"";self.LastFiltered=b"";self.LastIdat=b"";self.Previous=Bytes.New(0);self.Filtered.Data=Bytes.New(0);if(!self.Audited){self.Encoder=DeflateEncode.NewRowEncoder();}}
     pub fn Cancel(){self.State=5;self.ReleaseRows();self.Adler.reset();self.Reason="Cancelled";}
     pub fn Header()->PngRowChunk{
         if(self.State!=1){return BadChunk("State");}
@@ -114,9 +114,9 @@ pub class PngRowWriter{
         }else{self.Difference(rgba,self.Previous,0);}
         return true;
     }
-    fn Block(data:bytes,last:bool,limit:int32)->DeflateEncode.Encoded{
+    fn Block(data:bytes,first:bool,last:bool,limit:int32)->DeflateEncode.Encoded{
         const work=DeflateEncode.WorkBound(data.Len());
-        if(self.Atlas){return self.Encoder.EncodeAtlas(data,last,limit,work);}
+        if(self.Atlas){return self.Encoder.EncodeAtlasFrame(data,first,last,limit,work);}
         return self.Encoder.Encode(data,last,limit,work);
     }
     pub fn Append(rowIndex:int32,rgba:bytes)->PngRowChunk{
@@ -156,7 +156,7 @@ pub class PngRowWriter{
             if(self.LastLength>limit+12){return BadChunk("OutputLimit");}
             chunk=self.LastIdat.Slice(0,self.LastLength);
         }else{
-            const block=self.Block(filtered,last,limit);if(!block.Ok){return BadChunk(block.Error);}
+            const block=self.Block(filtered,first,last,limit);if(!block.Ok){return BadChunk(block.Error);}
             var adler:int64=0;
             if(last){
                 var sum:int64=0;
@@ -166,12 +166,13 @@ pub class PngRowWriter{
             }
             if(self.Atlas){
                 if(self.Packed.Len()==0){self.Packed.Push(Sums.New());}
-                chunk=PngCodec.BuildAtlasChunk(block.Data,first,last,adler,self.Packed[0]);
+                chunk=block.Data;
+                if(!PngCodec.SealAtlasChunk(chunk,first,last,adler,self.Packed[0])){return BadChunk("OutputLimit");}
             }else{
                 if(self.Crc.Len()==0){self.Crc.Push(Checksum.new_crc32());}
                 chunk=PngCodec.BuildRowChunk(block.Data,first,last,adler,self.Crc[0]);
             }
-            const expected=12+prefix+block.Data.Len()+suffix;
+            var expected=block.Data.Len();if(!self.Atlas){expected+=12+prefix+suffix;}
             if(chunk.Len()!=expected||chunk.Len() as int64>self.Cap-self.Used-12-future){return BadChunk("OutputLimit");}
             if(memo){
                 if(self.LastFiltered.Len()==0){
@@ -203,36 +204,38 @@ pub class PngRowWriter{
     }
     // Owner-only path. The row verifier supplies the checksummed prefix
     // after it has independently decoded and matched the emitted pixels.
+    // Reuse only the row encoder workspace between transactions. A
+    // rejected image may leave the prior attempt partway through a row.
+    fn Restart(work:int64){
+        self.Audited=true;self.ReleaseRows();self.LastLength=0;self.CopySum=0;
+        self.Work=work;self.State=1;self.Index=0;self.Used=0;self.Adler.reset();
+    }
     fn CheckedPrefix(sum:int64){
         self.Audited=true;self.Adler.a=sum%65536;self.Adler.b=sum/65536;
     }
     // The atlas owner can skip an already checked IDAT. Each block has
     // a fresh dictionary. Only the running Adler, global trailer and
     // predictor for a following edited row depend on the prefix.
-    fn CopyVerified(chunk:bytes,sum:int64,pixels:bytes,nextDirty:bool)->PngRowChunk{
+    fn CopyVerified(chunk:bytes,total:int64,pixels:bytes,nextDirty:bool)->string{
         const y=self.Index;const last=y==self.H-1;
-        if(!self.Atlas||self.State!=2||y>=self.H||chunk.Len()<13){return BadChunk("State");}
+        if(!self.Atlas||self.State!=2||y>=self.H||chunk.Len()<13){return "State";}
         const cost=RowWork(self.RowBytes,last);
-        if(cost>self.Work-12){return BadChunk("WorkLimit");}
-        if(self.Used+chunk.Len()>self.Cap-12-18*(self.H-y-1) as int64){return BadChunk("OutputLimit");}
-        const total=self.Adler.combine(sum,(self.RowBytes+1) as int64);
-        if(total<0){return BadChunk("Checksum");}
-        var tail=b"";
+        if(cost>self.Work-12){return "WorkLimit";}
+        if(self.Used+chunk.Len()>self.Cap-12-18*(self.H-y-1) as int64){return "OutputLimit";}
         if(last){
             // Reuse the final DEFLATE block. Replace only its zlib trailer
             // and the CRC protecting the updated IDAT.
-            const n=chunk.Len();if(n<17){return BadChunk("Checksum");}
-            tail=chunk.Slice(0,n);Binary.write_be(tail,n-8,4,total);
+            const n=chunk.Len();if(n<17){return "Checksum";}
+            Binary.write_be(chunk,n-8,4,total);
             const crc=Checksum.new_crc32();
-            if(!crc.write_window(tail,4,n-8)){return BadChunk("Checksum");}
-            Binary.write_be(tail,n-4,4,crc.sum());self.ReleaseRows();self.State=3;
+            if(!crc.write_window(chunk,4,n-8)){return "Checksum";}
+            Binary.write_be(chunk,n-4,4,crc.sum());self.ReleaseRows();self.State=3;
         }else if(nextDirty){
             if(self.Previous.Len()==0){self.Previous=Bytes.New(self.RowBytes);}
-            if(!Binary.copy(self.Previous,0,pixels,y*self.RowBytes,self.RowBytes)){return BadChunk("RowExtent");}
+            if(!Binary.copy(self.Previous,0,pixels,y*self.RowBytes,self.RowBytes)){return "RowExtent";}
         }
-        self.Adler.a=total%65536;self.Adler.b=total/65536;
         self.Index+=1;self.Used+=chunk.Len() as int64;self.Work-=cost;
-        return new PngRowChunk{Ok:true,Error:"",Data:tail,Row:y,Complete:false,TotalBytes:self.Used};
+        return "";
     }
     pub fn Finish()->PngRowChunk{
         if(self.State!=3||self.Index!=self.H){return BadChunk("IncompleteOrClosed");}
@@ -288,7 +291,7 @@ pub fn EncodePngLargeCompressedRgba8(rgba:bytes,w:int32,h:int32,maxPixels:int64,
 // Owner-local verified scanlines. Only a sparse raw checkpoint every 128
 // rows is retained (at most 2 MiB). No editable canvas is kept here.
 class AtlasBlock{
-    Chunk:bytes;Adler:int64;Up:bool;Anchor:bytes;
+    Y:int32;Chunk:bytes;Adler:int64;Up:bool;Anchor:bytes;
 }
 pub class AtlasResult{
     Ok:bool;Error:string;Data:bytes;Width:int32;Height:int32;EncodedRows:int32;ReusedRows:int32;
@@ -297,25 +300,29 @@ fn AtlasFailure(e:string)->AtlasResult{
     return new AtlasResult{Ok:false,Error:e.AsBytes().AsString(),Data:b"",Width:0,Height:0,EncodedRows:0,ReusedRows:0};
 }
 fn JoinBlocks(w:int32,h:int32,blocks:[AtlasBlock],prior:[AtlasBlock],size:int32)->bytes{
-    if(size<57||size>33554432||blocks.Len()!=h){return b"";}
+    if(size<57||size>33554432||(blocks.Len()!=h&&prior.Len()!=h)){return b"";}
     const header=PngCodec.BuildLargeRgba8Header(w,h);const end=PngCodec.BuildIend();
     const output=Bytes.New(size);
     if(header.Len()!=33||end.Len()!=12||!Binary.copy(output,0,header,0,33)){return b"";}
-    var at=33;
-    for i in 0..blocks.Len(){
-        var block=blocks[i].Chunk;
-        if(block.Len()==0&&i<prior.Len()){block=prior[i].Chunk;}
+    var at=33;var next=0;
+    for i in 0..h{
+        var block=b"";
+        if(next<blocks.Len()&&blocks[next].Y==i){
+            block=blocks[next].Chunk;next+=1;
+        }else if(i<prior.Len()){block=prior[i].Chunk;}
+        else{return b"";}
         if(!Binary.copy(output,at,block,0,block.Len())){return b"";}
         at+=block.Len();
     }
-    if(at!=size-12||!Binary.copy(output,at,end,0,12)){return b"";}
+    if(next!=blocks.Len()||at!=size-12||!Binary.copy(output,at,end,0,12)){return b"";}
     return output;
 }
 pub class AtlasPage{
     private Plan:PngRowPlan;private Capacity:int32;private Work:int64;
-    private Blocks:[AtlasBlock];private Size:int32;
+    private Blocks:[AtlasBlock];private Size:int32;private Writer:PngRowWriter;
+    private Audit:[LargeRead.AtlasAudit];
     pub fn EncodedBytes()->int32{return self.Size;}
-    pub fn Snapshot()->bytes{return JoinBlocks(self.Plan.Width,self.Plan.Height,self.Blocks,self.Blocks,self.Size);}
+    pub fn Snapshot()->bytes{return JoinBlocks(self.Plan.Width,self.Plan.Height,self.Blocks,[],self.Size);}
     // An Update consumes marked scanlines plus their immediate neighbours.
     // A changed predecessor could invalidate an Up filter, and the first
     // clean successor must be re-filtered even when its pixels were kept.
@@ -347,39 +354,60 @@ pub class AtlasPage{
         if(patch){
             if(self.Blocks.Len()!=h){return AtlasFailure("NoBaseline");}
             if(dirty.Len()!=h){return AtlasFailure("InvalidRowMask");}
-            for y in 0..h{if(dirty[y]>1){return AtlasFailure("InvalidRowMask");}}
+            var changed=false;
+            for y in 0..h{
+                if(dirty[y]>1){return AtlasFailure("InvalidRowMask");}
+                if(dirty[y]==1){changed=true;}
+            }
+            if(!changed){
+                const output=self.Snapshot();
+                if(output.Len()!=self.Size){return AtlasFailure("OutputLimit");}
+                return new AtlasResult{Ok:true,Error:"",Data:output,Width:p.Width,Height:h,EncodedRows:0,ReusedRows:h};
+            }
         }
-        const audit=LargeRead.NewAtlasAudit(p.Width);
+        if(self.Audit.Len()==0){self.Audit.Push(LargeRead.NewAtlasAudit(p.Width));}
+        const audit=self.Audit[0];
         if(patch&&!self.Borders(dirty,rgba,audit)){return AtlasFailure("StaleBorder");}
-        const writer=StartRows(p,self.Capacity,self.Work,true);
-        writer.CheckedPrefix(1);
+        const writer=self.Writer;
+        writer.Restart(self.Work);
         const header=writer.Header();if(!header.Ok){return AtlasFailure(header.Error);}
         const pixels=Bytes.New(row);const checksum=Checksum.new_adler32();
         var candidate:[AtlasBlock]=[];var count=0;
         for y in 0..h{
             const last=y==h-1;
-            if(patch&&dirty[y]==0&&(y==0||dirty[y-1]==0)){
-                const old=self.Blocks[y];
-                const same=writer.CopyVerified(old.Chunk,old.Adler,rgba,!last&&dirty[y+1]!=0);
-                if(!same.Ok){return AtlasFailure(same.Error);}
-                // Empty chunks refer to immutable old slots during assembly.
-                var anchor=b"";if(last){anchor=old.Anchor.Slice(0,old.Anchor.Len());}
-                candidate.Push(new AtlasBlock{Chunk:same.Data,Adler:old.Adler,Up:old.Up,Anchor:anchor});
+            const kept=patch&&dirty[y]==0&&(y==0||dirty[y-1]==0);
+            var rowSum:int64=0;
+            if(kept){
+                rowSum=self.Blocks[y].Adler;
             }else{
                 if(!Binary.copy(pixels,0,rgba,y*row,row)){return AtlasFailure("InvalidRgbaExtent");}
                 const chunk=writer.Append(y,pixels);if(!chunk.Ok){return AtlasFailure(chunk.Error);}
                 const part=audit.Check(chunk.Data,rgba,y,last);
                 if(part<0){return AtlasFailure("PixelMismatch");}
                 var anchor=b"";if(y%128==127){anchor=pixels.Slice(0,row);}
-                candidate.Push(new AtlasBlock{Chunk:chunk.Data,Adler:part,Up:audit.Up(),Anchor:anchor});
+                candidate.Push(new AtlasBlock{Y:y,Chunk:chunk.Data,Adler:part,Up:audit.Up(),Anchor:anchor});
+                rowSum=part;
                 count+=1;
             }
-            const sum=checksum.combine(candidate[y].Adler,(row+1) as int64);
+            const sum=checksum.combine(rowSum,(row+1) as int64);
             if(sum<0){return AtlasFailure("Checksum");}
             checksum.a=sum%65536;checksum.b=sum/65536;
+            if(kept){
+                // The pending list contains only new blocks, in row order.
+                // Only a final reused block needs a private trailer.
+                const old=self.Blocks[y];
+                var frame=old.Chunk;
+                if(last){
+                    candidate.Push(new AtlasBlock{Y:y,Chunk:old.Chunk.Slice(0,old.Chunk.Len()),Adler:rowSum,Up:old.Up,
+                        Anchor:old.Anchor.Slice(0,old.Anchor.Len())});
+                    frame=candidate[candidate.Len()-1].Chunk;
+                }
+                const issue=writer.CopyVerified(frame,sum,rgba,!last&&dirty[y+1]!=0);
+                if(issue!=""){return AtlasFailure(issue);}
+            }
             writer.CheckedPrefix(sum);
             if(last){
-                const tail=candidate[y].Chunk;
+                const tail=candidate[candidate.Len()-1].Chunk;
                 if(Binary.read_be(tail,tail.Len()-8,4)!=sum){return AtlasFailure("Checksum");}
             }
         }
@@ -390,7 +418,7 @@ pub class AtlasPage{
         // All buffers and counters remain private until the whole image is
         // verified. A failed patch cannot poison a subsequent retry.
         if(patch){
-            for y in 0..h{if(candidate[y].Chunk.Len()!=0){self.Blocks[y]=candidate[y];}}
+            for i in 0..candidate.Len(){self.Blocks[candidate[i].Y]=candidate[i];}
         }else{self.Blocks=candidate;}
         self.Size=output.Len();
         return new AtlasResult{Ok:true,Error:"",Data:output,Width:p.Width,Height:h,EncodedRows:count,ReusedRows:h-count};
@@ -406,5 +434,5 @@ pub fn NewAtlasPage(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int32,maxWork
         if(plan.WorkBound+extra>maxWork){plan=BadPlan("WorkLimit");}
         else{work=maxWork-extra-plan.Pixels*4-3*(capacity as int64);}
     }
-    return new AtlasPage{Plan:plan,Capacity:capacity,Work:work,Blocks:[],Size:0};
+    return new AtlasPage{Plan:plan,Capacity:capacity,Work:work,Blocks:[],Size:0,Writer:StartRows(plan,capacity,work,true),Audit:[]};
 }

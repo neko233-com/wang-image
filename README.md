@@ -437,14 +437,19 @@ at most 128 rows from sparse checkpoints. Other unmarked rows retain their
 old pixels even if the caller's canvas differs. Rebuild with `Encode`
 when the dirty set is unknown. Each newly compressed row is decoded and
 compared, including transparent RGB. Reused rows keep verified DEFLATE
-blocks. Every successful result has a fresh global checksum
-and a complete detached PNG. File I/O still involves the entire PNG.
+blocks. Pending records cover only replacement rows and the final trailer.
+An empty mask returns an independent snapshot without rebuilding the encoder.
+Each successful result is a complete detached PNG with a valid global
+checksum. File I/O still involves the entire PNG.
 
 `Snapshot()` returns a detached copy of the last good PNG, initially empty.
 `EncodedBytes()` reports its length. A rejected patch has empty Data and
 leaves the last good image intact. Keep the ordinary large page limits
 and allow extra work for verification. The owner retains compressed
-blocks, per-row metadata and up to 2 MiB of raw checkpoint rows. Allow for
+blocks, per-row metadata and up to 2 MiB of raw checkpoint rows. After
+the first encode, budget about 1 MiB per page for reusable dictionary
+storage, fixed codes, checksum tables and verification rows. Match history
+still resets every scanline, including after rejected patches. Allow for
 the output, pending changes and caller's canvas separately.
 
 Use one `Image.NewPngAtlasReader()` per live atlas page. Call

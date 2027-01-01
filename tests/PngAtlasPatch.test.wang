@@ -115,3 +115,32 @@ fn CheckOwner(owner:Image.PngAtlas,png:bytes){
     const short=Image.NewPngAtlasRgba8(w,h,w*h,edited.Data.Len()-1,16000000000);
     AssertEq(short.Encode(raw).Error,"OutputLimit");
 }
+
+@Test fn AtlasRetryAfterSparseFailureAndDetachedNoOp(){
+    // A later wide row exceeds the cap after an earlier row was encoded.
+    // Resetting a partial transaction must also reset predictor and memo.
+    const w=257;const h=7;const row=w*4;
+    const raw=Bytes.New(row*h);const pixels=w*h;
+    const initial=Image.EncodePngLargeCompressedRgba8(raw,w,h,pixels,65536,16000000000);
+    Assert(initial.Ok);
+    const owner=Image.NewPngAtlasRgba8(w,h,pixels,initial.Data.Len()+256,16000000000);
+    Assert(owner.Encode(raw).Ok);
+    const edit=Bytes.New(h);edit[1]=1;edit[4]=1;
+    raw[row+4]=93;
+    var seed:int64=731;
+    for i in 0..row{seed=seed*48271%2147483647;raw[row*4+i]=(seed%256) as int32;}
+    AssertEq(owner.Update(raw,edit).Error,"OutputLimit");
+    CheckOwner(owner,initial.Data);
+    for i in 0..row{raw[row*4+i]=0;}
+    const patch=owner.Update(raw,edit);Assert(patch.Ok);
+    AssertEq(patch.EncodedRows,4);AssertEq(patch.ReusedRows,3);
+    Verify(patch.Data,raw,w,h);
+    const none=Bytes.New(h);
+    const snapshot=owner.Update(raw,none);
+    Assert(snapshot.Ok&&snapshot.Data==patch.Data&&snapshot.EncodedRows==0);
+    snapshot.Data[snapshot.Data.Len()-8]=0;
+    Assert(owner.Snapshot()==patch.Data);
+    raw[row+4]=0;
+    Assert(owner.Update(raw,edit).Data==initial.Data);
+    Assert(owner.Encode(raw).Data==initial.Data);
+}

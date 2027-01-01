@@ -28,3 +28,11 @@ import "../src/PngSums.wang" as Sums;
     AssertEq(Sums.Adler(data),Checksum.adler32(data));
     AssertEq(Sums.Adler(b""),1);
 }
+
+@Test fn MultipleAdlerReductionBoundaries(){
+    for n in [4095,4096,4097,4112,8191,8192,8201]{
+        const data=Bytes.New(n);
+        for i in 0..n{data[i]=(i*13+i/17+211)%256;}
+        AssertEq(Sums.Adler(data),Checksum.adler32(data));
+    }
+}

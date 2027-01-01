@@ -1,4 +1,4 @@
-// Tight RGBA atlas scanline checks. Derive the four displacements from
+// Tight RGBA atlas scanline checks. Derive the sixteen displacements from
 // the standard Checksum lookup. Ordinary short windows and the incomplete
 // tail continue through the same Checksum state.
 import Checksum;
@@ -6,24 +6,34 @@ import Checksum;
 fn Xor(a:int32,b:int32)->int32{
     return Simd.Lane(Simd.BitXorInt32(Simd.Int32x4(a,0,0,0),Simd.Int32x4(b,0,0,0)),0);
 }
-fn Step(t:List<int32>,previous:int32,word:int32)->int32{
-    const x=Xor(previous,word) as uint32;
-    const a=t.Get((x%256) as int32);const b=t.Get(256+((x/256%256) as int32));
-    const c=t.Get(512+((x/65536%256) as int32));const d=t.Get(768+((x/16777216) as int32));
-    return Xor(Xor(a,b),Xor(c,d));
+// Four independent groups of four table entries are XORed by lane.
+// Shift the running CRC through all 16 bytes of the next window.
+fn Step(t:List<int32>,previous:int32,a:int32,b:int32,c:int32,d:int32)->int32{
+    const x=Xor(previous,a) as uint32;
+    const y=b as uint32;const z=c as uint32;const w=d as uint32;
+    const p=Simd.Int32x4(t.Get((x%256) as int32),t.Get(256+((x/256%256) as int32)),
+        t.Get(512+((x/65536%256) as int32)),t.Get(768+((x/16777216) as int32)));
+    const q=Simd.Int32x4(t.Get(1024+((y%256) as int32)),t.Get(1280+((y/256%256) as int32)),
+        t.Get(1536+((y/65536%256) as int32)),t.Get(1792+((y/16777216) as int32)));
+    const r=Simd.Int32x4(t.Get(2048+((z%256) as int32)),t.Get(2304+((z/256%256) as int32)),
+        t.Get(2560+((z/65536%256) as int32)),t.Get(2816+((z/16777216) as int32)));
+    const s=Simd.Int32x4(t.Get(3072+((w%256) as int32)),t.Get(3328+((w/256%256) as int32)),
+        t.Get(3584+((w/65536%256) as int32)),t.Get(3840+((w/16777216) as int32)));
+    const v=Simd.BitXorInt32(Simd.BitXorInt32(p,q),Simd.BitXorInt32(r,s));
+    return Xor(Xor(Simd.Lane(v,0),Simd.Lane(v,1)),Xor(Simd.Lane(v,2),Simd.Lane(v,3)));
 }
 pub class Rows{
     private Crc:Checksum.Crc32;
     private Table:List<int32>;
     fn Init(){
         const t=self.Table;const lookup=self.Crc.lookup;
-        for i in 0..1024{t.Push(0);}
+        for i in 0..4096{t.Push(0);}
         for i in 0..256{
-            var value=lookup.Get(i) as int32;t.Set(768+i,value);
-            for j in 0..3{
+            var value=lookup.Get(i) as int32;t.Set(3840+i,value);
+            for j in 0..15{
                 const u=value as uint32;
                 value=Xor((u/256) as int32,lookup.Get((u%256) as int32) as int32);
-                t.Set((2-j)*256+i,value);
+                t.Set((14-j)*256+i,value);
             }
         }
     }
@@ -36,8 +46,7 @@ pub class Rows{
             var v:int32= -1;
             while(i<=end-16){
                 const part=Simd.Load(data,i);
-                v=Step(t,v,Simd.Lane(part,0));v=Step(t,v,Simd.Lane(part,1));
-                v=Step(t,v,Simd.Lane(part,2));v=Step(t,v,Simd.Lane(part,3));
+                v=Step(t,v,Simd.Lane(part,0),Simd.Lane(part,1),Simd.Lane(part,2),Simd.Lane(part,3));
                 i+=16;
             }
             crc.word=(v as uint32) as int64;
@@ -54,17 +63,31 @@ pub fn Adler(data:bytes)->int64{
     const n=data.Len();
     if(n<64||n>32769){return Checksum.adler32(data);}
     var a:uint64=1;var b:uint64=0;var at=0;
+    const mask=Simd.Int32x4(255,255,255,255);
+    const zero=Simd.Int32x4(0,0,0,0);
+    // Each 16-byte group contributes the running A sixteen times, plus
+    // its byte values with weights 16..1. Accumulate four independent
+    // lanes, reducing once per 256 groups. A lane prefix is bounded by
+    // 1020*255*256/2, so the weighted value fits a positive int32.
     while(at<=n-16){
-        const part=Simd.Load(data,at);
-        const x0=Simd.Lane(part,0) as uint32;
-        const x1=Simd.Lane(part,1) as uint32;
-        const x2=Simd.Lane(part,2) as uint32;
-        const x3=Simd.Lane(part,3) as uint32;
-        a+=x0%256;b+=a;a+=x0/256%256;b+=a;a+=x0/65536%256;b+=a;a+=x0/16777216;b+=a;
-        a+=x1%256;b+=a;a+=x1/256%256;b+=a;a+=x1/65536%256;b+=a;a+=x1/16777216;b+=a;
-        a+=x2%256;b+=a;a+=x2/256%256;b+=a;a+=x2/65536%256;b+=a;a+=x2/16777216;b+=a;
-        a+=x3%256;b+=a;a+=x3/256%256;b+=a;a+=x3/65536%256;b+=a;a+=x3/16777216;b+=a;
-        at+=16;
+        var stop=n;if(stop>at+4096){stop=at+4096;}
+        const begin=at;
+        var p=zero;var c0=zero;var c1=zero;var c2=zero;var c3=zero;
+        while(at<=stop-16){
+            const part=Simd.Load(data,at);
+            p=Simd.Add(p,Simd.Add(Simd.Add(c0,c1),Simd.Add(c2,c3)));
+            c0=Simd.Add(c0,Simd.BitAndInt32(part,mask));
+            c1=Simd.Add(c1,Simd.BitAndInt32(Simd.ShiftRightLogicalInt32(part,8),mask));
+            c2=Simd.Add(c2,Simd.BitAndInt32(Simd.ShiftRightLogicalInt32(part,16),mask));
+            c3=Simd.Add(c3,Simd.ShiftRightLogicalInt32(part,24));
+            at+=16;
+        }
+        const total=Simd.Add(Simd.Add(c0,c1),Simd.Add(c2,c3));
+        const lo=Simd.Add(Simd.Mul(c0,Simd.Int32x4(16,12,8,4)),Simd.Mul(c1,Simd.Int32x4(15,11,7,3)));
+        const hi=Simd.Add(Simd.Mul(c2,Simd.Int32x4(14,10,6,2)),Simd.Mul(c3,Simd.Int32x4(13,9,5,1)));
+        const weighted=Simd.Add(Simd.ShiftLeftInt32(p,4),Simd.Add(lo,hi));
+        b+=a*((at-begin) as uint64)+(Simd.SumWideInt32(weighted) as uint64);
+        a+=Simd.SumWideInt32(total) as uint64;
     }
     while(at<n){a+=data[at] as uint64;b+=a;at+=1;}
     return ((b%65521)*65536+a%65521) as int64;

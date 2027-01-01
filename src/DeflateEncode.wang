@@ -25,13 +25,6 @@ pub fn DistanceBase(symbol:int32)->int32{
     const e=DistanceExtra(symbol);if(e<0){return -1;}if(e==0){return symbol+1;}return 1+2*Pow2(e)+(symbol-4)%2*Pow2(e);
 }
 fn Hash(data:bytes,at:int32)->int32{return ((data[at] as int32)*251*251+(data[at+1] as int32)*251+(data[at+2] as int32))%65536;}
-// Use the same three-byte polynomial as Hash. One unaligned word
-// supplies all three components of a hash in the wide writer.
-fn PackedHash(data:bytes,at:int32,n:int32)->int32{
-    if(at>n-16){return Hash(data,at);}
-    const x=Simd.Lane(Simd.Load(data,at),0) as uint32;
-    return ((x%256*63001+x/256%256*251+x/65536%256)%65536) as int32;
-}
 pub fn WorkBound(n:int32)->int64{if(n<0||n>16793600){return -1;}return 32*(n as int64)+66560;}
 pub fn EncodedBound(n:int32)->int32{if(n<0||n>16793600){return -1;}return ((9*(n as int64)+10+7)/8+6) as int32;}
 class BitWriter{
@@ -91,9 +84,16 @@ class BitWriter{
         var cursor=self.At;var acc=self.Acc;var bits=self.Bits;
         const stop=out.Len()-self.Tail;
         while(p<n){
-            var matchLen:int32=0;var dist:int32=0;var slot=0;
+            var matchLen:int32=0;var dist:int32=0;var slot=0;var literal=0;
+            if(fast&&p<=n-16){
+                const x=Simd.Lane(Simd.Load(data,p),0) as uint32;
+                literal=(x%256) as int32;
+                slot=(literal*63001+((x/256%256) as int32)*251+((x/65536%256) as int32))%65536;
+            }else{
+                if(fast){literal=data[p] as int32;}
+                if(p<=n-3){slot=Hash(data,p);}
+            }
             if(p<=n-3){
-                if(fast){slot=PackedHash(data,p,n);}else{slot=Hash(data,p);}
                 var prior=0;
                 if(fast){prior=slots.Get(slot)-base-1;}
                 else{prior=(Binary.read_le(heads,slot*4,4) as int32)-base-1;}
@@ -102,6 +102,19 @@ class BitWriter{
                     // Source comparison verifies hash collisions and permits
                     // overlapping matches against already-known source bytes.
                     if(fast){
+                        // Transparent gutters and flat Sub-filter tails
+                        // tend to have long runs with distance one. Check
+                        // whole zero groups, then locate the exact end
+                        // with the normal vector and byte comparisons.
+                        if(p-prior==1&&limit>=64&&literal==0&&data[prior]==0){
+                            while(matchLen+64<=limit){
+                                const pos=p+matchLen;
+                                const a=Simd.BitOrInt32(Simd.Load(data,pos),Simd.Load(data,pos+16));
+                                const b=Simd.BitOrInt32(Simd.Load(data,pos+32),Simd.Load(data,pos+48));
+                                if(Simd.MaskBits(Simd.BitOrInt32(a,b))!=0){break;}
+                                matchLen+=64;
+                            }
+                        }
                         while(matchLen+16<=limit){
                             const diff=Simd.Sub(Simd.Load(data,prior+matchLen),Simd.Load(data,p+matchLen));
                             const mask=Simd.MaskBits(diff);
@@ -130,7 +143,7 @@ class BitWriter{
                 }else{
                     // Each literal uses three bytes. Symbols through
                     // 285 occupy the table, so 255 admits a full load.
-                    const info=Simd.Lane(Simd.Load(codes,(data[p] as int32)*3),0) as uint32;
+                    const info=Simd.Lane(Simd.Load(codes,literal*3),0) as uint32;
                     acc+=((info%65536) as int32)*(tokens[bits] as int32);
                     bits+=(info/65536%256) as int32;
                 }
@@ -154,7 +167,23 @@ class BitWriter{
                 if(step==1){if(p<=n-3){slots.Set(slot,base+p+1);}}
                 else{
                     var begin=p;if(step>4){begin=p+step-4;}
-                    for i in begin..p+step{if(i<=n-3){slots.Set(PackedHash(data,i,n),base+i+1);}}
+                    if(dist==1&&step>=4&&p+step<=n-2&&data[p+step]==literal&&data[p+step+1]==literal){
+                        // All four starts hash identically. Keep the last.
+                        slots.Set(slot,base+p+step);
+                    }else if(begin<=n-16){
+                        // Last three or four starts overlap. A single load
+                        // gives all six bytes, even for a short match.
+                        const pair=Simd.Load(data,begin);
+                        const x=Simd.Lane(pair,0) as uint32;const y=Simd.Lane(pair,1) as uint32;
+                        const b=x/256%256;const c=x/65536%256;const d=x/16777216;const e=y%256;
+                        const index=base+begin+1;
+                        slots.Set(((x%256*63001+b*251+c)%65536) as int32,index);
+                        slots.Set(((b*63001+c*251+d)%65536) as int32,index+1);
+                        slots.Set(((c*63001+d*251+e)%65536) as int32,index+2);
+                        if(step>3){slots.Set(((d*63001+e*251+y/256%256)%65536) as int32,index+3);}
+                    }else{
+                        for i in begin..p+step{if(i<=n-3){slots.Set(Hash(data,i),base+i+1);}}
+                    }
                 }
             }else{
                 var begin=p;if(self.Fast&&step>4){begin=p+step-4;}
@@ -173,12 +202,20 @@ class BitWriter{
         Binary.write_be(self.Out,self.At,4,Checksum.adler32(data));self.At+=4;
         return new Encoded{Ok:true,Error:"",Data:self.Out.Slice(0,self.At),Work:work};
     }
-    fn Row(data:bytes,final:bool,work:int64)->Encoded{
+    fn Row(data:bytes,final:bool,work:int64,header:int32)->Encoded{
         if(!self.Body(data,final)){return Bad("OutputLimit");}
         // Nonfinal rows use an EMPTY nonfinal stored block only to align the
         // stream. No pixel data is encoded as stored; all rows are fixed.
         if(!final){if(!self.Put(0,3)||!self.Pad()||self.At>self.Out.Len()-4){return Bad("OutputLimit");}self.Out[self.At]=0;self.Out[self.At+1]=0;self.Out[self.At+2]=255;self.Out[self.At+3]=255;self.At+=4;}
         else if(!self.Pad()){return Bad("OutputLimit");}
+        if(header!=0){
+            // Leave zero space around the detached raw block so the PNG
+            // writer can seal it in place without duplicating the payload.
+            var suffix=4;if(final){suffix=8;}
+            const frame=Bytes.New(header+self.At+suffix);
+            if(!Binary.copy(frame,header,self.Out,0,self.At)){return Bad("OutputLimit");}
+            return new Encoded{Ok:true,Error:"",Data:frame,Work:work};
+        }
         return new Encoded{Ok:true,Error:"",Data:self.Out.Slice(0,self.At),Work:work};
     }
 }
@@ -211,12 +248,18 @@ pub fn EncodeFixedRowBlock(data:bytes,final:bool,maxOutputBytes:int32,maxWork:in
 pub class RowEncoder{
     private Out:bytes;private Codes:bytes;private Heads:bytes;private Base:int32;private Tokens:bytes;private Slots:List<int32>;
     pub fn Encode(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64)->Encoded{
-        return self.Write(data,final,maxOutputBytes,maxWork,false);
+        return self.Write(data,final,maxOutputBytes,maxWork,false,0);
     }
     pub fn EncodeAtlas(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64)->Encoded{
-        return self.Write(data,final,maxOutputBytes,maxWork,true);
+        return self.Write(data,final,maxOutputBytes,maxWork,true,0);
     }
-    fn Write(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64,fast:bool)->Encoded{
+    // maxOutputBytes bounds the raw block. The atlas owner separately
+    // reserves the 12 framing bytes, zlib prefix and/or final Adler.
+    pub fn EncodeAtlasFrame(data:bytes,first:bool,final:bool,maxOutputBytes:int32,maxWork:int64)->Encoded{
+        var header=8;if(first){header=10;}
+        return self.Write(data,final,maxOutputBytes,maxWork,true,header);
+    }
+    fn Write(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64,fast:bool,header:int32)->Encoded{
         const bound=LargeRowBlockBound(data.Len(),final);const work=WorkBound(data.Len());
         if(bound<0||maxOutputBytes<1||maxOutputBytes>36871||maxWork<1||maxWork>2000000000){return Bad("InvalidLimit");}
         if(work>maxWork){return Bad("WorkLimit");}
@@ -236,7 +279,7 @@ pub class RowEncoder{
         const w=new BitWriter{Out:self.Out,Codes:self.Codes,Heads:self.Heads,At:0,Acc:0,Bits:0,
             Tail:self.Out.Len()-capacity+tail,Base:self.Base,Fast:fast,Tokens:self.Tokens,Slots:self.Slots};
         self.Base+=data.Len();
-        return w.Row(data,final,work);
+        return w.Row(data,final,work,header);
     }
 }
 pub fn NewRowEncoder()->RowEncoder{
