@@ -501,8 +501,11 @@ Treat the report as read-only. It is overwritten on the next borrowed
 update, including on failure. Save needed counts and the replacement
 `Data` reference before the next call. A rejected edit clears the report
 dimensions, row counts and data, leaving the committed PNG unchanged.
-For short bands of wide rows, each growing slot can reserve up to 1,536
-extra bytes within the same 2 MiB active padding budget.
+On pages at least 1,024 pixels wide, short IDAT chunks of at least 1/128
+of the RGBA stride can use a 2 KiB slot from the first encode. This lets
+a displaced row accept a different band on the next edit. Other growing
+slots in short bands can reserve up to 1,536 extra bytes. All active
+padding shares the same 2 MiB page budget.
 
 Use one `Image.NewPngAtlasReader()` per live atlas page. Call
 `reader.Decode(png,maxPixels,maxInputBytes,maxWork)` with the complete

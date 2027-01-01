@@ -326,3 +326,31 @@ fn CheckOwner(owner:Image.PngAtlas,png:bytes){
     Assert(initial.Ok&&initial.EncodedRows==h&&initial.Data!=wire);
     Assert(saved.Ok&&saved.EncodedRows==0&&saved.Data.Len()==0);
 }
+
+@Test fn MovingWideBandsReuseSparseSlotsAcrossBinBoundaries(){
+    const w=1024;const h=9;const stride=w*4;
+    const raw=Bytes.New(h*stride);const mask=Bytes.New(h);
+    const spare=Bytes.New(65536);var seed:int64=365;
+    for y in 0..h{
+        for i in 0..400{
+            seed=seed*48271%2147483647;raw[y*stride+i]=(seed%256) as int32;
+        }
+    }
+    const page=Image.NewPngAtlasRgba8(w,h,w*h,65536,16000000000);
+    const first=page.Encode(raw);Assert(first.Ok);CheckOwner(page,first.Data);
+    // Exchange active chunks with staging ordinals, then leave and
+    // re-enter the short-chunk bin. Unused tails must stay private.
+    var pass=0;
+    for y in [1,4,7,1,4,7]{
+        var extent=830+pass*32;if(pass==2){extent=2391;}
+        for i in 0..stride{
+            var v=0;
+            if(i<extent){seed=seed*48271%2147483647;v=(seed%256) as int32;}
+            raw[y*stride+i]=v;
+        }
+        mask[y]=1;page.UpdateBorrowed(raw,mask,spare);mask[y]=0;
+        Assert(page.Report.Ok&&page.Report.EncodedRows==2&&page.Report.Data.Len()==0);
+        Assert(spare.Slice(0,page.EncodedBytes())==page.Snapshot());pass+=1;
+    }
+    Verify(page.Snapshot(),raw,w,h);
+}

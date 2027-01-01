@@ -477,11 +477,17 @@ pub class AtlasPage{
         const capacity=self.Frames[index].Len();
         if(capacity<n||capacity-n>room){
             var extra=0;
-            if(self.Size>0){
+            const stride=self.Plan.RowBytes;
+            // Committed rows become staging slots after a moving edit.
+            // Give sparse painted rows the same first-use bin as the
+            // reader. Keep empty runs and dense baseline chunks exact.
+            if(stride>=4096&&n>=stride/128&&n<2048){
+                extra=2048-n;
+            }else if(self.Size>0){
                 extra=n/8;if(extra>256){extra=256;}
                 if(extra<margin){extra=margin;}
-                if(extra>room){extra=room;}
             }
+            if(extra>room){extra=room;}
             self.Frames[index]=Bytes.New(n+extra);
             self.Allocated+=n+extra-capacity;
         }

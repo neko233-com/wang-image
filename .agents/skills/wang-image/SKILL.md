@@ -392,8 +392,10 @@ immediately, including any replacement buffer. Do not mutate the report.
 The next borrowed update reuses it on both success and failure. Existing
 `UpdateInto` results remain independent. Exercise
 `BorrowedStatusKeepsDetachedResultsAndVerifiedPrefixes` in PngAtlasPatch
-in VM and native modes. Short bands of wide rows may reserve up to
-1,536 bytes on growth under the shared 2 MiB active padding limit.
+and `MovingWideBandsReuseSparseSlotsAcrossBinBoundaries` in VM and
+native modes. Wide rows use the same short-IDAT bins as the reader from
+the first encode. Other growing slots in short bands may reserve up to
+1,536 bytes. Charge all active padding to the shared 2 MiB limit.
 
 ## Explicit flat Radiance RGBE
 
