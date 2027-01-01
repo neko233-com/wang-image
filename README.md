@@ -413,6 +413,21 @@ a complete temporary image. Keep the input separate from the canvas.
 Publish only on an empty error. On failure discard or fully overwrite the
 tile, since a late checksum error may follow provisional writes.
 
+For repeated edits, keep one `Image.NewPngTileReader()` in each worker.
+Call `reader.UpdateInto(data,w,h,destination,offset,stride,changes,maxPixels,maxInputBytes,maxWork)`
+with a separate `h`-byte mask. Success returns an empty string and sets
+each mask byte to 1 if the corresponding RGBA row changed, otherwise 0.
+The reader refuses input bytes equal to either output, including identical
+copies. Keep all three buffers independent and use only private staging
+storage. Repaint after a failed operation before publishing.
+
+The reader reuses bounded scratch for noninterlaced RGBA8 tiles with a
+single IDAT and a single final fixed-Huffman block, up to 262144 pixels and
+1200000 input bytes. It checks the frozen PNG, all filters and checksums
+before painting. Compressed and filtered scratch grow to at most 1200000
+and 1056768 bytes respectively. Other PNG layouts and tight work budgets
+use the ordinary bounded update route, which may allocate temporary pixels.
+
 #### Update only changed scanlines
 
 Keep one `Image.PngAtlas` per editable page with a single writer.

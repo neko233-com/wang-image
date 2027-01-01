@@ -1,0 +1,86 @@
+import "../src/Image.wang" as Image;
+import "../src/PngCodec.wang" as Codec;
+import "../src/DeflateEncode.wang" as Codes;
+
+fn Frame(z:bytes,w:int32,h:int32)->bytes{
+    return Codec.BuildFramePng(z,0,z.Len(),w,h,z.Len(),0);
+}
+fn Block(filtered:bytes)->bytes{
+    const block=Codes.EncodeZlibFixed(filtered,65536,Codes.WorkBound(filtered.Len()));
+    Assert(block.Ok);AssertEq(block.Data[2]%8,3);return block.Data;
+}
+fn Compare(reader:Image.PngTileReader,png:bytes,w:int32,h:int32,work:int64){
+    const stock=Image.DecodePngRgba8(png,w*h,png.Len(),2000000000);Assert(stock.Ok);
+    const row=4*w;const step=row+7;const start=step+3;
+    const dst=Bytes.New(start+h*step);const mask=Bytes.New(h);
+    for i in 0..dst.Len(){dst[i]=221;}
+    for y in 0..h{dst[start+y*step]=((stock.Data[y*row] as int32)+1)%256;}
+    AssertEq(reader.UpdateInto(png,w,h,dst,start,step,mask,w*h,png.Len(),work),"");
+    for i in 0..start{AssertEq(dst[i],221);}
+    for y in 0..h{
+        AssertEq(mask[y],1);const p=start+y*step;
+        AssertEq(dst.Slice(p,p+row),stock.Data.Slice(y*row,y*row+row));
+        for i in row..step{AssertEq(dst[p+i],221);}
+    }
+    const old=dst.Slice(0,dst.Len());
+    dst[start+row-1]=((dst[start+row-1] as int32)+1)%256;
+    AssertEq(reader.UpdateInto(png,w,h,dst,start,step,mask,w*h,png.Len(),work),"");
+    AssertEq(dst,old);AssertEq(mask[0],1);
+    for y in 1..h{AssertEq(mask[y],0);}
+    AssertEq(reader.UpdateInto(png,w,h,dst,start,step,mask,w*h,png.Len(),work),"");
+    AssertEq(mask,Bytes.New(h));AssertEq(dst,old);
+}
+@Test fn ReaderReusesAcrossSizesAndFilters(){
+    const reader=Image.NewPngTileReader();
+    for w in [1,67,3,5,4]{
+        const size=4*w+1;const filtered=Bytes.New(5*size);
+        for y in 0..5{
+            filtered[y*size]=y;
+            for x in 1..size{filtered[y*size+x]=(x*37+53)%256;}
+        }
+        // Same residuals on all rows exercise cross-scanline matches.
+        filtered[4]=0;Compare(reader,Frame(Block(filtered),w,5),w,5,16000000000);
+    }
+}
+fn Reject(reader:Image.PngTileReader,png:bytes){
+    const dst=Bytes.New(47);const mask=Crypto.HexDecodeBytes("010101");
+    const stock=Image.DecodePngRgba8(png,9,1024,2000000000);Assert(!stock.Ok);
+    Assert(reader.UpdateInto(png,3,3,dst,1,14,mask,9,1024,16000000000)!="");
+    AssertEq(dst,Bytes.New(47));AssertEq(mask,Crypto.HexDecodeBytes("010101"));
+}
+@Test fn DamagedFramesNeverExposePartialFixedBlock(){
+    const reader=Image.NewPngTileReader();
+    const filtered=Bytes.New(39);filtered[2]=191;filtered[35]=200;
+    const z=Block(filtered);const good=Frame(z,3,3);const n=good.Len();
+    for at in [0,29,40,44,n-16,n-2]{
+        const bad=good.Slice(0,n);bad[at]=((bad[at] as int32)+1)%256;
+        Reject(reader,bad);
+    }
+    // Valid chunk CRCs with a bad Adler, invalid final row filter or
+    // a zlib stream producing too many or too few bytes.
+    z[z.Len()-1]=((z[z.Len()-1] as int32)+1)%256;
+    Reject(reader,Frame(z,3,3));
+    filtered[26]=5;Reject(reader,Frame(Block(filtered),3,3));
+    Reject(reader,Frame(Block(Bytes.New(38)),3,3));
+    Reject(reader,Frame(Block(Bytes.New(40)),3,3));
+    Reject(reader,good.Slice(0,n-1));
+    Compare(reader,good,3,3,16000000000);
+}
+@Test fn OtherLayoutsBudgetsAndAliases(){
+    const reader=Image.NewPngTileReader();const raw=Bytes.New(36);raw[24]=177;
+    const fixed=Image.EncodePngCompressedRgba8(raw,3,3,9,1024,2000000000);
+    const rows=Image.EncodePngLargeCompressedRgba8(raw,3,3,9,1024,16000000000);
+    const stored=Image.EncodePngRgba8(raw,3,3,9,1024);Assert(fixed.Ok&&rows.Ok&&stored.Ok);
+    Compare(reader,stored.Data,3,3,16000000000);Compare(reader,rows.Data,3,3,16000000000);
+    const png=fixed.Data;Compare(reader,png,3,3,32768);
+    const dst=Bytes.New(36);const mask=Bytes.New(3);
+    Assert(reader.UpdateInto(png,3,3,dst,0,12,mask,9,png.Len()-1,16000000000)!="");
+    Assert(reader.UpdateInto(png,3,3,dst,0,12,mask,8,1024,16000000000)!="");
+    Assert(reader.UpdateInto(png,3,3,dst,0,12,mask,9,1024,0)!="");
+    Assert(reader.UpdateInto(png,3,3,dst,0,12,mask,9,1024,16000000001)!="");
+    Assert(reader.UpdateInto(png,3,3,dst,0,2147483647,mask,9,1024,16000000000)!="");
+    Assert(reader.UpdateInto(png,3,3,dst,2147483647,12,mask,9,1024,16000000000)!="");
+    Assert(reader.UpdateInto(png,3,3,dst,0,12,b"",9,1024,16000000000)!="");
+    AssertEq(reader.UpdateInto(png,3,3,png,0,12,mask,9,1024,16000000000),"OutputAlias");
+    AssertEq(mask,Bytes.New(3));AssertEq(dst,Bytes.New(36));
+}

@@ -320,6 +320,14 @@ Every successful call sets one byte per row, including hidden RGB changes.
 A late failure invalidates both the rectangle and the mask. Repaint them
 before publication. Test both row and fallback inputs with PngLargeInto.
 
+For rapid edits of ordinary fixed-block PNG tiles, reuse one owner-local
+`Image.NewPngTileReader()`. Its `UpdateInto` takes the same ordered arguments
+as `Image.UpdatePngLargeRgba8Into`. Keep PNG, destination and mask separate.
+The scratch path handles one final fixed block, one IDAT, RGBA8, at most
+262144 pixels and 1200000 input bytes. Other layouts and tight budgets
+use the existing bounded route. Run PngTileReader.test.wang for malformed
+blocks, changing dimensions, all five predictors, work limits and aliasing.
+
 For frequent writes, use `Image.NewPngAtlasRgba8(...)`, then `Encode` once
 and `UpdateInto(rgba,dirtyRows,spare)`. Pass independent inactive storage
 of at most 32 MiB. A nonempty buffer identical to either input is refused.

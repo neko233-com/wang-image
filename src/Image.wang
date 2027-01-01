@@ -210,6 +210,16 @@ pub fn UpdatePngLargeRgba8Into(data:bytes,width:int32,height:int32,destination:b
     return PngLargeRead.DecodeInto(data,width,height,destination,offset,stride,changes,maxPixels,maxInputBytes,maxWork);
 }
 
+// Reuse one reader across successive edits to small private tiles.
+pub class PngTileReader{
+    private Scratch:PngLargeRead.TileReader;
+    pub fn UpdateInto(data:bytes,width:int32,height:int32,destination:bytes,offset:int32,stride:int32,
+                      changes:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
+        return self.Scratch.UpdateInto(data,width,height,destination,offset,stride,changes,maxPixels,maxInputBytes,maxWork);
+    }
+}
+pub fn NewPngTileReader()->PngTileReader{return new PngTileReader{Scratch:PngLargeRead.NewTileReader()};}
+
 // Empty string means every straight RGBA8 byte and the geometry matched.
 pub fn VerifyPngLargeRgba8(data:bytes,expected:bytes,width:int32,height:int32,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
     return PngLargeRead.Verify(data,expected,width,height,maxPixels,maxInputBytes,maxWork);

@@ -51,11 +51,17 @@ class Reader {
     // this scan and read from the caller's window, never from a copy of
     // the IDAT. Both the shape check and the full pass use this path.
     fn Row(z:bytes,last:bool,emit:bool)->bool{
+        return self.Block(z,last,emit,self.Raw.Len());
+    }
+    // A conventional single block can contain all filtered rows. Bound
+    // both the literal and match paths by the current extent, not capacity.
+    fn Block(z:bytes,last:bool,emit:bool,size:int32)->bool{
+        if(size<1||size>self.Raw.Len()){return false;}
         var kind=2;if(last){kind=3;}
         var pos=self.Pos;const end=self.End;
         if(pos>=end||z[pos]%8!=kind){return false;}
         var acc=(z[pos] as int32)/8;var bits=5;pos+=1;
-        const raw=self.Raw;var at=0;const size=raw.Len();
+        const raw=self.Raw;var at=0;
         const pow=self.Pow;const fixed=self.Fixed;const widths=self.Width;
         const lengths=self.Lengths;const steps=self.Steps;const distances=self.Distances;
         while(at<size){
@@ -177,10 +183,13 @@ class Pixels {
     // The first source row has no predictor above it, even when the tile
     // starts in the middle of a larger, already populated atlas.
     fn RestoreRow(raw:bytes,offset:int32,stride:int32,y:int32,changes:bytes)->bool{
+        return self.RestoreTo(raw,offset,stride,y,changes,self.Output,self.Rgba.Len());
+    }
+    fn RestoreTo(raw:bytes,offset:int32,stride:int32,y:int32,changes:bytes,output:bytes,row:int32)->bool{
         const first=y==0;
-        const filter=raw[0] as int32;const row=self.Rgba.Len();
+        const filter=raw[0] as int32;
         const verify=self.Expected.Len()>0;
-        var prior=self.Output;if(verify){prior=self.Expected;}
+        var prior=output;if(verify){prior=self.Expected;}
         if(filter==0||(filter==2&&first)){
             if(!Binary.copy(self.Rgba,0,raw,1,row)){return false;}
         }else if(filter==1){
@@ -235,10 +244,10 @@ class Pixels {
             return Binary.copy(self.Compare,0,self.Expected,offset,row)&&self.Compare==self.Rgba;
         }
         if(changes.Len()>0){
-            if(SameRow(self.Output,offset,self.Rgba,0,row)){Binary.write_be(changes,y,1,0);return true;}
+            if(SameRow(output,offset,self.Rgba,0,row)){Binary.write_be(changes,y,1,0);return true;}
             Binary.write_be(changes,y,1,1);
         }
-        return Binary.copy(self.Output,offset,self.Rgba,0,row);
+        return Binary.copy(output,offset,self.Rgba,0,row);
     }
 }
 
@@ -408,6 +417,82 @@ pub fn Verify(data:bytes,expected:bytes,w:int32,h:int32,maxPixels:int64,maxInput
     if(w<1||w>8192||h<1||h>8192||w*h*4!=expected.Len()){return "InvalidRgbaExtent";}
     const result=Read(data,maxPixels,maxInputBytes,maxWork,expected,w,h,b"",0,0,b"");
     return result.Error.AsBytes().AsString();
+}
+
+// One owner reuses the compressed snapshot and the complete filtered
+// block. A DEFLATE match may span rows. Neither caller buffer is retained.
+fn Capacity(need:int32,limit:int32)->int32{
+    var n=256;
+    while(n<need){n*=2;}
+    if(n>limit){return limit;}
+    return n;
+}
+pub class TileReader{
+    private Input:Reader;private Scan:Pixels;private Wire:bytes;private Line:bytes;
+    private Crc:Sums.Rows;private Sum:Checksum.Adler32;
+    fn Prepare(data:bytes,w:int32,h:int32,row:int32,filtered:int32)->bool{
+        const n=data.Len();
+        if(self.Wire.Len()<n){self.Wire=Bytes.New(Capacity(n,1200000));}
+        const z=self.Wire;
+        // Validate the frozen bytes. Exact signature, RGBA8 IHDR, one
+        // complete IDAT with a final fixed block, and canonical IEND.
+        if(!Binary.copy(z,0,data,0,n)||Binary.read_be(z,0,4)!=0x89504e47||
+           Binary.read_be(z,4,4)!=0x0d0a1a0a||Binary.read_be(z,8,4)!=13||
+           Binary.read_be(z,12,4)!=0x49484452||Binary.read_be(z,16,4)!=w||Binary.read_be(z,20,4)!=h||
+           Binary.read_be(z,24,4)!=0x08060000||z[28]!=0||self.Crc.Window(z,12,17)!=Binary.read_be(z,29,4)||
+           Binary.read_be(z,33,4)!=n-57||Binary.read_be(z,37,4)!=0x49444154||
+           z[41]!=120||z[42]!=1||z[43]%8!=3||self.Crc.Window(z,37,n-53)!=Binary.read_be(z,n-16,4)||
+           Binary.read_be(z,n-12,4)!=0||Binary.read_be(z,n-8,4)!=0x49454e44||
+           Binary.read_be(z,n-4,4)!=0xae426082){return false;}
+        const input=self.Input;
+        if(input.Raw.Len()<filtered){input.Raw=Bytes.New(Capacity(filtered,1056768));}
+        input.Pos=43;input.End=n-20;
+        if(!input.Block(z,true,true,filtered)){return false;}
+        self.Sum.reset();
+        if(!self.Sum.write_window(input.Raw,0,filtered)||self.Sum.sum()!=Binary.read_be(z,n-20,4)){return false;}
+        for y in 0..h{if(input.Raw[y*(row+1)]>4){return false;}}
+        return true;
+    }
+    pub fn UpdateInto(data:bytes,w:int32,h:int32,destination:bytes,offset:int32,stride:int32,changes:bytes,
+                      maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
+        if(h<1||changes.Len()!=h){return "InvalidRowMask";}
+        if(w<1||w>8192||h>8192||w*h>maxPixels){return "PixelLimit";}
+        const row=w*4;const n=data.Len();
+        if(destination.Len()>268435456||offset<0||stride<row||offset>destination.Len()-row||
+           h-1>(destination.Len()-offset-row)/stride){return "InvalidRgbaExtent";}
+        if(n>33554432||n>maxInputBytes||maxInputBytes>33554432||maxPixels>67108864||
+           maxWork<0||maxWork>16000000000){
+            return DecodeInto(data,w,h,destination,offset,stride,changes,maxPixels,maxInputBytes,maxWork);
+        }
+        // Equality is conservative for distinct buffers with equal bytes.
+        // A valid destination is always larger than its height-byte mask.
+        if(data==destination||data==changes){return "OutputAlias";}
+        const filtered=(row+1)*h;
+        const attempt=65536+(n as int64)*96+(filtered as int64)*20;
+        // Only speculate when there is room for a complete second pass.
+        // Other layouts retain the existing row and stock decoder paths.
+        var work=maxWork;
+        if(w*h<=262144&&n>=65&&n<=1200000&&maxWork>=2*attempt+(row as int64)*h*3&&
+           data[41]==120&&data[42]==1&&data[43]%8==3&&Binary.read_be(data,33,4)==n-57&&
+           Binary.read_be(data,37,4)==0x49444154){
+            if(self.Prepare(data,w,h,row,filtered)){
+                for y in 0..h{
+                    if(!Binary.copy(self.Line,0,self.Input.Raw,y*(row+1),row+1)||
+                       !self.Scan.RestoreTo(self.Line,offset+y*stride,stride,y,changes,destination,row)){
+                        return "InvalidRgbaExtent";
+                    }
+                }
+                return "";
+            }
+            work-=attempt;
+        }
+        return DecodeInto(data,w,h,destination,offset,stride,changes,maxPixels,maxInputBytes,work);
+    }
+}
+pub fn NewTileReader()->TileReader{
+    const scan=new Pixels{Rgba:Bytes.New(32768),Expected:b"",Output:b"",Compare:b""};
+    return new TileReader{Input:NewReader(0),Scan:scan,Wire:b"",Line:Bytes.New(32769),
+        Crc:Sums.New(),Sum:Checksum.new_adler32()};
 }
 
 // An atlas owns these IDATs. Validate newly encoded scanlines with the
