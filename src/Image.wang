@@ -291,6 +291,12 @@ pub class PngAtlas{
     private Page:PngRows.AtlasPage;
     pub fn Encode(rgba:bytes)->PngRows.AtlasResult{return self.Page.Encode(rgba);}
     pub fn Update(rgba:bytes,dirtyRows:bytes)->PngRows.AtlasResult{return self.Page.Update(rgba,dirtyRows);}
+    // Only pass inactive storage. On success use the original output if
+    // Data is empty, otherwise keep the replacement buffer in Data.
+    // Only the first EncodedBytes() bytes are part of the PNG.
+    pub fn UpdateInto(rgba:bytes,dirtyRows:bytes,output:bytes)->PngRows.AtlasResult{
+        return self.Page.UpdateInto(rgba,dirtyRows,output);
+    }
     pub fn Snapshot()->bytes{return self.Page.Snapshot();}
     pub fn EncodedBytes()->int32{return self.Page.EncodedBytes();}
 }

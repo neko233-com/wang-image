@@ -144,3 +144,52 @@ fn CheckOwner(owner:Image.PngAtlas,png:bytes){
     Assert(owner.Update(raw,edit).Data==initial.Data);
     Assert(owner.Encode(raw).Data==initial.Data);
 }
+
+@Test fn InactiveAtlasStorageAndExactLength(){
+    const w=33;const h=5;const row=w*4;
+    const raw=Fill(w,h);const edit=Bytes.New(h);edit[1]=1;
+    const page=Image.NewPngAtlasRgba8(w,h,w*h,2048,16000000000);
+    const spare=Bytes.New(2048);spare[2047]=213;
+    AssertEq(page.UpdateInto(raw,edit,spare).Error,"NoBaseline");
+    const first=page.Encode(raw);Assert(first.Ok&&first.Data.Len()==page.EncodedBytes());
+    const baseline=first.Data.Slice(0,first.Data.Len());
+    AssertEq(page.UpdateInto(raw,edit,raw).Error,"OutputAlias");
+    AssertEq(page.UpdateInto(raw,edit,edit).Error,"OutputAlias");
+    Assert(page.Snapshot()==baseline);
+    raw[row+5]=83;
+    const result=page.UpdateInto(raw,edit,spare);
+    Assert(result.Ok&&result.Data.Len()==0&&result.EncodedRows==2);
+    const n=page.EncodedBytes();
+    Assert(n>57&&n<2048&&spare[2047]==213);
+    const changed=spare.Slice(0,n);
+    Assert(changed!=baseline&&page.Snapshot()==changed&&first.Data==baseline);
+    Verify(changed,raw,w,h);
+    spare[0]=0;
+    Assert(page.Snapshot()==changed);
+    const noOp=page.UpdateInto(raw,Bytes.New(h),spare);
+    Assert(noOp.Ok&&noOp.EncodedRows==0&&noOp.Data.Len()==0&&spare.Slice(0,n)==changed);
+    const before=spare.Slice(0,spare.Len());
+    raw[0]=14;
+    AssertEq(page.UpdateInto(raw,edit,spare).Error,"StaleBorder");
+    Assert(page.Snapshot()==changed&&spare==before);
+}
+@Test fn NewAtlasStorageGrowsWithinTheOutputBudget(){
+    const w=35;const h=5;const raw=Fill(w,h);const edit=Bytes.New(h);edit[0]=1;
+    const page=Image.NewPngAtlasRgba8(w,h,w*h,2048,16000000000);
+    Assert(page.Encode(raw).Ok);raw[3]=79;
+    const small=Crypto.HexDecodeBytes("112233");
+    const first=page.UpdateInto(raw,edit,small);const n=page.EncodedBytes();
+    Assert(first.Ok&&first.Data.Len()>n&&first.Data.Len()<=2048);
+    AssertEq(Crypto.HexEncode(small),"112233");
+    Verify(first.Data.Slice(0,n),raw,w,h);
+    raw[3]=88;
+    const next=page.UpdateInto(raw,edit,first.Data);
+    Assert(next.Ok&&next.Data.Len()==0);
+    const expected=first.Data.Slice(0,page.EncodedBytes());
+    Verify(expected,raw,w,h);
+    const regular=page.Update(raw,edit);
+    Assert(regular.Ok&&regular.Data==expected&&page.Snapshot()==expected);
+    const fresh=page.UpdateInto(raw,edit,b"");
+    Assert(fresh.Ok&&fresh.Data.Len()>=page.EncodedBytes());
+    Assert(fresh.Data.Slice(0,page.EncodedBytes())==expected);
+}

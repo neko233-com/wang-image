@@ -452,6 +452,17 @@ storage, fixed codes, checksum tables and verification rows. Match history
 still resets every scanline, including after rejected patches. Allow for
 the output, pending changes and caller's canvas separately.
 
+For repeated publication, call `page.UpdateInto(rgba,rows,spare)` with
+inactive storage of at most 32 MiB. Do not pass the live page or either
+input. The writer conservatively rejects nonempty storage with the same
+contents as an input. Check `Ok` first. On success, empty `Data` means the
+writer filled the prefix of `spare`. Otherwise use the replacement in
+`Data`. A new allocation can reserve up to 256 KiB for later edits within
+the page's output limit. Only the first `page.EncodedBytes()` bytes are
+the PNG. Never hash or publish the unused suffix. Separate the active and
+staging buffers until the consumer accepts the update. `Encode`, `Update`
+and `Snapshot` still return exact-length detached bytes.
+
 Use one `Image.NewPngAtlasReader()` per live atlas page. Call
 `reader.Decode(png,maxPixels,maxInputBytes,maxWork)` with the complete
 file and the same limits as `DecodePngLargeRgba8`. The reader can reuse

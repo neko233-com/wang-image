@@ -319,3 +319,11 @@ mask to `Image.UpdatePngLargeRgba8Into(data,width,height,destination,offset,stri
 Every successful call sets one byte per row, including hidden RGB changes.
 A late failure invalidates both the rectangle and the mask. Repaint them
 before publication. Test both row and fallback inputs with PngLargeInto.
+
+For frequent writes, use `Image.NewPngAtlasRgba8(...)`, then `Encode` once
+and `UpdateInto(rgba,dirtyRows,spare)`. Pass independent inactive storage
+of at most 32 MiB. A nonempty buffer identical to either input is refused.
+On success, use the supplied buffer for empty Data and the new Data
+otherwise. Read only the prefix of length `page.EncodedBytes()`. Keep live
+storage independent through validation and handoff. Exercise PngAtlasPatch
+for exact snapshots, stale edges, aliases, no-op masks, growth and retries.
