@@ -1,7 +1,8 @@
 # wang-image agent guidance
 
 - Load [the repository skill](.agents/skills/wang-image/SKILL.md) before changing or consuming this library. It contains exact API routing, known bounds, source pin and targeted validation.
-- Follow Wang canonical `const` / `var`, `@Test`, PascalCase names and exact import paths using exact Wang 1.0.11 (`v1.0.11`) declared in `wang-toolchain.toml`; do not use legacy syntax or an older compiler.
+- Follow Wang canonical `const` / `var`, `@Test`, PascalCase names and exact import paths using exact Wang 1.1.0 (`v1.1.0`) declared in `wang-toolchain.toml`; do not use legacy syntax or an older compiler.
+- Keep `ByteCodec` pinned to `090522f96fb8807257cd5109c7f921a60283caba` in `wang.lock`; never silently update the mutable main selector. The [scoped Linux x64 stock CWANG=0 witness](https://github.com/neko233-com/wang-image/actions/runs/53209637719) qualified genuine public HTTPS installation of that dependency, frozen offline root strict ownership and one synthetic PNG metadata/bad-CRC case in Source/WBC/native. It did not install Wang Image as a third-party package, enforce the declaration in the compiler, or qualify other targets or real images.
 - Prefer affected checks on genuinely free standard public hosted runners; avoid routine user-machine builds/tests. Reuse verified exact dependency caches where available. Keep logs and temporary/generated build data out of commits. Do not assume authority to contact an external service or push unrelated files.
 - Update the skill when public APIs, failure semantics, dependencies, or verification commands change.
 

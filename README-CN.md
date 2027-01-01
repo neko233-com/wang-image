@@ -3,7 +3,9 @@
 [English](README.md) | 简体中文
 
 有界 Wang 原生图像编解码与 RGBA8 变换；各格式支持范围明确，外部编解码器仅维护者验证使用。
-本包要求 Wang 1.0.11（`v1.0.11`），见 `wang-toolchain.toml`。
+当前源码要求 Wang 1.1.0（`v1.1.0`），见 `wang-toolchain.toml`。ByteCodec 锁定至 `090522f96fb8807257cd5109c7f921a60283caba`，请勿静默更新可变的 main 分支选择器。
+
+当前限定验收（[运行 53209637719](https://github.com/neko233-com/wang-image/actions/runs/53209637719)）：官方 Wang 1.1.0 Linux x64，`CWANG=0`；通过真实公开 HTTPS 安装精确锁定的 ByteCodec 依赖，禁用 Git 传输后完成离线包根严格检查（40 模块、842 函数、116 结构体），并在 Source/WBC/native 三种模式通过一项 33 字节合成 PNG IHDR 元数据与错误 CRC 用例（3/3）。本次未验真实像素解码、第三方安装 Wang Image、编译器原生版本声明强制或其他平台；下文历史版本证据与原发布标签保持不变。
 
 ## API
 

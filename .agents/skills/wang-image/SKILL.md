@@ -9,11 +9,13 @@ description: "Use bounded Wang-native image codecs, scoped animation cursors and
 Use the exact package API, not a guessed standard-library equivalent.
 
 - Package: `wang-image`, manifest version `0.33.0`, entry `src/Image.wang`.
-- Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag). Require exact Wang 1.0.11 (`v1.0.11`) from `wang-toolchain.toml`.
+- Historical catalog source revision: `07719586acd052d1c065fc375c3d4a925bd1fd85` (not the current JPEG checkpoint or a release tag).
+- Current qualified metadata baseline: `3230b5fba3cbff02dec7b1a145e11cb46bd2ea85`. Require exact Wang 1.1.0 (`v1.1.0`) from `wang-toolchain.toml`; earlier compiler receipts below are historical.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
-- Declared dependency aliases: ByteCodec. Preserve a checked lock and the configured shared cache.
+- Declared dependency alias: ByteCodec, exact locked commit `090522f96fb8807257cd5109c7f921a60283caba` on the canonical public repository. Preserve `wang.lock` and the configured shared cache; do not update a mutable branch or substitute a local path for installed evidence.
+- Actual [dependency alignment witness](https://github.com/neko233-com/wang-image/actions/runs/53209637719): official Linux x64 Wang 1.1.0, stock `CWANG=0`, one canonical public HTTPS ByteCodec install at the locked commit and frozen offline package-root check (40 modules, 842 functions, 116 structs) plus one new 33-byte PNG IHDR metadata/bad-CRC case in Source/WBC/native (3/3). All failed/skipped/unsupported counts zero; scratch removed. This is not third-party Wang Image installation, compiler-native declaration enforcement, other-platform qualification, or actual image/pixel decoding.
 - Read `wang.toml`, `src/Image.wang`, and `README.md` before implementing a consumer; exact signatures and limitations live there. Relative imports are case-sensitive.
-- For a new consumer, the immutable-tag descriptor for this release, after qualification, is `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.11.0" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import WangImage;`. Do not silently update an existing lock.
+- The historical `WangImage = { git = "https://github.com/neko233-com/wang-image", tag = "v0.11.0" }` descriptor selects that old release only, not the current 0.33.0 metadata baseline. For new consumers, select the intended reviewed source or immutable release and verify the exact resolved commit and lock before use. Current baseline does not yet have a separately qualified immutable Image tag/installed third-party consumer. Import with `import WangImage;`. Do not silently update an existing lock.
 
 ## Choose the API
 

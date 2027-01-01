@@ -3,7 +3,9 @@
 English | [简体中文](README-CN.md)
 
 Bounded Wang-native image codecs and RGBA8 transforms. Source scope is explicit for each format; external codecs are maintainer-only verification tools.
-Requires exact Wang 1.0.11 (`v1.0.11`), declared in `wang-toolchain.toml`.
+The current source baseline requires exact Wang 1.1.0 (`v1.1.0`), declared in `wang-toolchain.toml`. ByteCodec is locked to `090522f96fb8807257cd5109c7f921a60283caba`; do not silently update the mutable main selector.
+
+Current scoped qualification ([run 53209637719](https://github.com/neko233-com/wang-image/actions/runs/53209637719)): official Wang 1.1.0 Linux x64, stock `CWANG=0`; genuine public HTTPS acquisition of the exact ByteCodec dependency, frozen offline strict package-root check (40 modules, 842 functions, 116 structs), and a new synthetic 33-byte PNG IHDR metadata/bad-CRC test in Source/WBC/native (3/3). No real pixel decoding, third-party Wang Image installation, compiler-native declaration enforcement, or other-target qualification in this witness. Historic versioned evidence below and existing release tags are unchanged.
 
 ## APIs
 
