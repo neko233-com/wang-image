@@ -291,6 +291,11 @@ pub class PngAtlasReader{
     pub fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->PngCodec.PngDecoded{
         return self.History.Decode(data,maxPixels,maxInputBytes,maxWork);
     }
+    // Supply an independent full-size staging canvas. Empty error means
+    // the destination holds all output pixels. The history stays private.
+    pub fn DecodeInto(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,destination:bytes)->string{
+        return self.History.DecodeInto(data,maxPixels,maxInputBytes,maxWork,destination);
+    }
     pub fn DecodedRows()->int32{return self.History.DecodedRows();}
     pub fn ReusedRows()->int32{return self.History.ReusedRows();}
 }

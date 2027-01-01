@@ -285,6 +285,11 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 读取器还保存压缩块和原始行，8192 方页另需 256 MiB 缓存像素，
 更新过程还需暂存变更。换页时释放读取器，单次读取可用无状态接口。
 
+连续刷新时，可以调用 `reader.DecodeInto(png,maxPixels,maxInputBytes,maxWork,destination)`。
+传入独立的暂存区，长度须等于 `4 * 宽 * 高`。返回空字符串才表示整页解码成功。
+提交前始终保留当前显示帧。读取器复用两组压缩行缓冲，在已验证的像素之外最多保留
+16 MiB 备用像素行。其他 PNG 布局仍会完整解码，复制到暂存区的开销也计入工作量。
+
 需要验证 4096 方页时，运行 `CWANG=0 wang build tests/PngLargeProbe.wang -o build/page-check`
 和 `CWANG=0 PATH=/nonexistent build/page-check/wang-image`。探针在内存中逐字节核对 RGBA。
 上一版 1ad87a7 在 Apple ARM64 上用 Wang 1.1.0 实测 4096 方页和 32 MiB 编码预算的 8192 方页，

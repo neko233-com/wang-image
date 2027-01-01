@@ -56,3 +56,36 @@ fn Verify(reader:Image.PngAtlasReader,png:bytes,raw:bytes,w:int32,h:int32){
     Assert(stock.Ok);Verify(reader,stock.Data,raw,8,2);AssertEq(reader.ReusedRows(),0);
     Verify(reader,Encode(raw,8,2),raw,8,2);AssertEq(reader.ReusedRows(),0);
 }
+@Test fn ReusableBufferMatchesEveryGeneration(){
+    const w=19;const h=14;const n=w*h*4;
+    const base=Bytes.New(n);
+    for i in 0..n{base[i]=(i*103+7)%256;}
+    const next=base.Slice(0,n);next[5*w*4+16]=242;next[5*w*4+19]=0;
+    const first=Encode(base,w,h);const second=Encode(next,w,h);
+    const reader=Image.NewPngAtlasReader();const out=Bytes.New(n);
+    for i in 0..10{
+        var png=first;var expected=base;
+        if(i%2==1){png=second;expected=next;}
+        AssertEq(reader.DecodeInto(png,w*h,png.Len(),16000000000,out),"");
+        AssertEq(out,expected);
+        AssertEq(reader.ReusedRows()+reader.DecodedRows(),h);
+        if(i>0){Assert(reader.ReusedRows()>0);}
+        // Mutating caller storage must not taint private history.
+        out[0]=191;out[n-1]=53;
+    }
+    const saved=out.Slice(0,n);const bad=first.Slice(0,first.Len());
+    bad[bad.Len()-20]=(bad[bad.Len()-20]+1)%256;
+    Assert(reader.DecodeInto(bad,w*h,bad.Len(),16000000000,out)!="");
+    Assert(reader.DecodeInto(first,w*h,first.Len(),16000000000,Bytes.New(n-1))!="");
+    Assert(reader.DecodeInto(first,w*h,first.Len(),16000000000,Bytes.New(n+1))!="");
+    Assert(reader.DecodeInto(first,w*h-1,first.Len(),16000000000,out)!="");
+    Assert(reader.DecodeInto(first,w*h,first.Len()-1,16000000000,out)!="");
+    Assert(reader.DecodeInto(first,w*h,first.Len(),1,out)!="");
+    AssertEq(out,saved);AssertEq(reader.ReusedRows(),0);AssertEq(reader.DecodedRows(),0);
+    AssertEq(reader.DecodeInto(second,w*h,second.Len(),16000000000,out),"");
+    AssertEq(out,next);AssertEq(reader.ReusedRows(),h);
+    const stock=Image.EncodePngRgba8(base,w,h,w*h,4096);Assert(stock.Ok);
+    AssertEq(reader.DecodeInto(stock.Data,w*h,stock.Data.Len(),16000000000,out),"");
+    AssertEq(out,base);AssertEq(reader.ReusedRows(),0);
+    Verify(reader,second,next,w,h);AssertEq(reader.ReusedRows(),0);
+}

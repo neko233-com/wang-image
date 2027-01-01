@@ -286,3 +286,10 @@ complete PNG to `reader.Decode(data,maxPixels,maxInputBytes,maxWork)` and
 check the result before reading row counters. Keep independent pixel and
 encoded history budgets. Exercise PngAtlasRead.test.wang for row reuse,
 predictor changes, rejection, fallback and recovery.
+
+Use `reader.DecodeInto(png,maxPixels,maxInputBytes,maxWork,destination)`
+to reuse an independent staging canvas of exactly 4 × width × height
+bytes. Accept only an empty error. Keep live pixels detached until all
+checks pass. Budget two sets of compressed rows and up to 16 MiB of spare
+pixel rows in addition to verified history. Exercise destination reuse,
+caller mutation, strict size checks and failed updates in PngAtlasRead.

@@ -450,6 +450,16 @@ addition to the detached output. Budget another 256 MiB of cached pixels
 for an 8192 square, plus compressed data and pending rows. Release the
 reader with the page or use the stateless decoder for one-shot reads.
 
+To reuse caller storage, pass a detached staging buffer to
+`reader.DecodeInto(png,maxPixels,maxInputBytes,maxWork,destination)`.
+An empty error string means all `4 * width * height` bytes are ready.
+The destination must have exactly that length. Keep the displayed frame
+separate until the entire candidate passes validation. The reader can
+reuse two sets of compressed row buffers and retains up to 16 MiB of
+spare pixel rows alongside its verified history. Other PNG layouts
+still use the full decoder and charge for copying into the destination.
+Caller changes to either output never become decoder history.
+
 For an optional in-memory 4096² round trip, build `tests/PngLargeProbe.wang`
 with `CWANG=0 wang build tests/PngLargeProbe.wang -o build/page-check`
 and run `CWANG=0 PATH=/nonexistent build/page-check/wang-image`.
