@@ -299,3 +299,9 @@ For transactional updates prepare each page with
 error and final commit validation before `reader.CopyInto(destination)`.
 Any further prepare/decode invalidates the prior result. Verify rejection
 and prior live pixels in the same targeted group.
+
+Use `reader.PreparePrefix(data,used,maxPixels,maxInputBytes,maxWork)`
+for a reusable input buffer up to 32 MiB. Pass the exact verified PNG
+length. Only the valid prefix counts toward the input byte budget. Test
+stale tail exclusion, extra bytes inside the prefix, fallback and recovery
+in PngAtlasRead, plus the shared layout checks in PngLargeRead.

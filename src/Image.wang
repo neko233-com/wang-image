@@ -300,6 +300,11 @@ pub class PngAtlasReader{
     pub fn Prepare(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
         return self.History.Prepare(data,maxPixels,maxInputBytes,maxWork);
     }
+    // The prefix must contain exactly one full PNG. Capacity beyond used
+    // stays outside the image and can hold bytes from previous revisions.
+    pub fn PreparePrefix(data:bytes,used:int32,pixels:int64,limit:int32,work:int64)->string{
+        return self.History.PreparePrefix(data,used,pixels,limit,work);
+    }
     pub fn CopyInto(destination:bytes)->bool{return self.History.CopyInto(destination);}
     pub fn DecodedRows()->int32{return self.History.DecodedRows();}
     pub fn ReusedRows()->int32{return self.History.ReusedRows();}

@@ -111,3 +111,46 @@ fn Verify(reader:Image.PngAtlasReader,png:bytes,raw:bytes,w:int32,h:int32){
     Assert(!r.Decode(initial,1,initial.Len(),16000000000).Ok);
     Assert(!r.CopyInto(live));AssertEq(live,raw);
 }
+@Test fn ReusableInputPrefixIsExactlyOnePng(){
+    const w=17;const h=8;const count=w*h;const raw=Bytes.New(count*4);
+    const buf=Bytes.New(4096);const out=Bytes.New(raw.Len());
+    const reader=Image.NewPngAtlasReader();
+    for i in 0..8{
+        raw[i*4]=(31*i+17)%256;
+        const png=Encode(raw,w,h);const n=png.Len();
+        Assert(Binary.copy(buf,0,png,0,n));buf[n]=83;
+        AssertEq(reader.PreparePrefix(buf,n,count,n,16000000000),"");
+        Assert(reader.CopyInto(out));AssertEq(out,raw);
+        buf[n]=255;buf[buf.Len()-1]=1;
+        AssertEq(reader.PreparePrefix(buf,n,count,n,16000000000),"");
+        AssertEq(reader.ReusedRows(),h);
+        buf[19]=0;Assert(reader.CopyInto(out));AssertEq(out,raw);
+    }
+    const image=Encode(raw,w,h);const n=image.Len();Assert(Binary.copy(buf,0,image,0,n));
+    for bad in [-1,0,23,n-1,n+1,buf.Len()+1]{
+        Assert(reader.PreparePrefix(buf,bad,count,buf.Len()+1,16000000000)!="");
+        Assert(!reader.CopyInto(out));AssertEq(out,raw);
+    }
+    Assert(reader.PreparePrefix(buf,n,count,n-1,16000000000)!="");
+    Assert(reader.PreparePrefix(buf,n,count,33554433,16000000000)!="");
+    Assert(reader.PreparePrefix(buf,n,count-1,n,16000000000)!="");
+    Assert(reader.PreparePrefix(buf,n,count,n,1)!="");
+    Assert(reader.PreparePrefix(buf,n,count,n,16000000001)!="");
+    // The backing tail cannot repair a broken trailer, CRC or chunk.
+    for at in [33,43,n-20,n-16,n-1]{
+        buf[at]=(image[at]+1)%256;
+        Assert(reader.PreparePrefix(buf,n,count,n,16000000000)!="");
+        Assert(!reader.CopyInto(out));buf[at]=image[at] as int32;
+    }
+    AssertEq(reader.PreparePrefix(buf,n,count,n,16000000000),"");
+    AssertEq(reader.ReusedRows(),h);Assert(reader.CopyInto(out));AssertEq(out,raw);
+    // The ordinary PNG decoder must receive just the valid prefix.
+    raw[0]=201;
+    const stock=Image.EncodePngRgba8(raw,w,h,count,4096);Assert(stock.Ok);
+    const size=stock.Data.Len();Assert(Binary.copy(buf,0,stock.Data,0,size));
+    AssertEq(reader.PreparePrefix(buf,size,count,size,16000000000),"");
+    Assert(reader.CopyInto(out));AssertEq(out,raw);
+    Assert(reader.PreparePrefix(buf,size-1,count,size,16000000000)!="");
+    Assert(reader.PreparePrefix(buf,size+1,count,size+1,16000000000)!="");
+    Assert(!reader.CopyInto(out));AssertEq(out,raw);
+}

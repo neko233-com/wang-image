@@ -467,6 +467,15 @@ keeps displayed pixels intact during validation without another staging
 frame. The next prepare or decode attempt invalidates the prior copy
 authorization. The generic fallback retains a full page while prepared.
 
+When reusing an input buffer, call
+`reader.PreparePrefix(data,used,maxPixels,maxInputBytes,maxWork)`.
+Set `used` to the actual file length. The prefix must contain exactly one
+complete PNG and fit the input budget. Buffer capacity may exceed that
+budget up to 32 MiB. Bytes beyond `used` are never part of the image.
+Independent atlas rows read the prefix directly. The ordinary decoder
+copies the prefix when needed and charges for that copy. Check for an
+empty error before publishing with `CopyInto`.
+
 For an optional in-memory 4096² round trip, build `tests/PngLargeProbe.wang`
 with `CWANG=0 wang build tests/PngLargeProbe.wang -o build/page-check`
 and run `CWANG=0 PATH=/nonexistent build/page-check/wang-image`.

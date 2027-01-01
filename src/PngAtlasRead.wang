@@ -48,10 +48,14 @@ pub class Page {
     private Ready:int32;private Whole:bytes;
     pub fn DecodedRows()->int32{return self.Decoded;}
     pub fn ReusedRows()->int32{return self.Reused;}
-    fn Full(data:bytes,pixels:int64,limit:int32,work:int64,destination:bytes)->Codec.PngDecoded{
+    fn Full(data:bytes,n:int32,pixels:int64,limit:int32,work:int64,destination:bytes)->Codec.PngDecoded{
         const copy=destination.Len()+self.Ready;
-        if(work<copy||work>16000000000){return Fail("WorkLimit");}
-        const result=Large.Decode(data,pixels,limit,work-copy);
+        var cost=copy;
+        if(n!=data.Len()){cost+=n;}
+        if(work<cost||work>16000000000){return Fail("WorkLimit");}
+        // Only the ordinary decoder requires an exact-length carrier.
+        var source=data;if(n!=data.Len()){source=data.Slice(0,n);}
+        const result=Large.Decode(source,pixels,limit,work-cost);
         if(!result.Ok){return result;}
         if(destination.Len()>0&&(result.Data.Len()!=destination.Len()||
             !Binary.copy(destination,0,result.Data,0,destination.Len()))){return Fail("InvalidRgbaExtent");}
@@ -64,13 +68,13 @@ pub class Page {
     }
     pub fn Decode(data:bytes,pixels:int64,limit:int32,work:int64)->Codec.PngDecoded{
         self.Ready=0;self.Whole=b"";
-        return self.Run(data,pixels,limit,work,b"");
+        return self.Run(data,data.Len(),pixels,limit,work,b"");
     }
     pub fn DecodeInto(data:bytes,pixels:int64,limit:int32,work:int64,destination:bytes)->string{
         self.Ready=0;self.Whole=b"";
         self.Decoded=0;self.Reused=0;
         if(destination.Len()<1||self.Extent(data,pixels)!=destination.Len()){return "InvalidRgbaExtent";}
-        const result=self.Run(data,pixels,limit,work,destination);
+        const result=self.Run(data,data.Len(),pixels,limit,work,destination);
         return result.Error.AsBytes().AsString();
     }
     fn Extent(data:bytes,pixels:int64)->int32{
@@ -82,10 +86,21 @@ pub class Page {
     // Keep a whole image only for the ordinary decoder fallback. Atlas
     // frames already have all pixels in the verified private rows.
     pub fn Prepare(data:bytes,pixels:int64,limit:int32,work:int64)->string{
+        return self.PrepareChecked(data,data.Len(),pixels,limit,work);
+    }
+    pub fn PreparePrefix(data:bytes,used:int32,pixels:int64,limit:int32,work:int64)->string{
+        if(data.Len()>33554432||used<24||used>data.Len()||used>limit||limit>33554432||
+           pixels<1||pixels>67108864||work<0||work>16000000000){
+            self.Decoded=0;self.Reused=0;self.Whole=b"";self.Ready=0;
+            return "InvalidInputRange";
+        }
+        return self.PrepareChecked(data,used,pixels,limit,work);
+    }
+    fn PrepareChecked(data:bytes,used:int32,pixels:int64,limit:int32,work:int64)->string{
         self.Decoded=0;self.Reused=0;self.Whole=b"";
         self.Ready=self.Extent(data,pixels);
         if(self.Ready==0){return "InvalidRgbaExtent";}
-        const result=self.Run(data,pixels,limit,work,b"");
+        const result=self.Run(data,used,pixels,limit,work,b"");
         if(!result.Ok){self.Ready=0;}
         return result.Error.AsBytes().AsString();
     }
@@ -100,18 +115,17 @@ pub class Page {
         }
         return true;
     }
-    fn Run(data:bytes,pixels:int64,limit:int32,work:int64,destination:bytes)->Codec.PngDecoded{
+    fn Run(data:bytes,n:int32,pixels:int64,limit:int32,work:int64,destination:bytes)->Codec.PngDecoded{
         self.Decoded=0;self.Reused=0;
-        const result=self.TryDecode(data,pixels,limit,work,destination);
+        const result=self.TryDecode(data,n,pixels,limit,work,destination);
         // Failed candidates may contain a mixture of freshly allocated
         // and previous slots. Discard them without touching verified rows.
         if(!result.Ok){for i in 0..self.Slots.Len(){self.Slots[i].Reset();}}
         return result;
     }
-    fn TryDecode(data:bytes,pixels:int64,limit:int32,work:int64,destination:bytes)->Codec.PngDecoded{
-        const n=data.Len();
+    fn TryDecode(data:bytes,n:int32,pixels:int64,limit:int32,work:int64,destination:bytes)->Codec.PngDecoded{
         if(pixels<1||pixels>67108864||limit<1||limit>33554432||work<0||work>16000000000||n>limit||n<65){
-            return self.Full(data,pixels,limit,work,destination);
+            return self.Full(data,n,pixels,limit,work,destination);
         }
         const width=Binary.read_be(data,16,4);const height=Binary.read_be(data,20,4);
         if(width<1||height<1||width>8192||height>8192||width*height>pixels){return Fail("PixelLimit");}
@@ -119,10 +133,10 @@ pub class Page {
         // Includes framing, CRC, bounded fixed-code inflation, reverse
         // filtering, comparisons, combining checksums and output assembly.
         const bound=65536+(n as int64)*64+height*(4*width+1)*24;
-        if(work<bound||!Large.AtlasEnvelope(data,w,h)){
-            return self.Full(data,pixels,limit,work,destination);
+        if(work<bound||!Large.AtlasEnvelopePrefix(data,n,w,h)){
+            return self.Full(data,n,pixels,limit,work,destination);
         }
-        if(!Large.RowLayout(data,h)){return self.Full(data,pixels,limit,work-65536,destination);}
+        if(!Large.RowLayoutPrefix(data,n,h)){return self.Full(data,n,pixels,limit,work-65536,destination);}
         // Retain bounded detached staging slots. Check every input
         // byte before it can replace the last verified row history.
         const compatible=self.Width==w&&self.Slots.Len()==h;
@@ -159,7 +173,7 @@ pub class Page {
                     if(!previous.First){anchor=previous.B;}
                     if(!input.Seed(anchor.Pixels)){return Fail("Predictor");}
                 }
-                if(!input.Replay(idat,y==0,y==h-1)){return self.Full(data,pixels,limit,work-bound,destination);}
+                if(!input.Replay(idat,y==0,y==h-1)){return self.Full(data,n,pixels,limit,work-bound,destination);}
                 if(!row.Restore(input,stride)){return Fail("PixelMismatch");}
                 priorChanged=!compatible||active.Pixels!=row.Pixels;
                 priorSkipped=false;row.Changed=true;

@@ -295,6 +295,11 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 目标长度须与对应页的 RGBA 字节数一致。下一次准备或解码会使前一次的结果
 失效。普通 PNG 回退解码在等待复制时会保留一张完整页面。
 
+复用输入缓冲区时可调用 `reader.PreparePrefix(data,used,maxPixels,maxInputBytes,maxWork)`。
+`used` 必须与实际 PNG 文件长度一致，在输入预算内，不允许前缀中多出字节。
+整个缓冲区最多 32 MiB。读取器只检查前 `used` 字节，独立图集行直接从该范围读取。
+其他布局需要时会复制这段有效数据，并计入工作量。确认返回空错误再调用 `CopyInto`。
+
 需要验证 4096 方页时，运行 `CWANG=0 wang build tests/PngLargeProbe.wang -o build/page-check`
 和 `CWANG=0 PATH=/nonexistent build/page-check/wang-image`。探针在内存中逐字节核对 RGBA。
 上一版 1ad87a7 在 Apple ARM64 上用 Wang 1.1.0 实测 4096 方页和 32 MiB 编码预算的 8192 方页，
