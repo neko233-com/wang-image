@@ -1,0 +1,56 @@
+import "../src/Image.wang" as Image;
+
+@Test fn VirtualSquareTextureBudgets(){
+    const four=Image.PlanPngLargeCompressedRgba8(4096,4096,16777216,33554432,16000000000);
+    Assert(four.Ok);AssertEq(four.Pixels,16777216);AssertEq(four.WorkBound,3351601185);
+    const eight=Image.PlanPngLargeCompressedRgba8(8192,8192,67108864,33554432,16000000000);
+    Assert(eight.Ok);AssertEq(eight.Pixels,67108864);AssertEq(eight.WorkBound,12558450721);
+    AssertEq(eight.WorstBytes,302145583);AssertEq(eight.MaxChunkBytes,36885);
+    Assert(!Image.PlanPngLargeCompressedRgba8(8193,1,67108864,33554432,16000000000).Ok);
+    Assert(!Image.PlanPngLargeCompressedRgba8(1,8193,67108864,33554432,16000000000).Ok);
+    Assert(!Image.PlanPngLargeCompressedRgba8(8192,8192,67108864,33554433,16000000000).Ok);
+    Assert(!Image.PlanPngLargeCompressedRgba8(8192,8192,67108864,33554432,16000000001).Ok);
+    AssertEq(Image.PlanPngLargeCompressedRgba8(8192,8192,67108863,33554432,16000000000).Error,"PixelLimit");
+    AssertEq(Image.PlanPngLargeCompressedRgba8(8192,8192,67108864,33554432,12558450720).Error,"WorkLimit");
+    const empty=Bytes.New(0);
+    AssertEq(Image.EncodePngLargeCompressedRgba8(empty,8192,8192,67108864,33554432,16000000000).Error,"InvalidRgbaExtent");
+    AssertEq(Image.EncodePngCompressedRgba8(empty,4096,4096,16777216,33554432,2000000000).Error,"PixelLimit");
+    AssertEq(Image.DecodePngRgba8(empty,16777216,33554432,2000000000).Error,"InvalidLimit");
+    Assert(!Image.PlanPngRows(8192,1,8192,33554432,8000000000).Ok);
+}
+
+@Test fn ExactLargeProfilePixelsAndRefusals(){
+    const raw=Crypto.HexDecodeBytes("33669900010203ffabcdef80ff33aa00");
+    const plan=Image.PlanPngLargeCompressedRgba8(2,2,4,2048,16000000000);Assert(plan.Ok);
+    const png=Image.EncodePngLargeCompressedRgba8(raw,2,2,4,2048,plan.WorkBound);
+    Assert(png.Ok);AssertEq(png.Width,2);AssertEq(png.Height,2);
+    const n=png.Data.Len();
+    const decoded=Image.DecodePngLargeRgba8(png.Data,4,n,16000000000);
+    Assert(decoded.Ok);AssertEq(decoded.Width,2);AssertEq(decoded.Height,2);
+    AssertEq(Crypto.HexEncode(decoded.Data),Crypto.HexEncode(raw));
+    const standard=Image.DecodePngRgba8(png.Data,4,n,2000000000);
+    Assert(standard.Ok);AssertEq(Crypto.HexEncode(standard.Data),Crypto.HexEncode(raw));
+    const exact=Image.EncodePngLargeCompressedRgba8(raw,2,2,4,n,plan.WorkBound);
+    Assert(exact.Ok);AssertEq(Crypto.HexEncode(exact.Data),Crypto.HexEncode(png.Data));
+    const short=Image.EncodePngLargeCompressedRgba8(raw,2,2,4,n-1,plan.WorkBound);
+    Assert(!short.Ok);AssertEq(short.Data.Len(),0);
+    Assert(!Image.DecodePngLargeRgba8(png.Data,4,n-1,16000000000).Ok);
+    Assert(!Image.DecodePngLargeRgba8(png.Data,3,n,16000000000).Ok);
+    Assert(!Image.DecodePngLargeRgba8(png.Data,4,n,1).Ok);
+    Assert(!Image.DecodePngLargeRgba8(png.Data.Slice(0,n-1),4,n,16000000000).Ok);
+    png.Data[45]=255;
+    const bad=Image.DecodePngLargeRgba8(png.Data,4,n,16000000000);
+    Assert(!bad.Ok);AssertEq(bad.Data.Len(),0);
+}
+
+@Test fn FullWidthBoundedRows(){
+    const raw=Bytes.New(8192*4);
+    raw[0]=13;raw[1]=248;raw[3]=127;raw[32764]=227;raw[32767]=255;
+    const encoded=Image.EncodePngLargeCompressedRgba8(raw,8192,1,8192,65536,16000000000);
+    Assert(encoded.Ok);
+    const decoded=Image.DecodePngLargeRgba8(encoded.Data,8192,65536,16000000000);
+    Assert(decoded.Ok);AssertEq(decoded.Width,8192);AssertEq(decoded.Height,1);
+    AssertEq(Crypto.HexEncode(decoded.Data),Crypto.HexEncode(raw));
+    const wide=Image.EncodePngRgba8(Bytes.New(8193*4),8193,1,8193,65536);
+    Assert(wide.Ok);AssertEq(Image.DecodePngLargeRgba8(wide.Data,8193,65536,16000000000).Error,"PixelLimit");
+}

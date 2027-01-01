@@ -29,6 +29,7 @@ pub fn WorkBound(n:int32)->int64{if(n<0||n>16793600){return -1;}return 32*(n as 
 pub fn EncodedBound(n:int32)->int32{if(n<0||n>16793600){return -1;}return ((9*(n as int64)+10+7)/8+6) as int32;}
 class BitWriter{
     private Out:bytes;private Codes:bytes;private Heads:bytes;private At:int32;private Acc:int32;private Bits:int32;private Tail:int32;
+    private Base:int32;
     fn Put(value:int32,width:int32)->bool{
         if(width<0||width>13||value<0||value>=Pow2(width)){return false;}
         self.Acc+=value*Pow2(self.Bits);self.Bits+=width;
@@ -52,12 +53,12 @@ class BitWriter{
     }
     // Sole fixed-code/LZ body, row mode resets the dictionary each call.
     fn Body(data:bytes,final:bool)->bool{
-        self.MakeCodes();var header:int32=2;if(final){header=3;}if(!self.Put(header,3)){return false;}
+        if(self.Codes[2]==0){self.MakeCodes();}var header:int32=2;if(final){header=3;}if(!self.Put(header,3)){return false;}
         var p:int32=0;const n=data.Len();
         while(p<n){
             var matchLen:int32=0;var dist:int32=0;
             if(p<=n-3){
-                const h=Hash(data,p);const prior=(Binary.read_le(self.Heads,h*4,4) as int32)-1;
+                const h=Hash(data,p);const prior=(Binary.read_le(self.Heads,h*4,4) as int32)-self.Base-1;
                 if(prior>=0&&prior<p&&p-prior<=32768){
                     var limit=n-p;if(limit>258){limit=258;}
                     // Source comparison verifies hash collisions and permits
@@ -69,7 +70,7 @@ class BitWriter{
             var step:int32=1;
             if(matchLen>=3){if(!self.Match(matchLen,dist)){return false;}step=matchLen;}
             else{if(!self.Fixed(data[p] as int32)){return false;}}
-            for i in p..p+step{if(i<=n-3){Binary.write_le(self.Heads,Hash(data,i)*4,4,i+1);}}
+            for i in p..p+step{if(i<=n-3){Binary.write_le(self.Heads,Hash(data,i)*4,4,self.Base+i+1);}}
             p+=step;
         }
         return self.Fixed(256);
@@ -96,20 +97,47 @@ pub fn EncodeZlibFixed(data:bytes,maxOutputBytes:int32,maxWork:int64)->Encoded{
     if(work<0||maxOutputBytes<8||maxOutputBytes>33554432||maxWork<1||maxWork>2000000000){return Bad("InvalidLimit");}
     if(work>maxWork){return Bad("WorkLimit");}
     var capacity=maxOutputBytes;if(bound<capacity){capacity=bound;}
-    const w=new BitWriter{Out:Bytes.New(capacity),Codes:Bytes.New(858),Heads:Bytes.New(262144),At:2,Acc:0,Bits:0,Tail:4};
+    const w=new BitWriter{Out:Bytes.New(capacity),Codes:Bytes.New(858),Heads:Bytes.New(262144),At:2,Acc:0,Bits:0,Tail:4,Base:0};
     w.Out[0]=0x78;w.Out[1]=0x01;return w.Run(data,work);
 }
 
 // Raw fixed block fragment aligned for the next independent fixed block.
 // Only the explicit final row sets BFINAL; zlib header/trailer are caller-owned.
 pub fn RowBlockBound(n:int32,final:bool)->int32{
-    if(n<1||n>30721){return -1;}if(final){return ((9*(n as int64)+10+7)/8) as int32;}
+    if(n>30721){return -1;}return LargeRowBlockBound(n,final);
+}
+// The extended profile handles one complete 8192-pixel RGBA8 row plus
+// its filter byte. A fresh bit writer keeps its 32 KiB history local.
+pub fn LargeRowBlockBound(n:int32,final:bool)->int32{
+    if(n<1||n>32769){return -1;}if(final){return ((9*(n as int64)+10+7)/8) as int32;}
     return ((9*(n as int64)+13+7)/8+4) as int32;
 }
 pub fn EncodeFixedRowBlock(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64)->Encoded{
-    const bound=RowBlockBound(data.Len(),final);const work=WorkBound(data.Len());
-    if(bound<0||maxOutputBytes<1||maxOutputBytes>34567||maxWork<1||maxWork>2000000000){return Bad("InvalidLimit");}if(work>maxWork){return Bad("WorkLimit");}
-    var capacity=maxOutputBytes;if(bound<capacity){capacity=bound;}var tail:int32=4;if(final){tail=0;}
-    if(capacity<tail+1){return Bad("OutputLimit");}
-    const w=new BitWriter{Out:Bytes.New(capacity),Codes:Bytes.New(858),Heads:Bytes.New(262144),At:0,Acc:0,Bits:0,Tail:tail};return w.Row(data,final,work);
+    if(data.Len()>30721||maxOutputBytes>34567){return Bad("InvalidLimit");}
+    const rows=NewRowEncoder();return rows.Encode(data,final,maxOutputBytes,maxWork);
+}
+// Reuse the 256 KiB dictionary across rows. Monotonically increasing
+// offsets make old positions negative, even after a failed row retry.
+pub class RowEncoder{
+    private Out:bytes;private Codes:bytes;private Heads:bytes;private Base:int32;
+    pub fn Encode(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64)->Encoded{
+        const bound=LargeRowBlockBound(data.Len(),final);const work=WorkBound(data.Len());
+        if(bound<0||maxOutputBytes<1||maxOutputBytes>36871||maxWork<1||maxWork>2000000000){return Bad("InvalidLimit");}
+        if(work>maxWork){return Bad("WorkLimit");}
+        var capacity=maxOutputBytes;if(bound<capacity){capacity=bound;}
+        var tail:int32=4;if(final){tail=0;}
+        if(capacity<tail+1){return Bad("OutputLimit");}
+        if(self.Heads.Len()==0||self.Base>2147483647-data.Len()){
+            self.Heads=Bytes.New(262144);self.Base=0;
+        }
+        if(self.Codes.Len()==0){self.Codes=Bytes.New(858);}
+        if(self.Out.Len()<bound){self.Out=Bytes.New(bound);}
+        const w=new BitWriter{Out:self.Out,Codes:self.Codes,Heads:self.Heads,At:0,Acc:0,Bits:0,
+            Tail:self.Out.Len()-capacity+tail,Base:self.Base};
+        self.Base+=data.Len();
+        return w.Row(data,final,work);
+    }
+}
+pub fn NewRowEncoder()->RowEncoder{
+    return new RowEncoder{Out:Bytes.New(0),Codes:Bytes.New(0),Heads:Bytes.New(0),Base:0};
 }

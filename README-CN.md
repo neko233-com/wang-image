@@ -242,6 +242,24 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 
 新增显式 fixed-Huffman 压缩 RGBA8 PNG/可变 full-canvas SOURCE/NONE APNG writer；确定性 filter、受限验证 LZ77、stock checksum/decoder 和共享帧构建，旧 stored 字节不变，无自动回退，保留 v0.9.0 已验证范围。官方 Wang1.0.11 Apple ARM64 CWANG=0，Git-only PATH 禁止传输，严格465/24零诊断，34测试文件源/WBC/原生各191（573次实际全过，无失败、跳过或不支持）。62源码测试闭包与 manifest/toolchain/lock 前后一致；原始回执 `1bb535756c83f63c83c95b674a308778b80264a8740bf6e150dab28901d6813e`。独立 zlib/Pillow 合成 RGBA 精确，平色/渐变/噪声/透明隐藏 PNG 和三帧 APNG 仅限样本比率（噪声可更大），极小实际原生耗时压缩较慢；无通用吞吐/画质/真实设备/其他平台或 runtime 外部依赖承诺。独立不可变 tag 安装消费通过后才稳定发布，原 v0.9.0 不变。
 
+### 大尺寸 PNG 图集
+
+`Image.PlanPngLargeCompressedRgba8(w,h,maxPixels,maxOutputBytes,maxWork)`
+只计算预算。用 `Image.EncodePngLargeCompressedRgba8(rgba,w,h,maxPixels,maxOutputBytes,maxWork)`
+压缩连续排列的直通 RGBA8，用 `Image.DecodePngLargeRgba8(png,maxPixels,maxInputBytes,maxWork)`
+读回。透明像素保留原始 RGB。复用现有逐行压缩器和 Wang 内置解码器。
+
+每边最高 8192，最多 67,108,864 像素，编码文件上限 32 MiB，工作量上限
+160 亿抽象单位。预算通过后仍可能因噪声过多超出编码字节上限，失败时不返回
+部分图像。8192 方页仅解码后的像素就占 256 MiB，另需预留解码临时内存与其他
+常驻图集的空间。移动端建议选择更小的页。原 PNG、APNG、顺序行流接口的限制保持不变。
+
+需要验证 4096 方页时，运行 `CWANG=0 wang build tests/PngLargeProbe.wang -o build/page-check`
+和 `CWANG=0 PATH=/nonexistent build/page-check/wang-image`。探针在内存中逐字节核对 RGBA。
+Apple ARM64 上用 Wang 1.1.0 实测 4096 方页和 32 MiB 编码预算的 8192 方页，
+分别核对 67,108,864 和 268,435,456 字节。两组稀疏合成图的进程峰值 RSS
+为 356.04 MB 和 1379.16 MB，含源图、编解码和比较开销。
+
 ### 显式顺序 PNG 行流（开发源码）
 
 `Image.PlanPngRows` 只计算虚拟界限，`Image.NewPngRowWriter` 依次 Header、Append 精确零基行号及紧密 RGBA8、全部行后 Finish 返回 IEND/Complete=true；每步独立 chunk 由调用方持有，失败不推进、可重试、Cancel 已输出片段仍不构成完整 PNG，调用方必须完整成功后另行事务提交。不缓存整图/整输出、不做文件或屏幕采集操作。复用相同 fixed-Huffman/LZ77 Body、filter0–4及 stock Adler/CRC，逐行独立 fixed block，非末行空 stored 块仅字节对齐（无像素 stored 回退），首行一次 zlib header，末行 global Adler/BFINAL1。前一 RGBA 行≤30,720B、过滤行30,721B、临时256KiB哈希/858B码表/≤34,567B bitstream与独立 block、chunk≤34,581B。无整图内存、零复制/RSS、吞吐或设备声明。

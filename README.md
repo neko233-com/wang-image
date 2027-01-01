@@ -366,6 +366,38 @@ Actual official Wang1.0.11 Mac ARM64 CWANG=0 strict465 functions/24 modules zero
 
 New explicit fixed-Huffman compressed intrinsic RGBA8 PNG and variable-size full-canvas SOURCE/NONE compressed APNG writers, deterministic row filtering, bounded greedy verified LZ77, stock checksum/decoder and shared checked frame authority. Old stored mode/bytes unchanged, no fallback/dynamic tree/unsupported profiles; prior v0.9.0 scopes retained. Exact official Wang1.0.11 Apple ARM64 CWANG=0, Git-only PATH and Git transport disabled, strict465 functions/24 modules zero diagnostics, 34 test files191 each Source/WBC/native (573 actual executions), zero failed/skipped/unsupported. Exact62 source/test closure and own manifest/toolchain/lock unchanged pre/post. Raw aggregate SHA256 `1bb535756c83f63c83c95b674a308778b80264a8740bf6e150dab28901d6813e`. Independent zlib/Pillow complete synthetic RGBA and exact wire; tiny flat/gradient/noisy/hidden PNG and three-frame variable APNG size results scoped only (noise can expand), native tiny timing shows compressed slower, not typical ratios/throughput or other target/physical device/runtime external claim. Independent exact immutable-tag installed consumer required before stable release; prior v0.9.0 immutable.
 
+### Large PNG texture pages
+
+Use the explicit large profile for atlas pages up to 8192 × 8192. It takes
+straight, tightly packed RGBA8, preserves RGB under transparent pixels and
+shares the bounded row compressor and stock PNG decoder.
+
+```wang
+const plan=Image.PlanPngLargeCompressedRgba8(w,h,67108864,33554432,16000000000);
+if(plan.Ok){
+    const image=Image.EncodePngLargeCompressedRgba8(rgba,w,h,plan.Pixels,33554432,plan.WorkBound);
+    if(image.Ok){
+        const read=Image.DecodePngLargeRgba8(image.Data,plan.Pixels,image.Data.Len(),16000000000);
+        Assert(read.Ok);
+    }
+}
+```
+
+Planning allocates no image buffer. The maximum encoded size is 32 MiB
+and the work cap is 16 billion abstract units. A noisy image can exceed
+the chosen byte cap even with a valid plan. Failure returns no partial
+image. An 8192² surface uses 256 MiB before decoder scratch and other
+retained pages. Prefer smaller pages for constrained devices. Existing
+PNG, APNG and sequential row APIs keep their previous limits.
+
+For an optional in-memory 4096² round trip, build `tests/PngLargeProbe.wang`
+with `CWANG=0 wang build tests/PngLargeProbe.wang -o build/page-check`
+and run `CWANG=0 PATH=/nonexistent build/page-check/wang-image`.
+On Apple ARM64 with Wang 1.1.0 the probe compared all 67,108,864 RGBA bytes.
+A separate run at 8192² with a 32 MiB encoded cap checked all 268,435,456
+bytes. Peak process RSS was 356.04 MB and 1379.16 MB respectively for these
+sparse synthetic fixtures, including the source, codec and comparison.
+
 ### Explicit bounded sequential PNG row chunks (development source)
 
 `Image.PlanPngRows(width,height,maxPixels,maxOutputBytes,maxWork)` computes virtual bounds without image-sized allocation. `Image.NewPngRowWriter(...)` provides a caller-owned **incomplete-until-Finish** stream: Header once, Append exact zero-based sequential row index and tight straight RGBA8 bytes, then Finish only after all rows yields IEND and Complete=true. Each successful step returns one detached chunk and exact cumulative emitted bytes; no aggregate output retained, no filesystem or capture action. Invalid/out-of-order rows, insufficient cap/work or encode refusal do not advance index/bytes/state, caller may retry before effects. Cancel closes, no further append/finish; already delivered pieces remain caller-owned and are not a complete PNG until valid IEND. Caller must discard incomplete stream and independently commit a transactional sink only after successful Finish.

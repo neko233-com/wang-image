@@ -2,12 +2,13 @@
 // belong to caller; only Header + all IDAT rows + Finish IEND is a PNG.
 // A transactional caller must discard incomplete/cancelled streams.
 import Checksum;
+import Binary;
 import "./PngCodec.wang" as PngCodec;
 import "./DeflateEncode.wang" as DeflateEncode;
 pub class PngRowPlan{Ok:bool;Error:string;Width:int32;Height:int32;RowBytes:int32;Pixels:int64;MinimumBytes:int64;WorstBytes:int64;WorkBound:int64;MaxChunkBytes:int32;}
 fn BadPlan(e:string)->PngRowPlan{return new PngRowPlan{Ok:false,Error:e,Width:0,Height:0,RowBytes:0,Pixels:0,MinimumBytes:0,WorstBytes:0,WorkBound:0,MaxChunkBytes:0};}
 fn RowWork(row:int32,final:bool)->int64{
-    const n=row+1;const block=DeflateEncode.RowBlockBound(n,final);
+    const n=row+1;const block=DeflateEncode.LargeRowBlockBound(n,final);
     return 6*(row as int64)+1+DeflateEncode.WorkBound(n)+2*(n as int64)+3*((block+6) as int64)+12;
 }
 // Pure virtual arithmetic, no allocation proportional to image geometry.
@@ -15,11 +16,24 @@ fn RowWork(row:int32,final:bool)->int64{
 // an empty nonfinal stored block on all but final rows, exact framing.
 pub fn PlanPngRows(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxWork:int64)->PngRowPlan{
     if(w<1||w>7680||h<1||h>4320||maxPixels<1||maxPixels>33177600||maxOutputBytes<1||maxOutputBytes>167772160||maxWork<1||maxWork>8000000000){return BadPlan("InvalidLimit");}
+    return PlanRows(w,h,maxPixels,maxOutputBytes,maxWork,false);
+}
+// Full-buffer atlas API budgets the detached input rows, the bounded
+// assembly buffer, chunk copies and the final owned output slice.
+pub fn PlanPngLargeCompressedRgba8(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->PngRowPlan{
+    if(w<1||w>8192||h<1||h>8192||maxPixels<1||maxPixels>67108864||maxOutputBytes<1||maxOutputBytes>33554432||maxWork<1||maxWork>16000000000){return BadPlan("InvalidLimit");}
+    return PlanRows(w,h,maxPixels,maxOutputBytes,maxWork,true);
+}
+fn PlanRows(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxWork:int64,assemble:bool)->PngRowPlan{
     const pixels=(w as int64)*(h as int64);if(pixels>maxPixels){return BadPlan("PixelLimit");}
-    const row=w*4;const n=row+1;const non=DeflateEncode.RowBlockBound(n,false);const fin=DeflateEncode.RowBlockBound(n,true);
+    const row=w*4;const n=row+1;const non=DeflateEncode.LargeRowBlockBound(n,false);const fin=DeflateEncode.LargeRowBlockBound(n,true);
     if(non<1||fin<1){return BadPlan("RowBound");}
     const min=47+18*(h as int64);const worst=51+(h as int64-1)*(12+non as int64)+12+fin as int64;
-    const work=45+(h as int64-1)*RowWork(row,false)+RowWork(row,true);
+    var work=45+(h as int64-1)*RowWork(row,false)+RowWork(row,true);
+    if(assemble){
+        var reserved=worst;if(reserved>maxOutputBytes){reserved=maxOutputBytes;}
+        work+=pixels*4+3*reserved;
+    }
     var chunk=non+14;if(fin+16>chunk){chunk=fin+16;}if(h==1){chunk=fin+18;}
     if(min>maxOutputBytes){return BadPlan("OutputLimit");}if(work>maxWork){return BadPlan("WorkLimit");}
     return new PngRowPlan{Ok:true,Error:"",Width:w,Height:h,RowBytes:row,Pixels:pixels,MinimumBytes:min,WorstBytes:worst,WorkBound:work,MaxChunkBytes:chunk};
@@ -29,14 +43,16 @@ fn BadChunk(e:string)->PngRowChunk{return new PngRowChunk{Ok:false,Error:e,Data:
 pub class PngRowWriter{
     private W:int32;private H:int32;private RowBytes:int32;private Index:int32;private State:int32;
     private Used:int64;private Cap:int64;private Work:int64;private Previous:bytes;private Adler:Checksum.Adler32;private Reason:string;
+    private Filtered:PngCodec.RowFilter;private Encoder:DeflateEncode.RowEncoder;
     pub fn Ready()->bool{return self.State>=1&&self.State<=3;}
     pub fn Error()->string{return self.Reason.AsBytes().AsString();}
     pub fn RowsAccepted()->int32{return self.Index;}
     pub fn TotalBytes()->int64{return self.Used;}
-    pub fn Cancel(){self.State=5;self.Previous=Bytes.New(0);self.Adler.reset();self.Reason="Cancelled";}
+    fn ReleaseRows(){self.Previous=Bytes.New(0);self.Filtered.Data=Bytes.New(0);self.Encoder=DeflateEncode.NewRowEncoder();}
+    pub fn Cancel(){self.State=5;self.ReleaseRows();self.Adler.reset();self.Reason="Cancelled";}
     pub fn Header()->PngRowChunk{
         if(self.State!=1){return BadChunk("State");}
-        const data=PngCodec.BuildRgba8Header(self.W,self.H,33177600);if(data.Len()!=33){return BadChunk("Header");}
+        const data=PngCodec.BuildLargeRgba8Header(self.W,self.H);if(data.Len()!=33){return BadChunk("Header");}
         self.State=2;self.Used=33;self.Work-=33;
         return new PngRowChunk{Ok:true,Error:"",Data:data,Row:-1,Complete:false,TotalBytes:self.Used};
     }
@@ -49,16 +65,23 @@ pub class PngRowWriter{
         // zlib trailer; retain IEND12. Actual output cap enforced in writer.
         const future=(self.H-rowIndex-1) as int64*18;
         const room=self.Cap-self.Used-12-future-12-(prefix as int64)-(suffix as int64);
-        const bound=DeflateEncode.RowBlockBound(self.RowBytes+1,last);if(room<1||bound<1){return BadChunk("OutputLimit");}
+        const bound=DeflateEncode.LargeRowBlockBound(self.RowBytes+1,last);if(room<1||bound<1){return BadChunk("OutputLimit");}
         var limit=bound;if(room<limit as int64){limit=room as int32;}
         const cost=RowWork(self.RowBytes,last);if(cost>self.Work-12){return BadChunk("WorkLimit");}
-        const filtered=PngCodec.FilterDetachedRow(rgba,self.Previous,self.W,!first);if(filtered.Len()!=self.RowBytes+1){return BadChunk("Filter");}
-        const block=DeflateEncode.EncodeFixedRowBlock(filtered,last,limit,DeflateEncode.WorkBound(filtered.Len()));if(!block.Ok){return BadChunk(block.Error);}
+        if(self.Filtered.Data.Len()==0){self.Filtered.Data=Bytes.New(self.RowBytes+1);}
+        const filtered=self.Filtered.Data;
+        if(!self.Filtered.Apply(rgba,self.Previous,self.W,!first)){return BadChunk("Filter");}
+        const block=self.Encoder.Encode(filtered,last,limit,DeflateEncode.WorkBound(filtered.Len()));if(!block.Ok){return BadChunk(block.Error);}
         var adler:int64=0;if(last){adler=self.Adler.combine(Checksum.adler32(filtered),filtered.Len() as int64);if(adler<0){return BadChunk("Checksum");}}
-        const chunk=PngCodec.BuildRowIdat(block.Data,first,last,adler);const expected=12+prefix+block.Data.Len()+suffix;
+        const chunk=PngCodec.BuildLargeRowIdat(block.Data,first,last,adler);const expected=12+prefix+block.Data.Len()+suffix;
         if(chunk.Len()!=expected||chunk.Len() as int64>self.Cap-self.Used-12-future){return BadChunk("OutputLimit");}
         // All source/output/CRC/budget checks are complete before any effect.
-        self.Adler.write(filtered);if(last){self.Previous=Bytes.New(0);self.State=3;}else{self.Previous=rgba.Slice(0,rgba.Len());}
+        if(!last){
+            if(first){self.Previous=Bytes.New(self.RowBytes);}
+            if(!Binary.copy(self.Previous,0,rgba,0,self.RowBytes)){return BadChunk("RowExtent");}
+        }
+        self.Adler.write(filtered);
+        if(last){self.ReleaseRows();self.State=3;}
         self.Index+=1;self.Used+=chunk.Len() as int64;self.Work-=cost;
         return new PngRowChunk{Ok:true,Error:"",Data:chunk,Row:rowIndex,Complete:false,TotalBytes:self.Used};
     }
@@ -72,7 +95,34 @@ pub class PngRowWriter{
 }
 pub fn NewPngRowWriter(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxWork:int64)->PngRowWriter{
     const p=PlanPngRows(w,h,maxPixels,maxOutputBytes,maxWork);
-    if(!p.Ok){return new PngRowWriter{W:0,H:0,RowBytes:0,Index:0,State:0,Used:0,Cap:0,Work:0,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:p.Error.AsBytes().AsString()};}
+    return StartRows(p,maxOutputBytes,maxWork);
+}
+fn StartRows(p:PngRowPlan,maxOutputBytes:int64,maxWork:int64)->PngRowWriter{
+    if(!p.Ok){return new PngRowWriter{W:0,H:0,RowBytes:0,Index:0,State:0,Used:0,Cap:0,Work:0,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:p.Error.AsBytes().AsString(),Filtered:new PngCodec.RowFilter{Data:Bytes.New(0)},Encoder:DeflateEncode.NewRowEncoder()};}
     // No image-sized allocation. Previous row acquired only after first row.
-    return new PngRowWriter{W:w,H:h,RowBytes:p.RowBytes,Index:0,State:1,Used:0,Cap:maxOutputBytes,Work:maxWork,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:""};
+    return new PngRowWriter{W:p.Width,H:p.Height,RowBytes:p.RowBytes,Index:0,State:1,Used:0,Cap:maxOutputBytes,Work:maxWork,Previous:Bytes.New(0),Adler:Checksum.new_adler32(),Reason:"",Filtered:new PngCodec.RowFilter{Data:Bytes.New(0)},Encoder:DeflateEncode.NewRowEncoder()};
+}
+fn Reject(e:string)->PngCodec.PngEncoded{
+    return new PngCodec.PngEncoded{Ok:false,Error:e.AsBytes().AsString(),Data:Bytes.New(0),Width:0,Height:0};
+}
+pub fn EncodePngLargeCompressedRgba8(rgba:bytes,w:int32,h:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->PngCodec.PngEncoded{
+    const p=PlanPngLargeCompressedRgba8(w,h,maxPixels,maxOutputBytes,maxWork);
+    if(!p.Ok){return Reject(p.Error);}
+    if(rgba.Len() as int64!=p.Pixels*4){return Reject("InvalidRgbaExtent");}
+    var capacity=maxOutputBytes;if(p.WorstBytes<capacity as int64){capacity=p.WorstBytes as int32;}
+    const writer=StartRows(p,capacity,maxWork-p.Pixels*4-3*(capacity as int64));
+    const header=writer.Header();if(!header.Ok){return Reject(header.Error);}
+    const output=Bytes.New(capacity);
+    if(!Binary.copy(output,0,header.Data,0,header.Data.Len())){return Reject("OutputLimit");}
+    var at=header.Data.Len();const pixels=Bytes.New(p.RowBytes);
+    for y in 0..h{
+        if(!Binary.copy(pixels,0,rgba,y*p.RowBytes,p.RowBytes)){return Reject("InvalidRgbaExtent");}
+        const row=writer.Append(y,pixels);
+        if(!row.Ok){return Reject(row.Error);}
+        if(!Binary.copy(output,at,row.Data,0,row.Data.Len())){return Reject("OutputLimit");}
+        at+=row.Data.Len();
+    }
+    const end=writer.Finish();if(!end.Ok){return Reject(end.Error);}
+    if(!end.Complete||end.TotalBytes!=at+end.Data.Len()||!Binary.copy(output,at,end.Data,0,end.Data.Len())){return Reject("OutputLimit");}
+    return new PngCodec.PngEncoded{Ok:true,Error:"",Data:output.Slice(0,end.TotalBytes as int32),Width:w,Height:h};
 }

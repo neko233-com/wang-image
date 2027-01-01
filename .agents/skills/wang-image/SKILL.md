@@ -136,6 +136,21 @@ Build a bounded global palette with `Image.NewGifPaletteBuilder(entries,threshol
 
 - v0.10.0 exact aggregate official Wang1.0.11 Mac ARM64 stock0, Git-only PATH and transport disabled, strict465/24 zero;34 files191 each Source/WBC/native (573 actual), no failed/skipped/unsupported, receipt `1bb535756c83f63c83c95b674a308778b80264a8740bf6e150dab28901d6813e`. Explicit fixed compressed PNG/APNG, old stored and prior scopes preserved, exact tiny byte/alpha and timing results only; no hidden fallback/runtime/throughput. Prior0.9 immutable, independent tag-installed gate required.
 
+## Large RGBA8 texture pages
+Use `Image.PlanPngLargeCompressedRgba8(w,h,maxPixels,maxOutputBytes,maxWork)`
+before allocating a packed texture. Encode tight straight RGBA8 with
+`Image.EncodePngLargeCompressedRgba8(pixels,w,h,maxPixels,maxOutputBytes,maxWork)`.
+Read with `Image.DecodePngLargeRgba8(png,maxPixels,maxInputBytes,maxWork)`.
+Each edge is 1–8192, up to 67,108,864 pixels, 32 MiB encoded and 16 billion
+abstract work units. The plan bounds arithmetic. Noisy pages may still hit
+`OutputLimit`. Reject a failed page without publishing its partial stream.
+An 8192² decoded surface alone occupies 256 MiB. Budget for additional
+decoder scratch and retained surfaces. Prefer smaller pages on mobile.
+Preserve the lower ordinary PNG and landscape row limits. Run scoped
+`tests/PngLarge.test.wang` and `tests/PngRows.test.wang` with
+`CWANG=0 wang test FILE --strict -j 1` and again with `--native`.
+For an optional native 4096² in-memory check see `tests/PngLargeProbe.wang`.
+
 ## Sequential PNG rows
 `Image.PlanPngRows` pure virtual up-to-8K landscape arithmetic, `Image.NewPngRowWriter` sequential Header/Append(rowIndex,tight RGBA8)/Finish owned incomplete-until-IEND chunks. Previous row only, shared fixed compressor/filter/CRC/rolling Adler; independent rows and empty stored alignment only, no pixel stored fallback. ≤33,177,600 logical pixels/160MiB logical output/8b abstract work; cap/future min/strict sequence/retry/cancel. No full raw/output accumulation or one-shot file/capture claim; stable1.0.11 Linux held writer requires exact total, Mac/Win unsupported. Caller commits transaction only after complete. Actual34×3 and tiny wire/full RGBA/virtual4K8K only, no large test or throughput/device. Stable0.10 unchanged.
 

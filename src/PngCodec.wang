@@ -23,6 +23,19 @@ pub fn EncodePngRgba8(rgba:bytes,width:int32,height:int32,maxPixels:int64,maxOut
 // Width/height bound is the stock checked container and caller pixel limit.
 pub fn DecodePngRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->PngDecoded{
     if(maxPixels<1||maxPixels>4194304||maxInputBytes<1||maxInputBytes>33554432||maxWork<0||maxWork>2000000000){return BadDecode("InvalidLimit");}
+    return DecodeChecked(data,maxPixels,maxInputBytes,maxWork);
+}
+// Explicit, square-capable texture profile. Read the declared dimensions
+// only to restrict allocation. Stock PNG still owns full validation.
+pub fn DecodePngLargeRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->PngDecoded{
+    if(maxPixels<1||maxPixels>67108864||maxInputBytes<1||maxInputBytes>33554432||maxWork<0||maxWork>16000000000){return BadDecode("InvalidLimit");}
+    if(data.Len()>maxInputBytes){return BadDecode("InputLimit");}
+    if(data.Len()<33){return BadDecode("InvalidHeader");}
+    const w=Binary.read_be(data,16,4);const h=Binary.read_be(data,20,4);
+    if(w<1||w>8192||h<1||h>8192||w*h>maxPixels){return BadDecode("PixelLimit");}
+    return DecodeChecked(data,maxPixels,maxInputBytes,maxWork);
+}
+fn DecodeChecked(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->PngDecoded{
     if(data.Len()>maxInputBytes){return BadDecode("InputLimit");}
     const out=PngCompressed.decode_rgba8(data,0,data.Len(),maxInputBytes,(maxPixels*4) as int32,maxWork);if(!out.ok){return BadDecode(out.code);}
     return new PngDecoded{Ok:true,Error:"",Data:out.data,Width:out.width,Height:out.height};
@@ -31,6 +44,13 @@ pub fn DecodePngRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int
 // Shared canonical intrinsic RGBA8 signature/IHDR framing, stock CRC.
 pub fn BuildRgba8Header(w:int32,h:int32,maxPixels:int64)->bytes{
     if(w<1||w>16384||h<1||h>16384||maxPixels<1||maxPixels>33177600||(w as int64)*(h as int64)>maxPixels){return Bytes.New(0);}
+    return Rgba8Header(w,h);
+}
+pub fn BuildLargeRgba8Header(w:int32,h:int32)->bytes{
+    if(w<1||w>8192||h<1||h>8192){return Bytes.New(0);}
+    return Rgba8Header(w,h);
+}
+fn Rgba8Header(w:int32,h:int32)->bytes{
     const out=Bytes.New(33);Binary.write_be(out,0,4,0x89504e47);Binary.write_be(out,4,4,0x0d0a1a0a);
     Binary.write_be(out,8,4,13);Binary.write_be(out,12,4,0x49484452);Binary.write_be(out,16,4,w);Binary.write_be(out,20,4,h);out[24]=8;out[25]=6;
     const crc=Checksum.new_crc32();crc.write_window(out,12,17);Binary.write_be(out,29,4,crc.sum());return out;
@@ -88,8 +108,17 @@ fn ChooseFilter(current:bytes,offset:int32,previous:bytes,previousAt:int32,row:i
 // Exactly one RGBA8 row and optional prior row, detached filtered bytes.
 pub fn FilterDetachedRow(current:bytes,previous:bytes,width:int32,hasPrevious:bool)->bytes{
     if(width<1||width>7680||current.Len()!=width*4||(hasPrevious&&previous.Len()!=current.Len())){return Bytes.New(0);}
-    const row=current.Len();const chosen=ChooseFilter(current,0,previous,0,row,hasPrevious);const out=Bytes.New(row+1);out[0]=chosen;
-    for x in 0..row{out[x+1]=Residual(current,0,previous,0,x,hasPrevious,chosen);}return out;
+    const row=new RowFilter{Data:Bytes.New(current.Len()+1)};
+    if(!row.Apply(current,previous,width,hasPrevious)){return Bytes.New(0);}
+    return row.Data;
+}
+pub class RowFilter{
+    Data:bytes;
+    pub fn Apply(current:bytes,previous:bytes,width:int32,hasPrevious:bool)->bool{
+        if(width<1||width>8192||current.Len()!=width*4||self.Data.Len()!=current.Len()+1||(hasPrevious&&previous.Len()!=current.Len())){return false;}
+        const row=current.Len();const chosen=ChooseFilter(current,0,previous,0,row,hasPrevious);self.Data[0]=chosen;
+        for x in 0..row{self.Data[x+1]=Residual(current,0,previous,0,x,hasPrevious,chosen);}return true;
+    }
 }
 // Shared exact conservative cap/work model for the explicit still and
 // animated compressed writer. Invalid geometry/cap refuses before math.
@@ -129,7 +158,11 @@ pub fn EncodePngCompressedRgba8(rgba:bytes,width:int32,height:int32,maxPixels:in
 // Bounded row IDAT chunk with the one zlib header/Adler trailer placed
 // only at stream boundaries. Stock CRC over type and payload.
 pub fn BuildRowIdat(block:bytes,first:bool,last:bool,adler:int64)->bytes{
-    if(block.Len()<1||block.Len()>34567||(last&&(adler<0||adler>4294967295))){return Bytes.New(0);}
+    if(block.Len()>34567){return Bytes.New(0);}
+    return BuildLargeRowIdat(block,first,last,adler);
+}
+pub fn BuildLargeRowIdat(block:bytes,first:bool,last:bool,adler:int64)->bytes{
+    if(block.Len()<1||block.Len()>36871||(last&&(adler<0||adler>4294967295))){return Bytes.New(0);}
     var prefix:int32=0;var suffix:int32=0;if(first){prefix=2;}if(last){suffix=4;}
     const n=prefix+block.Len()+suffix;const out=Bytes.New(12+n);Binary.write_be(out,0,4,n);Binary.write_be(out,4,4,0x49444154);
     if(first){out[8]=0x78;out[9]=0x01;}Binary.copy(out,8+prefix,block,0,block.Len());

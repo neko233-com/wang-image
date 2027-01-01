@@ -183,6 +183,17 @@ pub fn NewApngCompressedWriter(w:int32,h:int32,frames:int32,loop:int64,maxPixels
 pub fn PlanPngRows(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxWork:int64)->PngRows.PngRowPlan{return PngRows.PlanPngRows(w,h,maxPixels,maxOutputBytes,maxWork);}
 pub fn NewPngRowWriter(w:int32,h:int32,maxPixels:int64,maxOutputBytes:int64,maxWork:int64)->PngRows.PngRowWriter{return PngRows.NewPngRowWriter(w,h,maxPixels,maxOutputBytes,maxWork);}
 
+// Explicit atlas profile. Standard PNG and landscape row limits are unchanged.
+pub fn PlanPngLargeCompressedRgba8(width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->PngRows.PngRowPlan{
+    return PngRows.PlanPngLargeCompressedRgba8(width,height,maxPixels,maxOutputBytes,maxWork);
+}
+pub fn EncodePngLargeCompressedRgba8(rgba:bytes,width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->PngCodec.PngEncoded{
+    return PngRows.EncodePngLargeCompressedRgba8(rgba,width,height,maxPixels,maxOutputBytes,maxWork);
+}
+pub fn DecodePngLargeRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->PngCodec.PngDecoded{
+    return PngCodec.DecodePngLargeRgba8(data,maxPixels,maxInputBytes,maxWork);
+}
+
 // Explicit classic TIFF single-IFD, uncompressed straight RGBA8 export.
 pub fn EncodeTiffRgba8(rgba:bytes,w:int32,h:int32,little:bool,rowsPerStrip:int32,maxPixels:int64,maxOutputBytes:int32,maxStrips:int32)->Tiff.TiffEncoded{return Tiff.EncodeTiffRgba8(rgba,w,h,little,rowsPerStrip,maxPixels,maxOutputBytes,maxStrips);}
 

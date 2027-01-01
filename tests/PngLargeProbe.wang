@@ -1,0 +1,14 @@
+import "../src/Image.wang" as Image;
+fn main(){
+  const w=4096;const h=4096;const n=w*h*4;const src=Bytes.New(n);
+  for y in 0..h{src[y*w*4]=y%251;src[y*w*4+1]=y%199;src[(y+1)*w*4-1]=y%243;}
+  const a=Image.EncodePngLargeCompressedRgba8(src,w,h,w*h,2097152,16000000000);
+  if(!a.Ok){Io.Println(a.Error);Sys.OsExit(1);}
+  Io.Println("compressed "+ToString(a.Data.Len()));
+  Assert(!Image.DecodePngRgba8(a.Data,4194304,2097152,2000000000).Ok);
+  const d=Image.DecodePngLargeRgba8(a.Data,w*h,2097152,16000000000);
+  if(!d.Ok){Io.Println(d.Error);Sys.OsExit(1);}
+  Assert(d.Width==w&&d.Height==h&&d.Data.Len()==n);
+  for i in 0..n{if(src[i]!=d.Data[i]){Io.Println("mismatch "+ToString(i));Sys.OsExit(2);}}
+  Io.Println("verified "+ToString(n)+" RGBA bytes");
+}
