@@ -190,3 +190,34 @@ fn Verify(reader:Image.PngAtlasReader,png:bytes,raw:bytes,w:int32,h:int32){
     AssertEq(reader.Prepare(changed,count,65536,16000000000),"");
     Assert(reader.CopyChangesInto(live));AssertEq(live,raw);
 }
+
+@Test fn ReusedIdatCapacityChecksOnlyTheVerifiedPrefix(){
+    const w=259;const h=6;const stride=w*4;
+    const raw=Bytes.New(stride*h);const out=Bytes.New(raw.Len());
+    const reader=Image.NewPngAtlasReader();
+    const line=Bytes.New(stride);
+    var seed:int64=31;
+    for i in 0..stride{seed=seed*48271%2147483647;line[i]=(seed%256) as int32;}
+    // Both compressed slots grow and then shrink by different amounts.
+    // Replaying the same short input must ignore the two unrelated tails.
+    var previous=0;
+    for size in [144,180,321,382,315,315,315,420,298,298]{
+        for x in 0..stride{raw[stride+x]=0;}
+        Assert(Binary.copy(raw,stride,line,0,size));
+        const png=Encode(raw,w,h);
+        AssertEq(reader.Prepare(png,w*h,65536,16000000000),"");
+        if(size==previous){AssertEq(reader.ReusedRows(),h);}
+        else{Assert(reader.DecodedRows()>0);}
+        Assert(reader.CopyChangesInto(out));AssertEq(out,raw);
+        previous=size;
+    }
+    const clean=Encode(raw,w,h);const corrupt=clean.Slice(0,clean.Len());
+    const start=45+(Binary.read_be(clean,33,4) as int32);
+    const last=start+11+(Binary.read_be(clean,start,4) as int32);
+    corrupt[last]=(corrupt[last]+1)%256;
+    AssertEq(reader.Prepare(corrupt,w*h,65536,16000000000),"CRC mismatch");
+    Assert(!reader.CopyChangesInto(out));AssertEq(out,raw);
+    // Zero room for padding still permits the exact PNG after failure.
+    AssertEq(reader.Prepare(clean,w*h,clean.Len(),16000000000),"");
+    AssertEq(reader.ReusedRows(),h);Assert(reader.CopyInto(out));AssertEq(out,raw);
+}

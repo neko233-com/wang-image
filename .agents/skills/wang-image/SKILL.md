@@ -290,6 +290,11 @@ Original independent Python struct numeric DFD oracle `scripts/KtxTwoReference.p
 
 Official Wang1.0.11 Linux x64 stock musl CWANG=0 strict665/37 zero diagnostics; 4 affected files63 each Source/WBC/native (189 actual, no failures/skips/unsupported), exact99 source/test closure and unchanged dependency lock/toolchain. Affected receipt `b017ec62b9aa2a383951504030a5117eb81a6f69b8d6f31ee76008ae3070c7b0`. Explicit canonical direct KTX2 typed 2D selected mip only: numeric basic DFD, exact sorted bounded metadata/orientation no flip, whole index/ordered physical mip alignment/extent before selected raw RGBA8 or original opaque 4×4 compressed blocks. Twenty tiny independent numeric fixtures and59 refusal controls; no actual engine writer, external dfdutils binary/block decoder, Basis/supercompression/transcode, GPU/device/physical/large/performance/general coverage claim. Old KTX1/DDS/Image affected regression cases unchanged and passed. Prior v0.32 separate full Linux x64 57 files330 each (990 actual), 96 of its97 source/test files unchanged, one Image facade changed and two new source/test files; nonaffected54 files289 tests exact unchanged inventory only, not rerun or represented as new aggregate. Current inventory58 files352 tests is not an all-pass count. Independent exact tag-installed marker separate; prior immutable v0.32 retained.
 
+Keep at most 2 MiB of padding within each compressed row set's PNG
+limit. Preserve the exact chunk extent through comparison, CRC, replay
+and rollback. Test `ReusedIdatCapacityChecksOnlyTheVerifiedPrefix` when
+changing buffer lifetimes or row reuse.
+
 Use one `Image.NewPngAtlasReader()` per frequently updated page. Supply the
 complete PNG to `reader.Decode(data,maxPixels,maxInputBytes,maxWork)` and
 check the result before reading row counters. Keep independent pixel and

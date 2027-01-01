@@ -512,7 +512,10 @@ An empty error string means all `4 * width * height` bytes are ready.
 The destination must have exactly that length. Keep the displayed frame
 separate until the entire candidate passes validation. The reader can
 reuse two sets of compressed row buffers and retains up to 16 MiB of
-spare pixel rows alongside its verified history. Other PNG layouts
+spare pixel rows alongside its verified history. Each compressed set
+reserves up to 2 MiB of slack within its admitted PNG byte limit. Each
+row uses its exact chunk extent through the CRC. Capacity and old tail
+bytes never affect comparison, decoding or the verified history. Other PNG layouts
 still use the full decoder and charge for copying into the destination.
 Caller changes to either output never become decoder history.
 

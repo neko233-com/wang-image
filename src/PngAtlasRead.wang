@@ -31,10 +31,37 @@ class SpareRows {
 }
 fn Pool()->SpareRows{return new SpareRows{Rows:[],Free:[],Empty:[]};}
 class Row {
-    Idat:bytes; Index:int32; Up:bool; Sum:int64; Changed:bool;
-    fn Read(data:bytes,pos:int32,n:int32)->bool{
-        if(self.Idat.Len()!=n){self.Idat=Bytes.New(n);}
+    Idat:bytes; Used:int32; Index:int32; Up:bool; Sum:int64; Changed:bool;
+    fn Read(data:bytes,pos:int32,n:int32,room:int32)->bool{
+        const capacity=self.Idat.Len();
+        // Allocate exact copies for the first two generations. Only
+        // grant headroom once a row has actually changed its extent.
+        // One 256-pixel RGBA brush can alter about a kilobyte
+        // on a row. The aggregate page budget takes precedence.
+        if(capacity<n||capacity-n>room||capacity-n>2048){
+            var extra=0;
+            if(capacity>0){
+                extra=n/2;if(extra>1024){extra=1024;}
+                if(extra>room){extra=room;}
+            }
+            self.Idat=Bytes.New(n+extra);
+        }
+        self.Used=n;
         return Binary.copy(self.Idat,0,data,pos,n);
+    }
+    fn Matches(other:Row)->bool{
+        if(self.Used!=other.Used){return false;}
+        const a=self.Idat;const b=other.Idat;const n=self.Used;
+        if(a.Len()==n&&b.Len()==n){return a==b;}
+        // Different capacity and old tail bytes cannot invalidate or
+        // authenticate a row. Include the entire prefix through the CRC.
+        var i=0;
+        while(i<=n-16){
+            if(Simd.MaskBits(Simd.BitXorInt32(Simd.Load(a,i),Simd.Load(b,i)))!=0){return false;}
+            i+=16;
+        }
+        while(i<n){if(a[i]!=b[i]){return false;}i+=1;}
+        return true;
     }
     fn Restore(input:Large.AtlasAudit,stride:int32,spare:SpareRows)->bool{
         self.Index=spare.Take(stride);
@@ -49,18 +76,24 @@ class Slot {
     A:Row; B:Row; First:bool; Pending:bool;
     fn Reset(spare:SpareRows){
         var reserve=self.A;if(self.First){reserve=self.B;}
-        reserve.Release(spare);reserve.Idat=b"";
+        reserve.Release(spare);reserve.Idat=b"";reserve.Used=0;
     }
     fn Commit(spare:SpareRows){
-        var reserve=self.B;if(!self.First){reserve=self.A;}
+        // Rotate the compressed sets together so each remains within
+        // its own checked capacity. Transfer unchanged pixel ownership
+        // without copying or marking a clean row for publication.
+        var reserve=self.B;var active=self.A;
+        if(!self.First){reserve=self.A;active=self.B;}
         if(reserve.Changed){
-            self.First=!self.First;self.Pending=true;
-            if(self.First){reserve=self.B;}else{reserve=self.A;}
-            reserve.Release(spare);
+            self.Pending=true;active.Release(spare);
+        }else{
+            reserve.Index=active.Index;active.Index= -1;
+            reserve.Up=active.Up;
         }
+        self.First=!self.First;
     }
 }
-fn Blank()->Row{return new Row{Idat:b"",Index: -1,Up:false,Sum:0,Changed:false};}
+fn Blank()->Row{return new Row{Idat:b"",Used:0,Index: -1,Up:false,Sum:0,Changed:false};}
 
 fn Fail(error:string)->Codec.PngDecoded{
     return new Codec.PngDecoded{Ok:false,Error:error.AsBytes().AsString(),Width:0,Height:0,Data:b""};
@@ -184,16 +217,20 @@ pub class Page {
         const input=self.Audit[0];const crc=self.Crc;
         const adler=Checksum.new_adler32();
         var reused=0;var priorChanged=false;var priorSkipped=false;
+        // At most 2 MiB of unused capacity per set, charged against
+        // the caller's PNG limit. Every candidate spends this once.
+        var room=limit-n;if(room>2097152){room=2097152;}
         var pos=33;
         for y in 0..h{
             const slot=slots[y];var row=slot.B;var active=slot.A;
             if(!slot.First){row=slot.A;active=slot.B;}
             const length=12+(Binary.read_be(data,pos,4) as int32);
-            if(!row.Read(data,pos,length)){return Fail("InvalidChunk");}
+            if(!row.Read(data,pos,length,room)){return Fail("InvalidChunk");}
+            room-=row.Idat.Len()-length;
             const idat=row.Idat;pos+=length;
             // Equal means the entire previously verified chunk including
             // length, type and CRC. Up also requires equal restored history.
-            if(compatible&&active.Idat==idat&&(!priorChanged||!active.Up)){
+            if(compatible&&active.Matches(row)&&(!priorChanged||!active.Up)){
                 row.Changed=false;row.Sum=active.Sum;
                 priorChanged=false;priorSkipped=true;reused+=1;
             }else{
@@ -205,7 +242,7 @@ pub class Page {
                     if(!previous.First){anchor=previous.B;}
                     if(!input.Seed(spare.Rows[anchor.Index])){return Fail("Predictor");}
                 }
-                if(!input.Replay(idat,y==0,y==h-1)){return self.Full(data,n,pixels,limit,work-bound,destination);}
+                if(!input.ReplayPrefix(idat,length,y==0,y==h-1)){return self.Full(data,n,pixels,limit,work-bound,destination);}
                 if(!row.Restore(input,stride,spare)){return Fail("PixelMismatch");}
                 priorChanged=!compatible||spare.Rows[active.Index]!=spare.Rows[row.Index];
                 priorSkipped=false;row.Changed=true;
