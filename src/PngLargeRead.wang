@@ -3,6 +3,7 @@
 // cross-row matches and tighter work budgets keep the stock decoder.
 import Binary;
 import Checksum;
+import "./PngSums.wang" as Sums;
 import Png;
 import "./DeflateEncode.wang" as Codes;
 import "./PngCodec.wang" as Codec;
@@ -12,7 +13,7 @@ fn Failed(reason:string)->Codec.PngDecoded{
 }
 
 class Reader {
-    Z:bytes; Pos:int32; End:int32; Bits:int32; Acc:int32;
+    Z:bytes; Pos:int32; End:int32;
     Fixed:bytes; Width:bytes; Distances:bytes; Pow:bytes;
     Raw:bytes; Zero:bytes; Previous:int32; Repeated:bool;
     Lengths:List<int32>; Steps:List<int32>;
@@ -33,32 +34,6 @@ class Reader {
             if(i<32){self.Distances[i]=r/16;}
         }
     }
-    fn Scale(n:int32)->int32{
-        if(n<=7){return self.Pow[n] as int32;}
-        return (self.Pow[n-8] as int32)*256;
-    }
-    fn Fill(n:int32){
-        while(self.Bits<n&&self.Pos<self.End){
-            self.Acc+=(self.Z[self.Pos] as int32)*self.Scale(self.Bits);
-            self.Bits+=8;self.Pos+=1;
-        }
-    }
-    fn Take(n:int32)->int32{
-        if(n==0){return 0;}
-        if(self.Bits<n){self.Fill(n);if(self.Bits<n){return -1;}}
-        const scale=self.Scale(n);const v=self.Acc%scale;
-        self.Bits-=n;self.Acc/=scale;return v;
-    }
-    fn Symbol()->int32{
-        if(self.Bits<9){self.Fill(9);}
-        const ix=self.Acc%512;var width=self.Width[ix] as int32;
-        var sym=self.Fixed[ix] as int32;
-        if(width>10){width-=10;sym+=256;}
-        // A final EOB can have just seven bits left in the payload.
-        if(self.Bits<width){return -1;}
-        self.Bits-=width;self.Acc/=self.Scale(width);
-        return sym;
-    }
     fn Copy(at:int32,distance:int32,length:int32)->bool{
         if(distance>=length){return Binary.copy(self.Raw,at,self.Raw,at-distance,length);}
         if(distance==1&&self.Raw[at-1]==0){return Binary.copy(self.Raw,at,self.Zero,0,length);}
@@ -71,40 +46,84 @@ class Reader {
         }
         return true;
     }
-    fn Row(last:bool,emit:bool)->bool{
+    // A row starts on a byte boundary. Keep the bit reservoir local to
+    // this scan and read from the caller's window, never from a copy of
+    // the IDAT. Both the shape check and the full pass use this path.
+    fn Row(z:bytes,last:bool,emit:bool)->bool{
         var kind=2;if(last){kind=3;}
-        if(self.Take(3)!=kind){return false;}
-        var at=0;const size=self.Raw.Len();
+        var pos=self.Pos;const end=self.End;
+        if(pos>=end||z[pos]%8!=kind){return false;}
+        var acc=(z[pos] as int32)/8;var bits=5;pos+=1;
+        const raw=self.Raw;var at=0;const size=raw.Len();
+        const pow=self.Pow;const fixed=self.Fixed;const widths=self.Width;
+        const lengths=self.Lengths;const steps=self.Steps;const distances=self.Distances;
         while(at<size){
-            const sym=self.Symbol();
-            if(sym<0||sym==256||sym>285){return false;}
-            if(sym<256){
-                if(at==0&&sym>4){return false;}
-                if(emit){self.Raw[at]=sym;}
+            // Symbol length is at most nine. A seven-bit code is
+            // reserved for EOB or a match and never ends a literal run.
+            if(bits<8&&pos<end){
+                acc+=(z[pos] as int32)*(pow[bits] as int32);pos+=1;bits+=8;
+            }
+            if(bits==8&&pos<end){acc+=(z[pos] as int32)*256;pos+=1;bits+=8;}
+            const ix=acc%512;const width=widths[ix] as int32;
+            const symbol=fixed[ix] as int32;
+            if(width<=9){
+                if(bits<width||(at==0&&symbol>4)){return false;}
+                if(width==8){acc/=256;}else{acc/=512;}
+                bits-=width;
+                if(emit){raw[at]=symbol;}
                 at+=1;
             }else{
-                const info=self.Lengths.Get(sym-257);
-                const extra=self.Take(info%16);
-                if(extra<0||(sym==284&&extra==31)){return false;}
+                const length=width-10;
+                if(bits<length||symbol==0||symbol>29){return false;}
+                if(length==7){acc/=128;}else{acc/=256;}
+                bits-=length;
+                const info=lengths.Get(symbol-1);const le=info%16;
+                const need=le+5;
+                while(bits<need&&pos<end){
+                    var scale=256;if(bits<8){scale=pow[bits] as int32;}else if(bits==9){scale=512;}
+                    acc+=(z[pos] as int32)*scale;pos+=1;bits+=8;
+                }
+                if(bits<need){return false;}
+                const factor=pow[le] as int32;const extra=acc%factor;
+                if(symbol==28&&extra==31){return false;}
                 const n=info/16+extra;
                 if(n>size-at){return false;}
-                const index=self.Take(5);if(index<0){return false;}
-                const ds=self.Distances[index] as int32;if(ds>29){return false;}
-                const step=self.Steps.Get(ds);
-                const de=self.Take(step%16);if(de<0){return false;}
-                const distance=step/16+de;
+                acc/=factor;
+                const ds=distances[acc%32] as int32;if(ds>29){return false;}
+                bits-=need;acc/=32;
+                const step=steps.Get(ds);const de=step%16;
+                while(bits<de&&pos<end){
+                    var scale=0;
+                    if(bits<8){scale=pow[bits] as int32;}else{scale=(pow[bits-8] as int32)*256;}
+                    acc+=(z[pos] as int32)*scale;pos+=1;bits+=8;
+                }
+                if(bits<de){return false;}
+                var div=0;
+                if(de<8){div=pow[de] as int32;}else{div=(pow[de-8] as int32)*256;}
+                const distance=step/16+acc%div;
+                acc/=div;bits-=de;
                 if(distance>at){return false;}
-                if(emit&&!self.Copy(at,distance,n)){return false;}
+                if(emit){
+                    if(n<=12){
+                        for i in 0..n{raw[at+i]=raw[at+i-distance];}
+                    }else if(!self.Copy(at,distance,n)){return false;}
+                }
                 at+=n;
             }
         }
-        if(self.Symbol()!=256){return false;}
-        if(!last&&self.Take(3)!=0){return false;}
-        // Undo whole-byte lookahead before aligning to LEN/NLEN or Adler.
-        self.Pos-=self.Bits/8;self.Bits=0;self.Acc=0;
-        if(last){return self.Pos==self.End;}
+        // Fixed EOB is seven zero bits. The next non-final, empty
+        // stored block starts with another three zero bits.
+        var tail=7;var modulus=128;
+        if(!last){tail=10;modulus=1024;}
+        while(bits<tail&&pos<end){
+            var scale=256;if(bits<8){scale=pow[bits] as int32;}else if(bits==9){scale=512;}
+            acc+=(z[pos] as int32)*scale;pos+=1;bits+=8;
+        }
+        if(bits<tail||acc%modulus!=0){return false;}
+        self.Pos=pos-(bits-tail)/8;
+        if(last){return self.Pos==end;}
         const p=self.Pos;
-        if(p>self.End-4||self.Z[p]!=0||self.Z[p+1]!=0||self.Z[p+2]!=255||self.Z[p+3]!=255){return false;}
+        if(p>end-4||z[p]!=0||z[p+1]!=0||z[p+2]!=255||z[p+3]!=255){return false;}
         self.Pos+=4;return true;
     }
     fn Next(last:bool,emit:bool)->bool{
@@ -121,7 +140,7 @@ class Reader {
                 return true;
             }
         }
-        self.Previous=start;return self.Row(last,emit);
+        self.Previous=start;return self.Row(self.Z,last,emit);
     }
     fn Shape(height:int32)->bool{
         for y in 0..height{if(!self.Next(y==height-1,false)){return false;}}
@@ -130,7 +149,7 @@ class Reader {
 }
 
 fn NewReader(row:int32)->Reader{
-    const input=new Reader{Z:b"",Pos:2,End:0,Bits:0,Acc:0,Fixed:Bytes.New(512),
+    const input=new Reader{Z:b"",Pos:2,End:0,Fixed:Bytes.New(512),
         Width:Bytes.New(512),Distances:Bytes.New(32),Pow:Crypto.HexDecodeBytes("0102040810204080"),
         Raw:Bytes.New(row+1),Zero:Bytes.New(258),Previous:0,Repeated:false,Lengths:List.New(),Steps:List.New()};
     input.Init();
@@ -146,8 +165,27 @@ class Pixels {
         if(filter==0||(filter==2&&offset==0)){
             if(!Binary.copy(self.Rgba,0,raw,1,row)){return false;}
         }else if(filter==1){
-            for x in 0..4{self.Rgba[x]=raw[1+x];}
-            for x in 4..row{self.Rgba[x]=((raw[1+x] as int32)+(self.Rgba[x-4] as int32))%256;}
+            // Four RGBA pixels form four independent word lanes. Prefix
+            // additions at offsets 1 and 2 recover Sub within each group.
+            // Broadcast the last restored pixel as the next group's seed.
+            const low=Simd.Int32x4(2139062143,2139062143,2139062143,2139062143);
+            const high=Simd.Int32x4(-2139062144,-2139062144,-2139062144,-2139062144);
+            var carry=0;var x=0;
+            while(x<=row-16){
+                const a=Simd.Load(raw,1+x);
+                const b=Simd.Int32x4(0,Simd.Lane(a,0),Simd.Lane(a,1),Simd.Lane(a,2));
+                const pair=Simd.BitXorInt32(Simd.Add(Simd.BitAndInt32(a,low),Simd.BitAndInt32(b,low)),
+                    Simd.BitAndInt32(Simd.BitXorInt32(a,b),high));
+                const c=Simd.Int32x4(0,0,Simd.Lane(pair,0),Simd.Lane(pair,1));
+                const triple=Simd.BitXorInt32(Simd.Add(Simd.BitAndInt32(pair,low),Simd.BitAndInt32(c,low)),
+                    Simd.BitAndInt32(Simd.BitXorInt32(pair,c),high));
+                const d=Simd.Int32x4(carry,carry,carry,carry);
+                const value=Simd.BitXorInt32(Simd.Add(Simd.BitAndInt32(triple,low),Simd.BitAndInt32(d,low)),
+                    Simd.BitAndInt32(Simd.BitXorInt32(triple,d),high));
+                Simd.Store(self.Rgba,x,value);carry=Simd.Lane(value,3);x+=16;
+            }
+            if(x==0){for j in 0..4{self.Rgba[j]=raw[1+j];}x=4;}
+            while(x<row){self.Rgba[x]=((raw[1+x] as int32)+(self.Rgba[x-4] as int32))%256;x+=1;}
         }else if(filter==2){
             // Add the low seven bits independently, then XOR back the
             // two high bits. No carry may enter an adjacent byte.
@@ -220,11 +258,11 @@ fn Read(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,expect:byte
     if(expect.Len()==0){out=Bytes.New(row*snap.height);}
     else{compare=Bytes.New(row);}
     const pixels=new Pixels{Rgba:Bytes.New(row),Expected:expect,Output:out,Compare:compare};
-    const adler=Checksum.new_adler32();const part=Checksum.new_adler32();
+    const adler=Checksum.new_adler32();var part:int64=1;
     for y in 0..snap.height{
         if(!input.Next(y==snap.height-1,true)){return Failed("invalid_scanline_length");}
-        if(!input.Repeated){part.reset();part.write(input.Raw);}
-        const sum=adler.combine(part.sum(),input.Raw.Len() as int64);
+        if(!input.Repeated){part=Sums.Adler(input.Raw);}
+        const sum=adler.combine(part,input.Raw.Len() as int64);
         if(sum<0){return Failed("checksum_mismatch");}
         adler.a=sum%65536;adler.b=sum/65536;
         if(!pixels.Restore(input.Raw,y*row)){return Failed("PixelMismatch");}
@@ -247,7 +285,7 @@ pub fn Verify(data:bytes,expected:bytes,w:int32,h:int32,maxPixels:int64,maxInput
 // pass can reconstruct the old neighbours of a changed interval without
 // decoding the rest of the image or retaining a second full canvas.
 pub class AtlasAudit {
-    private Input:Reader;private Scan:Pixels;private Crc:Checksum.Crc32;
+    private Input:Reader;private Scan:Pixels;private Crc:Sums.Rows;
     private Filter:int32;private CopyIdat:bytes;private CopySum:int64;
     pub fn Up()->bool{return self.Filter==2;}
     fn Unpack(chunk:bytes,first:bool,last:bool)->bool{
@@ -256,8 +294,8 @@ pub class AtlasAudit {
         if(last){end-=4;}
         if(end<=start||chunk.Len()>36889){return false;}
         if(first&&(chunk[8]!=120||chunk[9]!=1)){return false;}
-        const r=self.Input;r.Z=chunk.Slice(0,chunk.Len());r.Pos=start;r.End=end;r.Bits=0;r.Acc=0;
-        if(!r.Row(last,true)||r.Pos!=end){return false;}
+        const r=self.Input;r.Pos=start;r.End=end;
+        if(!r.Row(chunk,last,true)||r.Pos!=end){return false;}
         self.Filter=r.Raw[0] as int32;
         return self.Filter<=2;
     }
@@ -272,8 +310,7 @@ pub class AtlasAudit {
                 !Binary.copy(self.Scan.Compare,0,pixels,y*row,row)||self.Scan.Rgba!=self.Scan.Compare){return -1;}
             self.Filter=2;return self.CopySum;
         }
-        self.Crc.reset();
-        if(!self.Crc.write_window(chunk,4,n-8)||self.Crc.sum()!=Binary.read_be(chunk,n-4,4)){return -1;}
+        if(self.Crc.Window(chunk,4,n-8)!=Binary.read_be(chunk,n-4,4)){return -1;}
         if(!self.Unpack(chunk,y==0,last)){return -1;}
         var at=0;
         if(y>0){
@@ -282,7 +319,7 @@ pub class AtlasAudit {
         }
         if(!self.Scan.Restore(self.Input.Raw,at)||
             !Binary.copy(self.Scan.Compare,0,pixels,y*row,row)||self.Scan.Compare!=self.Scan.Rgba){return -1;}
-        const sum=Checksum.adler32(self.Input.Raw);
+        const sum=Sums.Adler(self.Input.Raw);
         if(self.CopyIdat.Len()==0&&y>0&&!last&&self.Up()&&
             Binary.copy(self.Scan.Compare,0,pixels,(y-1)*row,row)&&self.Scan.Rgba==self.Scan.Compare){
             self.CopyIdat=chunk.Slice(0,n);self.CopySum=sum;
@@ -301,8 +338,11 @@ pub class AtlasAudit {
     }
     // Detached row and checksum after a successful Replay. The private
     // filter buffer includes the predictor byte required by zlib Adler.
+    pub fn CopyRestoredRow(destination:bytes)->bool{
+        return destination.Len()==self.Scan.Rgba.Len()&&Binary.copy(destination,0,self.Scan.Rgba,0,destination.Len());
+    }
     pub fn RestoredRow()->bytes{return self.Scan.Rgba.Slice(0,self.Scan.Rgba.Len());}
-    pub fn FilteredSum()->int64{return Checksum.adler32(self.Input.Raw);}
+    pub fn FilteredSum()->int64{return Sums.Adler(self.Input.Raw);}
     pub fn Matches(pixels:bytes,y:int32)->bool{
         const row=self.Scan.Rgba.Len();
         return y>=0&&y<8192&&Binary.copy(self.Scan.Compare,0,pixels,y*row,row)&&
@@ -314,5 +354,5 @@ pub fn NewAtlasAudit(width:int32)->AtlasAudit{
     var row=4;if(width>=1&&width<=8192){row=width*4;}
     const reader=NewReader(row);
     const scan=new Pixels{Rgba:Bytes.New(row),Expected:b"",Output:Bytes.New(row*2),Compare:Bytes.New(row)};
-    return new AtlasAudit{Input:reader,Scan:scan,Crc:Checksum.new_crc32(),Filter:0,CopyIdat:b"",CopySum:0};
+    return new AtlasAudit{Input:reader,Scan:scan,Crc:Sums.New(),Filter:0,CopyIdat:b"",CopySum:0};
 }

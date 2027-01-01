@@ -80,3 +80,17 @@ fn Framed(z:bytes)->bytes{return Codec.BuildFramePng(z,0,z.Len(),66,2,z.Len(),0)
     pixels[4*row+22]=0;
     AssertEq(Image.VerifyPngLargeRgba8(image.Data,pixels,w,h,w*h,65536,16000000000),"PixelMismatch");
 }
+
+@Test fn PackedSubAndLastPartialVector(){
+    // Horizontal gradients force Sub. The carry into the next group can
+    // be negative as a signed word, and each byte is modulo 256.
+    for w in [1,2,3,4,5,6,7,8,27,260]{
+        const rgba=Bytes.New(4*w);
+        for x in 0..w{
+            rgba[4*x]=(249+7*x)%256;rgba[4*x+1]=(72+5*x)%256;
+            rgba[4*x+2]=(215+13*x)%256;rgba[4*x+3]=(239+17*x)%256;
+        }
+        const enc=Image.EncodePngLargeCompressedRgba8(rgba,w,1,w,4096,16000000000);
+        Assert(enc.Ok);Compare(enc.Data,rgba,w,1);
+    }
+}
