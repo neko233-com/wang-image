@@ -317,6 +317,7 @@ pub fn ReadKtx2Mip(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32
 // Owner-local cache of verified, row-independent atlas PNG blocks.
 pub class PngAtlas{
     private Page:PngRows.AtlasPage;
+    Report:PngRows.AtlasResult;
     pub fn Encode(rgba:bytes)->PngRows.AtlasResult{return self.Page.Encode(rgba);}
     pub fn Update(rgba:bytes,dirtyRows:bytes)->PngRows.AtlasResult{return self.Page.Update(rgba,dirtyRows);}
     // Only pass inactive storage. On success use the original output if
@@ -325,11 +326,16 @@ pub class PngAtlas{
     pub fn UpdateInto(rgba:bytes,dirtyRows:bytes,output:bytes)->PngRows.AtlasResult{
         return self.Page.UpdateInto(rgba,dirtyRows,output);
     }
+    // The status may be reused on the next UpdateBorrowed call.
+    // Store needed scalars and replacement Data before then.
+    pub fn UpdateBorrowed(rgba:bytes,dirtyRows:bytes,output:bytes){
+        self.Page.UpdateBorrowed(rgba,dirtyRows,output,self.Report);
+    }
     pub fn Snapshot()->bytes{return self.Page.Snapshot();}
     pub fn EncodedBytes()->int32{return self.Page.EncodedBytes();}
 }
 pub fn NewPngAtlasRgba8(width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->PngAtlas{
-    return new PngAtlas{Page:PngRows.NewAtlasPage(width,height,maxPixels,maxOutputBytes,maxWork)};
+    return new PngAtlas{Page:PngRows.NewAtlasPage(width,height,maxPixels,maxOutputBytes,maxWork),Report:PngRows.NewAtlasResult()};
 }
 
 // One independent reader per live page. Output pixels may be mutated by

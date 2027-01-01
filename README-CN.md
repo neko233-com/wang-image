@@ -295,6 +295,13 @@ LZW 直接读取子块，检查清除/结束码、最大12位字典、前缀链�
 字节可用于摘要和发布。消费者确认更新之前保留活动页。原有 `Encode`、`Update`
 和 `Snapshot` 仍返回独立、长度精确的字节。
 
+单写入者可以调用 `page.UpdateBorrowed(rgba,rows,spare)`，随后立即读取
+`page.Report`。输出选择和验证规则与 `UpdateInto` 一致。报告只读，下次调用
+`UpdateBorrowed` 就会覆盖报告，调用前应保存所需计数以及替换缓冲的 `Data`
+引用。更新失败时报告的宽高、行数和数据全部清零，已经提交的 PNG 不变。
+宽图局部更新时，每个需要扩容的行最多预留 1,536 字节，所有活动行预留量
+仍受 2 MiB 总上限约束。
+
 读取频繁刷新的图集时，为每一页创建独立的 `Image.NewPngAtlasReader()`。
 将完整 PNG 传给 `reader.Decode(png,maxPixels,maxInputBytes,maxWork)`。
 预算与大图解码相同。读取器仅在压缩块及预测所需像素匹配时复用已验证行，

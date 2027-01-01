@@ -292,3 +292,37 @@ fn CheckOwner(owner:Image.PngAtlas,png:bytes){
     const next=owner.Update(fresh,dirty);
     Assert(next.Ok);Verify(next.Data,fresh,w,h);
 }
+
+@Test fn BorrowedStatusKeepsDetachedResultsAndVerifiedPrefixes(){
+    const w=1024;const h=4;const pixels=Bytes.New(w*h*4);
+    const page=Image.NewPngAtlasRgba8(w,h,w*h,32768,16000000000);
+    const initial=page.Encode(pixels);Assert(initial.Ok);
+    const rows=Bytes.New(h);const spare=Bytes.New(32768);
+    const saved=page.UpdateInto(pixels,rows,spare);
+    Assert(saved.Ok&&saved.EncodedRows==0&&saved.Data.Len()==0);
+    rows[0]=1;pixels[16]=65;
+    page.UpdateBorrowed(pixels,rows,b"");
+    const reply=page.Report;
+    Assert(reply.Ok&&reply.EncodedRows==2&&reply.ReusedRows==2);
+    const owned=reply.Data;const n=page.EncodedBytes();
+    Assert(owned.Len()>=n);
+    const exact=owned.Slice(0,n);
+    CheckOwner(page,exact);
+    rows[2]=2;
+    page.UpdateBorrowed(pixels,rows,spare);
+    Assert(!reply.Ok&&reply.Error=="InvalidRowMask"&&reply.Data.Len()==0);
+    Assert(reply.EncodedRows==0&&reply.ReusedRows==0&&reply.Width==0&&reply.Height==0);
+    CheckOwner(page,exact);
+    rows[2]=0;
+    for i in 0..4{
+        pixels[17+i]=(i+1)*19;
+        page.UpdateBorrowed(pixels,rows,spare);
+        Assert(reply.Ok&&reply.Width==w&&reply.Height==h&&reply.Error=="");
+        Assert(reply.Data.Len()==0&&reply.EncodedRows==2&&reply.ReusedRows==2);
+    }
+    const wire=spare.Slice(0,page.EncodedBytes());CheckOwner(page,wire);
+    Verify(wire,pixels,w,h);
+    Assert(owned.Slice(0,n)==exact);
+    Assert(initial.Ok&&initial.EncodedRows==h&&initial.Data!=wire);
+    Assert(saved.Ok&&saved.EncodedRows==0&&saved.Data.Len()==0);
+}

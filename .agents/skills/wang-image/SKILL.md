@@ -382,6 +382,15 @@ otherwise. Read only the prefix of length `page.EncodedBytes()`. Keep live
 storage independent through validation and handoff. Exercise PngAtlasPatch
 for exact snapshots, stale edges, aliases, no-op masks, growth and retries.
 
+Use `page.UpdateBorrowed(rgba,dirtyRows,spare)` for an owner-local
+publication loop. Read `page.Report.Ok` and consume the other fields
+immediately, including any replacement buffer. Do not mutate the report.
+The next borrowed update reuses it on both success and failure. Existing
+`UpdateInto` results remain independent. Exercise
+`BorrowedStatusKeepsDetachedResultsAndVerifiedPrefixes` in PngAtlasPatch
+in VM and native modes. Short bands of wide rows may reserve up to
+1,536 bytes on growth under the shared 2 MiB active padding limit.
+
 ## Explicit flat Radiance RGBE
 
 Use `Image.DecodeRadianceRgbeFlat(data,maxPixels,maxInputBytes)` only for a complete flat uncompressed RGBE raster, width/height1..16384, ≤4,194,304 pixels/32 MiB input, exact width×height×4 and no trailing bytes. Shares prior strict printable LF header and `-Y height +X width`, FORMAT/comment-only attributes; old modern RLE API still requires width≥8. Reject old repeat `1,1,1,n` anywhere and modern row-start `2,2,<128,...` for width≥8 before allocation, no fallback. Detach original bytes incl E=0 hidden mantissas, no implicit exposure/colour/orientation or GPU/device/installed claim. Use existing separate explicit RGB Float32 midpoint bridge only if needed.

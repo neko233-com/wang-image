@@ -494,6 +494,16 @@ the PNG. Never hash or publish the unused suffix. Separate the active and
 staging buffers until the consumer accepts the update. `Encode`, `Update`
 and `Snapshot` still return exact-length detached bytes.
 
+For a single writer that consumes each status immediately, call
+`page.UpdateBorrowed(rgba,rows,spare)` and read `page.Report`. It has the
+same output selection, admission and verification rules as `UpdateInto`.
+Treat the report as read-only. It is overwritten on the next borrowed
+update, including on failure. Save needed counts and the replacement
+`Data` reference before the next call. A rejected edit clears the report
+dimensions, row counts and data, leaving the committed PNG unchanged.
+For short bands of wide rows, each growing slot can reserve up to 1,536
+extra bytes within the same 2 MiB active padding budget.
+
 Use one `Image.NewPngAtlasReader()` per live atlas page. Call
 `reader.Decode(png,maxPixels,maxInputBytes,maxWork)` with the complete
 file and the same limits as `DecodePngLargeRgba8`. The reader can reuse
