@@ -1,0 +1,881 @@
+name: Wang Image exact ByteCodec alignment witness
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed workflow main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed workflow main tree, required: true, type: string}
+      candidate: {description: Exact reviewed two-path transient commit, required: true, type: string}
+      tree: {description: Exact reviewed transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-image-bytecodec-alignment
+  cancel-in-progress: false
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Admit exact public workflow and immutable validation reference
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-image
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          test -f /usr/bin/python3.12 && test ! -L /usr/bin/python3.12
+          /usr/bin/python3.12 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys,pathlib
+          p=pathlib.Path(sys.argv[1])
+          assert p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=1048576
+          r=json.loads(p.read_bytes())["repository"]
+          assert r["id"]==1505127670 and r["full_name"]=="neko233-com/wang-image" and r["private"] is False and r["default_branch"]=="main"
+          PY
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-image.git
+          ref="refs/tags/validation-image-bytecodec-alignment-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          original_tags=$(git ls-remote --tags --refs "$remote" | awk -F '\t' -v ref="$ref" '$2 != ref' | LC_ALL=C sort)
+          test "$original_tags" = "$(printf '%b' '0475f640a13af935a574b79df74db4919cd28bf1	refs/tags/v0.14.0\n090e12ac1c7f79f1e213aa447ae7b4938cc975dd	refs/tags/v0.4.0\n0c2e2a9a13df3de14c7fb3fa885c0b847c0838d9	refs/tags/v0.30.0\n1193c876a6265be77459b9afcc7c204623244c85	refs/tags/v0.21.0\n26fce5abc324871cc51d92d5c6f947f0a699d053	refs/tags/v0.1.0\n28c92e3bd775638a21688776596a536262cc99d3	refs/tags/v0.10.0\n324c63e6a5d6fdef42cebc3d2784da31fcc58d82	refs/tags/v0.25.0\n393ad0445ef3f522eddceb44827b35d1e9ef4475	refs/tags/v0.19.0\n40cd9ffc31f91d3e2530108bd57c23242cd96929	refs/tags/v0.20.0\n40df8e2568bfaa2b76c6fd04826c29fe9b18fd81	refs/tags/v0.16.0\n41fe0690a3c357e6cad24db8ab9b77cb308318f8	refs/tags/v0.32.0\n4244d2a59b3e469195bf0a8466ed2130fafde67f	refs/tags/v0.29.0\n4efd1a4bcbf6858804f54deeaa4463b471708ee2	refs/tags/v0.24.0\n50648c2f0461ac23b0ea19d4626e803da6495945	refs/tags/v0.31.0\n522dce795b70b7d71ec45d0c28e4b29ae45ea64a	refs/tags/v0.13.0\n64170ac3945e95f194ef3cd479a3b28f9a98d048	refs/tags/v0.9.0\n6ccf7256f84000aaf2a3ffd0432d5cbb03a4fd42	refs/tags/v0.8.0\n739df721197e1cf6a547e1bd5ea18ba75c66b46a	refs/tags/v0.18.0\n7ad6f17df1815034dc3ad106c3336d68ee0384c0	refs/tags/v0.7.0\n842244c0c11694046a818bce1cbb9f6b911b2529	refs/tags/v0.22.0\n85cd4f8ca5043d03270c2d1dc56590a5251e33f4	refs/tags/v0.2.0\n8fbb63198dcde88d0700e7ea2edb29e272a09952	refs/tags/v0.17.0\n978f85ecee029534fbc6a439889ff5a9a31a6683	refs/tags/v0.3.0\n9f11804d546ca4b2899e7e142d476a7f39a85648	refs/tags/v0.28.0\na1d17501bab6cdd9455fea0a94dc8ef352933c9d	refs/tags/v0.12.0\nbce34a97a36ee897c694d3f6a7952052d1aa4124	refs/tags/v0.23.0\nbd6bfec8f5eeb21795b9ddcb7f3a1c054a3b5f0c	refs/tags/v0.6.0\nbfa3d58ada34372ecdd40082f9e2f74629a1c8f9	refs/tags/v0.15.0\nc1b98be2e3fba032ad9343dd7802ed9c1ce6d2bd	refs/tags/v0.27.0\nc57f029095d1ea5f3e746fe8d53fc842dc6aa57a	refs/tags/v0.11.0\nd59a8af7d4dc0eac4c78dbdf5057e0f23b38de07	refs/tags/v0.5.0\ne179bb0109c19c95d1ebdc62e0e94d5dfe4c0118	refs/tags/v0.33.0\nf1ccb32883a15d80523334e9c37d1377cae851bf	refs/tags/v0.26.0')"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-image-bytecodec-alignment-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 -- "$root"
+          printf 'WITNESS_ROOT=%s\n' "$root" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 2097152
+      - name: Checkout exact advertised validation reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 3
+          sparse-checkout: |
+            /src/
+            /wang.toml
+            /wang.lock
+            /wang-toolchain.toml
+            /.github/workflows/bytecodec-alignment-witness.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Freeze exact metadata-only candidate and source closure
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test "$(git rev-list --parents -n1 "$BASE")" = "$BASE f02c46cc901e5100945ace36faab9d0788e0c2ef"
+          test "$(git rev-parse 'f02c46cc901e5100945ace36faab9d0788e0c2ef^{tree}')" = 2582919652b7c36716b7226de72fa6d00ebaef92
+          test -z "$(git status --porcelain)"
+          workflow=.github/workflows/bytecodec-alignment-witness.yml
+          test "$(git diff --no-renames --name-status f02c46cc901e5100945ace36faab9d0788e0c2ef "$BASE")" = "$(printf 'A\t%s' "$workflow")"
+          test "$(git diff --no-renames --name-status "$BASE" HEAD)" = "$(printf 'M\twang-toolchain.toml\nM\twang.lock')"
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git ls-tree -r --name-only f02c46cc901e5100945ace36faab9d0788e0c2ef | wc -l | tr -d '[:space:]')" = 182
+          test "$(git ls-tree -r --name-only HEAD | wc -l | tr -d '[:space:]')" = 183
+          test "$(git ls-tree -r HEAD | awk '$1!="100644"{n++} END{print n+0}')" = 0
+          test ! -e 'tests/InstalledByteCodecImageHeaderConsumer.test.wang'
+          ! git cat-file -e "HEAD:tests/InstalledByteCodecImageHeaderConsumer.test.wang" 2>/dev/null
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Apng.wang")" = d24feb2e8f1cf4148357e3b97c5a774421fd8fa8
+          test "$(git rev-parse "$BASE:src/Apng.wang")" = d24feb2e8f1cf4148357e3b97c5a774421fd8fa8
+          test "$(git rev-parse "HEAD:src/Apng.wang")" = d24feb2e8f1cf4148357e3b97c5a774421fd8fa8
+          test "$(wc -c < 'src/Apng.wang' | tr -d '[:space:]')" = 16562
+          test "$(sha256sum 'src/Apng.wang' | cut -d' ' -f1)" = a4662ae1988373ed8e32657b3eb9e8666683195155cbb8e1320fea435c9f5410
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Bmp.wang")" = eb4d9e45cb76e4e9cd0f13591651a0dce8b833a7
+          test "$(git rev-parse "$BASE:src/Bmp.wang")" = eb4d9e45cb76e4e9cd0f13591651a0dce8b833a7
+          test "$(git rev-parse "HEAD:src/Bmp.wang")" = eb4d9e45cb76e4e9cd0f13591651a0dce8b833a7
+          test "$(wc -c < 'src/Bmp.wang' | tr -d '[:space:]')" = 16138
+          test "$(sha256sum 'src/Bmp.wang' | cut -d' ' -f1)" = 98e4d3a4e6312d55593760a2a1ff01c15c5986610ae759fcae074ca7fc8d938a
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Dds.wang")" = 7c56db8c781c64628275f81aee582437b9aa4eac
+          test "$(git rev-parse "$BASE:src/Dds.wang")" = 7c56db8c781c64628275f81aee582437b9aa4eac
+          test "$(git rev-parse "HEAD:src/Dds.wang")" = 7c56db8c781c64628275f81aee582437b9aa4eac
+          test "$(wc -c < 'src/Dds.wang' | tr -d '[:space:]')" = 4437
+          test "$(sha256sum 'src/Dds.wang' | cut -d' ' -f1)" = cc72bee5863de6c7fcb2d990380c5d56b88023f499c17fab4334fe4572f476b0
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/DeflateEncode.wang")" = 9bbe789a6085a41341181b5f64b0d70a6345e3dc
+          test "$(git rev-parse "$BASE:src/DeflateEncode.wang")" = 9bbe789a6085a41341181b5f64b0d70a6345e3dc
+          test "$(git rev-parse "HEAD:src/DeflateEncode.wang")" = 9bbe789a6085a41341181b5f64b0d70a6345e3dc
+          test "$(wc -c < 'src/DeflateEncode.wang' | tr -d '[:space:]')" = 20236
+          test "$(sha256sum 'src/DeflateEncode.wang' | cut -d' ' -f1)" = 9cbd752215119000ea2d8a84eaa595c8643eedb19aa2ff120d2ef16c1cca0ed8
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/FrameCanvas.wang")" = 31235b5b0d28afe887da08ca63a386c4a18e6421
+          test "$(git rev-parse "$BASE:src/FrameCanvas.wang")" = 31235b5b0d28afe887da08ca63a386c4a18e6421
+          test "$(git rev-parse "HEAD:src/FrameCanvas.wang")" = 31235b5b0d28afe887da08ca63a386c4a18e6421
+          test "$(wc -c < 'src/FrameCanvas.wang' | tr -d '[:space:]')" = 7950
+          test "$(sha256sum 'src/FrameCanvas.wang' | cut -d' ' -f1)" = 0c53ee91a65bc7ec6674f827787d8c09dd3dc328ce76690abc125e7db78cd7c7
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Gif.wang")" = 64f2f80546e7c904b5f9cd67ffc1dbdfe62151d1
+          test "$(git rev-parse "$BASE:src/Gif.wang")" = 64f2f80546e7c904b5f9cd67ffc1dbdfe62151d1
+          test "$(git rev-parse "HEAD:src/Gif.wang")" = 64f2f80546e7c904b5f9cd67ffc1dbdfe62151d1
+          test "$(wc -c < 'src/Gif.wang' | tr -d '[:space:]')" = 24374
+          test "$(sha256sum 'src/Gif.wang' | cut -d' ' -f1)" = e9a46fa3ae66323f983f66c64fc6093a2033860d9c1a1b47ea01fd6648f3f28b
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/GifPalette.wang")" = 8ee00b10d8ac5dbdc01ff5506f8b9f5fa4221a4f
+          test "$(git rev-parse "$BASE:src/GifPalette.wang")" = 8ee00b10d8ac5dbdc01ff5506f8b9f5fa4221a4f
+          test "$(git rev-parse "HEAD:src/GifPalette.wang")" = 8ee00b10d8ac5dbdc01ff5506f8b9f5fa4221a4f
+          test "$(wc -c < 'src/GifPalette.wang' | tr -d '[:space:]')" = 10153
+          test "$(sha256sum 'src/GifPalette.wang' | cut -d' ' -f1)" = 0024bf1da6cffd43e9d2873e2253a20c036ae67eae4d92df58df53d8f696273a
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Ico.wang")" = 612e63bcdd901f7ad4a93c0fa101720271c93596
+          test "$(git rev-parse "$BASE:src/Ico.wang")" = 612e63bcdd901f7ad4a93c0fa101720271c93596
+          test "$(git rev-parse "HEAD:src/Ico.wang")" = 612e63bcdd901f7ad4a93c0fa101720271c93596
+          test "$(wc -c < 'src/Ico.wang' | tr -d '[:space:]')" = 4398
+          test "$(sha256sum 'src/Ico.wang' | cut -d' ' -f1)" = cd0b0378901f8bd394c0f4fd1cf9f59aefcd3734cc24efc1b3dc2cd0137f9371
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Image.wang")" = 81eab51ee69f473df69be2e897a72e8dfa2bc520
+          test "$(git rev-parse "$BASE:src/Image.wang")" = 81eab51ee69f473df69be2e897a72e8dfa2bc520
+          test "$(git rev-parse "HEAD:src/Image.wang")" = 81eab51ee69f473df69be2e897a72e8dfa2bc520
+          test "$(wc -c < 'src/Image.wang' | tr -d '[:space:]')" = 29442
+          test "$(sha256sum 'src/Image.wang' | cut -d' ' -f1)" = e8392f0dc15ba11ca609444f079c25a3004fa04b3f6b9b781bd4a7e5e046cbdd
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/ImageColor.wang")" = 6105dd24a46ebaaaf492bcd8c1867e98b9dc072e
+          test "$(git rev-parse "$BASE:src/ImageColor.wang")" = 6105dd24a46ebaaaf492bcd8c1867e98b9dc072e
+          test "$(git rev-parse "HEAD:src/ImageColor.wang")" = 6105dd24a46ebaaaf492bcd8c1867e98b9dc072e
+          test "$(wc -c < 'src/ImageColor.wang' | tr -d '[:space:]')" = 1733
+          test "$(sha256sum 'src/ImageColor.wang' | cut -d' ' -f1)" = 1eccc00d83d0f0153963e6c17529d0f592b82761330654e460146541f0043d3c
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/ImageTransform.wang")" = 726533b1d41648f60c4b54660435a6e60e6a93b8
+          test "$(git rev-parse "$BASE:src/ImageTransform.wang")" = 726533b1d41648f60c4b54660435a6e60e6a93b8
+          test "$(git rev-parse "HEAD:src/ImageTransform.wang")" = 726533b1d41648f60c4b54660435a6e60e6a93b8
+          test "$(wc -c < 'src/ImageTransform.wang' | tr -d '[:space:]')" = 4812
+          test "$(sha256sum 'src/ImageTransform.wang' | cut -d' ' -f1)" = c1089555392914f6bf949496798650ad9b6f903701a34f578d5367bb180e29ce
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Jpeg.wang")" = 4e565667604c1e6ab1d9592a4db967b52fc067ed
+          test "$(git rev-parse "$BASE:src/Jpeg.wang")" = 4e565667604c1e6ab1d9592a4db967b52fc067ed
+          test "$(git rev-parse "HEAD:src/Jpeg.wang")" = 4e565667604c1e6ab1d9592a4db967b52fc067ed
+          test "$(wc -c < 'src/Jpeg.wang' | tr -d '[:space:]')" = 15697
+          test "$(sha256sum 'src/Jpeg.wang' | cut -d' ' -f1)" = 942c82231c9ebcb85703ee43528f4b83e75adcfe2831821405196d1b5be8a89d
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/JpegDecode.wang")" = c35f3b75e03b049cfbdb619efbc2b86312ebd697
+          test "$(git rev-parse "$BASE:src/JpegDecode.wang")" = c35f3b75e03b049cfbdb619efbc2b86312ebd697
+          test "$(git rev-parse "HEAD:src/JpegDecode.wang")" = c35f3b75e03b049cfbdb619efbc2b86312ebd697
+          test "$(wc -c < 'src/JpegDecode.wang' | tr -d '[:space:]')" = 29181
+          test "$(sha256sum 'src/JpegDecode.wang' | cut -d' ' -f1)" = fedceebb7312aa29f444feec2c0f3190338f06df91ffcef08d4913ef59786f2c
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/JpegMath.wang")" = acdfaedf5bb92b94eb0b16cec82343f8ffabc810
+          test "$(git rev-parse "$BASE:src/JpegMath.wang")" = acdfaedf5bb92b94eb0b16cec82343f8ffabc810
+          test "$(git rev-parse "HEAD:src/JpegMath.wang")" = acdfaedf5bb92b94eb0b16cec82343f8ffabc810
+          test "$(wc -c < 'src/JpegMath.wang' | tr -d '[:space:]')" = 1067
+          test "$(sha256sum 'src/JpegMath.wang' | cut -d' ' -f1)" = 8bf263c371d316676089a55de7bb98e5e1e17b00bd9a7cd3e205b88a56f0f2c0
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/KtxOne.wang")" = b413d653065fabfcfe8afb1de266c20aedf386f7
+          test "$(git rev-parse "$BASE:src/KtxOne.wang")" = b413d653065fabfcfe8afb1de266c20aedf386f7
+          test "$(git rev-parse "HEAD:src/KtxOne.wang")" = b413d653065fabfcfe8afb1de266c20aedf386f7
+          test "$(wc -c < 'src/KtxOne.wang' | tr -d '[:space:]')" = 6439
+          test "$(sha256sum 'src/KtxOne.wang' | cut -d' ' -f1)" = 38c33435042187e65c5cc98f8def6e72cd767cf0923f34307175ffa89804ff55
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/KtxTwo.wang")" = b279c3577412f279a70c462223b95bf570eb5f19
+          test "$(git rev-parse "$BASE:src/KtxTwo.wang")" = b279c3577412f279a70c462223b95bf570eb5f19
+          test "$(git rev-parse "HEAD:src/KtxTwo.wang")" = b279c3577412f279a70c462223b95bf570eb5f19
+          test "$(wc -c < 'src/KtxTwo.wang' | tr -d '[:space:]')" = 7465
+          test "$(sha256sum 'src/KtxTwo.wang' | cut -d' ' -f1)" = e534c32c9387d4c94917041e303d1fe57ebd1ab60417805ed3cddce03f98beee
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Lzw.wang")" = 9953e74d729210b1681b18371918c82c61d1a2a9
+          test "$(git rev-parse "$BASE:src/Lzw.wang")" = 9953e74d729210b1681b18371918c82c61d1a2a9
+          test "$(git rev-parse "HEAD:src/Lzw.wang")" = 9953e74d729210b1681b18371918c82c61d1a2a9
+          test "$(wc -c < 'src/Lzw.wang' | tr -d '[:space:]')" = 5343
+          test "$(sha256sum 'src/Lzw.wang' | cut -d' ' -f1)" = 7ba1e8cd58c3deca83297a85810469e9f32685598e73dcdfc86c64705218e094
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/OpenExr.wang")" = 008955b8ca52d39fbcdf69075a4b8a6f803000d4
+          test "$(git rev-parse "$BASE:src/OpenExr.wang")" = 008955b8ca52d39fbcdf69075a4b8a6f803000d4
+          test "$(git rev-parse "HEAD:src/OpenExr.wang")" = 008955b8ca52d39fbcdf69075a4b8a6f803000d4
+          test "$(wc -c < 'src/OpenExr.wang' | tr -d '[:space:]')" = 8127
+          test "$(sha256sum 'src/OpenExr.wang' | cut -d' ' -f1)" = 032555d3053ec6d4ec5fcb49683a79251ee0a05fe94a8fb4e581a5a20ffdf662
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/PackBits.wang")" = 3f5dc2962963f1aff86c0ccd67f5bf4b1eb5fa4c
+          test "$(git rev-parse "$BASE:src/PackBits.wang")" = 3f5dc2962963f1aff86c0ccd67f5bf4b1eb5fa4c
+          test "$(git rev-parse "HEAD:src/PackBits.wang")" = 3f5dc2962963f1aff86c0ccd67f5bf4b1eb5fa4c
+          test "$(wc -c < 'src/PackBits.wang' | tr -d '[:space:]')" = 1639
+          test "$(sha256sum 'src/PackBits.wang' | cut -d' ' -f1)" = a7d9c13ea117f0659e66e579c126716836b1cae30dcbc43c77dedd4cc4905d03
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/PngAtlasRead.wang")" = 2f24ec95dab9068da88be35c68f279b24baf9d61
+          test "$(git rev-parse "$BASE:src/PngAtlasRead.wang")" = 2f24ec95dab9068da88be35c68f279b24baf9d61
+          test "$(git rev-parse "HEAD:src/PngAtlasRead.wang")" = 2f24ec95dab9068da88be35c68f279b24baf9d61
+          test "$(wc -c < 'src/PngAtlasRead.wang' | tr -d '[:space:]')" = 16096
+          test "$(sha256sum 'src/PngAtlasRead.wang' | cut -d' ' -f1)" = 2333a9fabd3c8311617a0f7646fa3826481a2501f2ba662e4550a00e4a4ab7e0
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/PngCodec.wang")" = d4ec255abc8db60f518edad2319126a910074bcb
+          test "$(git rev-parse "$BASE:src/PngCodec.wang")" = d4ec255abc8db60f518edad2319126a910074bcb
+          test "$(git rev-parse "HEAD:src/PngCodec.wang")" = d4ec255abc8db60f518edad2319126a910074bcb
+          test "$(wc -c < 'src/PngCodec.wang' | tr -d '[:space:]')" = 15595
+          test "$(sha256sum 'src/PngCodec.wang' | cut -d' ' -f1)" = 20030afb4067e02fb2089256c8c39c90a6d718498853da94ada5b20ae6e81c0b
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/PngLargeRead.wang")" = fedbb31a9121b23fd1fab445e4315ecaa77a5ab2
+          test "$(git rev-parse "$BASE:src/PngLargeRead.wang")" = fedbb31a9121b23fd1fab445e4315ecaa77a5ab2
+          test "$(git rev-parse "HEAD:src/PngLargeRead.wang")" = fedbb31a9121b23fd1fab445e4315ecaa77a5ab2
+          test "$(wc -c < 'src/PngLargeRead.wang' | tr -d '[:space:]')" = 35750
+          test "$(sha256sum 'src/PngLargeRead.wang' | cut -d' ' -f1)" = c0b0cb1b4f46c36c70451700268d1bab49f4eea16d18cd55f67967deb9de92a4
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/PngRows.wang")" = bb41fb678cd0c9d4d02681e787583375ea62bff0
+          test "$(git rev-parse "$BASE:src/PngRows.wang")" = bb41fb678cd0c9d4d02681e787583375ea62bff0
+          test "$(git rev-parse "HEAD:src/PngRows.wang")" = bb41fb678cd0c9d4d02681e787583375ea62bff0
+          test "$(wc -c < 'src/PngRows.wang' | tr -d '[:space:]')" = 38324
+          test "$(sha256sum 'src/PngRows.wang' | cut -d' ' -f1)" = 2e995ab5b398f0849ddf49835dbfcf5d63674aba56e6fec4fdc4045004b8dea7
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/PngSums.wang")" = 43d5932a292fcc20d247fdde1c3454ac1fa30df4
+          test "$(git rev-parse "$BASE:src/PngSums.wang")" = 43d5932a292fcc20d247fdde1c3454ac1fa30df4
+          test "$(git rev-parse "HEAD:src/PngSums.wang")" = 43d5932a292fcc20d247fdde1c3454ac1fa30df4
+          test "$(wc -c < 'src/PngSums.wang' | tr -d '[:space:]')" = 4623
+          test "$(sha256sum 'src/PngSums.wang' | cut -d' ' -f1)" = 52eb509b829d36186f87ad57c4588b2e16a8c3c97d714c1de71d7023643592e5
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Psd.wang")" = 4876ab662629c681a7cb37b14968015d7e9acc61
+          test "$(git rev-parse "$BASE:src/Psd.wang")" = 4876ab662629c681a7cb37b14968015d7e9acc61
+          test "$(git rev-parse "HEAD:src/Psd.wang")" = 4876ab662629c681a7cb37b14968015d7e9acc61
+          test "$(wc -c < 'src/Psd.wang' | tr -d '[:space:]')" = 3474
+          test "$(sha256sum 'src/Psd.wang' | cut -d' ' -f1)" = e25bf1c8c1d69237902aef4733c634cf3c94490d5685a6745975f682f92aa417
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Qoi.wang")" = b6f6e9c6f9873a961b8507ee431475f020ee8a71
+          test "$(git rev-parse "$BASE:src/Qoi.wang")" = b6f6e9c6f9873a961b8507ee431475f020ee8a71
+          test "$(git rev-parse "HEAD:src/Qoi.wang")" = b6f6e9c6f9873a961b8507ee431475f020ee8a71
+          test "$(wc -c < 'src/Qoi.wang' | tr -d '[:space:]')" = 7038
+          test "$(sha256sum 'src/Qoi.wang' | cut -d' ' -f1)" = fe682f92886e4ee8b1c7aebc18aa65380e73437355511c6d53fd08b61c575349
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Radiance.wang")" = e67c55bbbde9e39cca90b7f1876e51f2450f08be
+          test "$(git rev-parse "$BASE:src/Radiance.wang")" = e67c55bbbde9e39cca90b7f1876e51f2450f08be
+          test "$(git rev-parse "HEAD:src/Radiance.wang")" = e67c55bbbde9e39cca90b7f1876e51f2450f08be
+          test "$(wc -c < 'src/Radiance.wang' | tr -d '[:space:]')" = 8024
+          test "$(sha256sum 'src/Radiance.wang' | cut -d' ' -f1)" = 8ccfc54628b822c4ac4e900184cb5677f3106929f6668e79555ecab183cb4203
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/TextureMipLayout.wang")" = 64dbc1df5083adb36949bb4bc5ca4ab158788922
+          test "$(git rev-parse "$BASE:src/TextureMipLayout.wang")" = 64dbc1df5083adb36949bb4bc5ca4ab158788922
+          test "$(git rev-parse "HEAD:src/TextureMipLayout.wang")" = 64dbc1df5083adb36949bb4bc5ca4ab158788922
+          test "$(wc -c < 'src/TextureMipLayout.wang' | tr -d '[:space:]')" = 235
+          test "$(sha256sum 'src/TextureMipLayout.wang' | cut -d' ' -f1)" = 9f858c972b9297d3ace79cb33186be139e6f87e7bc56a6ddf7ed64ab60782e34
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Tga.wang")" = 7cb59c54ece299419cf04127b5f53bdca6b1a295
+          test "$(git rev-parse "$BASE:src/Tga.wang")" = 7cb59c54ece299419cf04127b5f53bdca6b1a295
+          test "$(git rev-parse "HEAD:src/Tga.wang")" = 7cb59c54ece299419cf04127b5f53bdca6b1a295
+          test "$(wc -c < 'src/Tga.wang' | tr -d '[:space:]')" = 10417
+          test "$(sha256sum 'src/Tga.wang' | cut -d' ' -f1)" = f5d6f32c9bf164906881d56780e0f56704fd1b6697393a46c51a4d554d15b21a
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Tiff.wang")" = c565d9c8b0d824162523473b890563b781b05d48
+          test "$(git rev-parse "$BASE:src/Tiff.wang")" = c565d9c8b0d824162523473b890563b781b05d48
+          test "$(git rev-parse "HEAD:src/Tiff.wang")" = c565d9c8b0d824162523473b890563b781b05d48
+          test "$(wc -c < 'src/Tiff.wang' | tr -d '[:space:]')" = 20285
+          test "$(sha256sum 'src/Tiff.wang' | cut -d' ' -f1)" = 76c62e8c397181373d89888f94469bc5ab0a56df487a69dc15c89d3bf545e12c
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/Webp.wang")" = 40d89125f596a157039fa48fe915294ed74f04de
+          test "$(git rev-parse "$BASE:src/Webp.wang")" = 40d89125f596a157039fa48fe915294ed74f04de
+          test "$(git rev-parse "HEAD:src/Webp.wang")" = 40d89125f596a157039fa48fe915294ed74f04de
+          test "$(wc -c < 'src/Webp.wang' | tr -d '[:space:]')" = 11538
+          test "$(sha256sum 'src/Webp.wang' | cut -d' ' -f1)" = 3d000506ac9473cf708a41f91732ab6a81eae835ea6ba292d897e97dbae616e4
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/WebpAnimation.wang")" = d10b8a933f038e4d912674fcf8cb7285a0e746a9
+          test "$(git rev-parse "$BASE:src/WebpAnimation.wang")" = d10b8a933f038e4d912674fcf8cb7285a0e746a9
+          test "$(git rev-parse "HEAD:src/WebpAnimation.wang")" = d10b8a933f038e4d912674fcf8cb7285a0e746a9
+          test "$(wc -c < 'src/WebpAnimation.wang' | tr -d '[:space:]')" = 16219
+          test "$(sha256sum 'src/WebpAnimation.wang' | cut -d' ' -f1)" = c724c20537c2173fd437d8492f863f4fb91c1c419a27487b5b29f39226ad7aae
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/WebpDecode.wang")" = f2bcde1bf58553d2707b196313b397d1c9c13691
+          test "$(git rev-parse "$BASE:src/WebpDecode.wang")" = f2bcde1bf58553d2707b196313b397d1c9c13691
+          test "$(git rev-parse "HEAD:src/WebpDecode.wang")" = f2bcde1bf58553d2707b196313b397d1c9c13691
+          test "$(wc -c < 'src/WebpDecode.wang' | tr -d '[:space:]')" = 17846
+          test "$(sha256sum 'src/WebpDecode.wang' | cut -d' ' -f1)" = b920e526bccbfca526cb2afeaf4871a8e2c698c916559b662b5676c808e0bd15
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:src/WebpPrefix.wang")" = ca1afdac5478cd462a3ac3445baf5d9986d82097
+          test "$(git rev-parse "$BASE:src/WebpPrefix.wang")" = ca1afdac5478cd462a3ac3445baf5d9986d82097
+          test "$(git rev-parse "HEAD:src/WebpPrefix.wang")" = ca1afdac5478cd462a3ac3445baf5d9986d82097
+          test "$(wc -c < 'src/WebpPrefix.wang' | tr -d '[:space:]')" = 514
+          test "$(sha256sum 'src/WebpPrefix.wang' | cut -d' ' -f1)" = 7295c758c92ea751a76051cfc2c879c7bde5d56d29805f1e85827e9ce9a91bd5
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:wang-toolchain.toml")" = 0ebdae6506f16768d7849e60335f19732746b447
+          test "$(git rev-parse "$BASE:wang-toolchain.toml")" = 0ebdae6506f16768d7849e60335f19732746b447
+          test "$(git show "$BASE:wang-toolchain.toml" | wc -c | tr -d '[:space:]')" = 71
+          test "$(git show "$BASE:wang-toolchain.toml" | sha256sum | cut -d' ' -f1)" = 393ee1301547e9c5fb952f9daa9531eef91db7ae57c2796e5238b7bf45282af3
+          test "$(git rev-parse "HEAD:wang-toolchain.toml")" = 42e60fe1ff8f7412450c3cf25bab730120b02ed0
+          test "$(wc -c < 'wang-toolchain.toml' | tr -d '[:space:]')" = 69
+          test "$(sha256sum 'wang-toolchain.toml' | cut -d' ' -f1)" = a50c462ffb9126220dc8268d5d863dddbd9afd9adb2e07b9bb7efe0cc057027e
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:wang.lock")" = 43e80259a5220ebbcbbfee39069fb81a72d27e32
+          test "$(git rev-parse "$BASE:wang.lock")" = 43e80259a5220ebbcbbfee39069fb81a72d27e32
+          test "$(git show "$BASE:wang.lock" | wc -c | tr -d '[:space:]')" = 180
+          test "$(git show "$BASE:wang.lock" | sha256sum | cut -d' ' -f1)" = 94fe4c30a81dac6bc4d8e22e3858f6cc3855a55abf1149d4724d519a9eeb36c3
+          test "$(git rev-parse "HEAD:wang.lock")" = f8746fb0ad1484dac07e5034a09c3ff5820278a7
+          test "$(wc -c < 'wang.lock' | tr -d '[:space:]')" = 180
+          test "$(sha256sum 'wang.lock' | cut -d' ' -f1)" = 3be9de4755cf6bbd036f176d65dd1d692a31c4fdd8d0224333cfbb7ae5b458f3
+          test "$(git rev-parse "f02c46cc901e5100945ace36faab9d0788e0c2ef:wang.toml")" = 5e4a93ef1b3acfb5ebd5e557d4681f9f49330854
+          test "$(git rev-parse "$BASE:wang.toml")" = 5e4a93ef1b3acfb5ebd5e557d4681f9f49330854
+          test "$(git rev-parse "HEAD:wang.toml")" = 5e4a93ef1b3acfb5ebd5e557d4681f9f49330854
+          test "$(wc -c < 'wang.toml' | tr -d '[:space:]')" = 1484
+          test "$(sha256sum 'wang.toml' | cut -d' ' -f1)" = 97a6fe644f19fb1a9af3ed39446ab6b06265b34119c37268f4eabda34a5d0026
+      - name: Run stock exact public dependency and offline Image header witness
+        run: |
+          set -euo pipefail
+          cat > "$WITNESS_ROOT/worker.py" <<'WANG_IMAGE_BYTECODEC_ALIGNMENT_WORKER'
+          import hashlib,json,os,pathlib,platform,re,selectors,shutil,signal,stat,struct,subprocess,sys,tarfile,time,tomllib,urllib.parse,urllib.request
+          STAGED={
+            ".agents/skills/wang-bytes/SKILL.md": {
+              "bytes": 2150,
+              "git": "6599ff46f081e446c720283bbcaa9b529adeb93f",
+              "sha256": "dec25ca1e5dd88097dacdd8d4cd7869caeaa8539801d418117e1b965c08d93c9"
+            },
+            ".github/workflows/declared-toolchain-witness.yml": {
+              "bytes": 30774,
+              "git": "3d8b562d16587cb93c5a50afceb3f65d318cec0a",
+              "sha256": "00264755d333803add57e1b0454b9d61465601fc8ec8b52258fc56cfc157b71c"
+            },
+            "AGENTS.md": {
+              "bytes": 2815,
+              "git": "92a2bb79edf97a49c4305ec66319cf6fd4450ab8",
+              "sha256": "081d40ac352b7279e39754ae51273396c104696ebc7b53792d7898f2224b5ae4"
+            },
+            "LICENSE": {
+              "bytes": 1061,
+              "git": "4ee4b52198dfcf599ca1e23fdd944f6c564854c4",
+              "sha256": "bf37952d329b48cee37b42d90b96d30dc049940902e42d69338a19cf72003543"
+            },
+            "README-CN.md": {
+              "bytes": 941,
+              "git": "ce03a344628270ad39a455998bc0cf470e6fc1b1",
+              "sha256": "0e649dc17dc455fb77e7022becfeae8ed68fda11c7e87985a53b4159f3eee378"
+            },
+            "README.md": {
+              "bytes": 1039,
+              "git": "010037481944f7b1505a613449cf260d08add81f",
+              "sha256": "6e04d75bbfc3a643319788895d6790fa9d3a4bc67c9b2da2bb562938f78a3e3d"
+            },
+            "src/ByteCodec.wang": {
+              "bytes": 3882,
+              "git": "2fc2f8436a3650ad04c08e5c2ff714d63f11c4e0",
+              "sha256": "a9fd9cfc0065974d551148d4b0cb0d38fb4fbb657fd8efb5f7359f6da0aeae38"
+            },
+            "tests/Bytes.test.wang": {
+              "bytes": 1917,
+              "git": "9b276604d446f2ea25ac0e23f24c246eec739cbe",
+              "sha256": "101e4328a734314c5a2a7ab36abad83c40892d8e9881aa1fd4416ad45094443d"
+            },
+            "tools/VerifyWangToolchain.py": {
+              "bytes": 7604,
+              "git": "2e3c96742e57d9739786c1ac89c406db9cf6ef39",
+              "sha256": "84e47e7f571adc17849b1902cffc89d02382109d709e870055f20dce66010515"
+            },
+            "wang-toolchain.toml": {
+              "bytes": 69,
+              "git": "42e60fe1ff8f7412450c3cf25bab730120b02ed0",
+              "sha256": "a50c462ffb9126220dc8268d5d863dddbd9afd9adb2e07b9bb7efe0cc057027e"
+            },
+            "wang.toml": {
+              "bytes": 261,
+              "git": "374d1dd89b69029465b5ed4faf1942dc6ef31d4c",
+              "sha256": "9a2f88109ef0d7003850881fef5892feccb168bf18d5c789400c05e09a11d620"
+            },
+            ".github/workflows/installed-consumer-witness.yml": {
+              "bytes": 46911,
+              "git": "6a3ad1b3ca502f727fd712074e1e239c5fad45d8",
+              "sha256": "0aaa685e1da8b3bdaf29d15648f68a3f92b77da35a32d8de0ec64dd54bc89084"
+            }
+          }
+          IMAGE={
+            "src/Apng.wang": {
+              "bytes": 16562,
+              "git": "d24feb2e8f1cf4148357e3b97c5a774421fd8fa8",
+              "sha256": "a4662ae1988373ed8e32657b3eb9e8666683195155cbb8e1320fea435c9f5410"
+            },
+            "src/Bmp.wang": {
+              "bytes": 16138,
+              "git": "eb4d9e45cb76e4e9cd0f13591651a0dce8b833a7",
+              "sha256": "98e4d3a4e6312d55593760a2a1ff01c15c5986610ae759fcae074ca7fc8d938a"
+            },
+            "src/Dds.wang": {
+              "bytes": 4437,
+              "git": "7c56db8c781c64628275f81aee582437b9aa4eac",
+              "sha256": "cc72bee5863de6c7fcb2d990380c5d56b88023f499c17fab4334fe4572f476b0"
+            },
+            "src/DeflateEncode.wang": {
+              "bytes": 20236,
+              "git": "9bbe789a6085a41341181b5f64b0d70a6345e3dc",
+              "sha256": "9cbd752215119000ea2d8a84eaa595c8643eedb19aa2ff120d2ef16c1cca0ed8"
+            },
+            "src/FrameCanvas.wang": {
+              "bytes": 7950,
+              "git": "31235b5b0d28afe887da08ca63a386c4a18e6421",
+              "sha256": "0c53ee91a65bc7ec6674f827787d8c09dd3dc328ce76690abc125e7db78cd7c7"
+            },
+            "src/Gif.wang": {
+              "bytes": 24374,
+              "git": "64f2f80546e7c904b5f9cd67ffc1dbdfe62151d1",
+              "sha256": "e9a46fa3ae66323f983f66c64fc6093a2033860d9c1a1b47ea01fd6648f3f28b"
+            },
+            "src/GifPalette.wang": {
+              "bytes": 10153,
+              "git": "8ee00b10d8ac5dbdc01ff5506f8b9f5fa4221a4f",
+              "sha256": "0024bf1da6cffd43e9d2873e2253a20c036ae67eae4d92df58df53d8f696273a"
+            },
+            "src/Ico.wang": {
+              "bytes": 4398,
+              "git": "612e63bcdd901f7ad4a93c0fa101720271c93596",
+              "sha256": "cd0b0378901f8bd394c0f4fd1cf9f59aefcd3734cc24efc1b3dc2cd0137f9371"
+            },
+            "src/Image.wang": {
+              "bytes": 29442,
+              "git": "81eab51ee69f473df69be2e897a72e8dfa2bc520",
+              "sha256": "e8392f0dc15ba11ca609444f079c25a3004fa04b3f6b9b781bd4a7e5e046cbdd"
+            },
+            "src/ImageColor.wang": {
+              "bytes": 1733,
+              "git": "6105dd24a46ebaaaf492bcd8c1867e98b9dc072e",
+              "sha256": "1eccc00d83d0f0153963e6c17529d0f592b82761330654e460146541f0043d3c"
+            },
+            "src/ImageTransform.wang": {
+              "bytes": 4812,
+              "git": "726533b1d41648f60c4b54660435a6e60e6a93b8",
+              "sha256": "c1089555392914f6bf949496798650ad9b6f903701a34f578d5367bb180e29ce"
+            },
+            "src/Jpeg.wang": {
+              "bytes": 15697,
+              "git": "4e565667604c1e6ab1d9592a4db967b52fc067ed",
+              "sha256": "942c82231c9ebcb85703ee43528f4b83e75adcfe2831821405196d1b5be8a89d"
+            },
+            "src/JpegDecode.wang": {
+              "bytes": 29181,
+              "git": "c35f3b75e03b049cfbdb619efbc2b86312ebd697",
+              "sha256": "fedceebb7312aa29f444feec2c0f3190338f06df91ffcef08d4913ef59786f2c"
+            },
+            "src/JpegMath.wang": {
+              "bytes": 1067,
+              "git": "acdfaedf5bb92b94eb0b16cec82343f8ffabc810",
+              "sha256": "8bf263c371d316676089a55de7bb98e5e1e17b00bd9a7cd3e205b88a56f0f2c0"
+            },
+            "src/KtxOne.wang": {
+              "bytes": 6439,
+              "git": "b413d653065fabfcfe8afb1de266c20aedf386f7",
+              "sha256": "38c33435042187e65c5cc98f8def6e72cd767cf0923f34307175ffa89804ff55"
+            },
+            "src/KtxTwo.wang": {
+              "bytes": 7465,
+              "git": "b279c3577412f279a70c462223b95bf570eb5f19",
+              "sha256": "e534c32c9387d4c94917041e303d1fe57ebd1ab60417805ed3cddce03f98beee"
+            },
+            "src/Lzw.wang": {
+              "bytes": 5343,
+              "git": "9953e74d729210b1681b18371918c82c61d1a2a9",
+              "sha256": "7ba1e8cd58c3deca83297a85810469e9f32685598e73dcdfc86c64705218e094"
+            },
+            "src/OpenExr.wang": {
+              "bytes": 8127,
+              "git": "008955b8ca52d39fbcdf69075a4b8a6f803000d4",
+              "sha256": "032555d3053ec6d4ec5fcb49683a79251ee0a05fe94a8fb4e581a5a20ffdf662"
+            },
+            "src/PackBits.wang": {
+              "bytes": 1639,
+              "git": "3f5dc2962963f1aff86c0ccd67f5bf4b1eb5fa4c",
+              "sha256": "a7d9c13ea117f0659e66e579c126716836b1cae30dcbc43c77dedd4cc4905d03"
+            },
+            "src/PngAtlasRead.wang": {
+              "bytes": 16096,
+              "git": "2f24ec95dab9068da88be35c68f279b24baf9d61",
+              "sha256": "2333a9fabd3c8311617a0f7646fa3826481a2501f2ba662e4550a00e4a4ab7e0"
+            },
+            "src/PngCodec.wang": {
+              "bytes": 15595,
+              "git": "d4ec255abc8db60f518edad2319126a910074bcb",
+              "sha256": "20030afb4067e02fb2089256c8c39c90a6d718498853da94ada5b20ae6e81c0b"
+            },
+            "src/PngLargeRead.wang": {
+              "bytes": 35750,
+              "git": "fedbb31a9121b23fd1fab445e4315ecaa77a5ab2",
+              "sha256": "c0b0cb1b4f46c36c70451700268d1bab49f4eea16d18cd55f67967deb9de92a4"
+            },
+            "src/PngRows.wang": {
+              "bytes": 38324,
+              "git": "bb41fb678cd0c9d4d02681e787583375ea62bff0",
+              "sha256": "2e995ab5b398f0849ddf49835dbfcf5d63674aba56e6fec4fdc4045004b8dea7"
+            },
+            "src/PngSums.wang": {
+              "bytes": 4623,
+              "git": "43d5932a292fcc20d247fdde1c3454ac1fa30df4",
+              "sha256": "52eb509b829d36186f87ad57c4588b2e16a8c3c97d714c1de71d7023643592e5"
+            },
+            "src/Psd.wang": {
+              "bytes": 3474,
+              "git": "4876ab662629c681a7cb37b14968015d7e9acc61",
+              "sha256": "e25bf1c8c1d69237902aef4733c634cf3c94490d5685a6745975f682f92aa417"
+            },
+            "src/Qoi.wang": {
+              "bytes": 7038,
+              "git": "b6f6e9c6f9873a961b8507ee431475f020ee8a71",
+              "sha256": "fe682f92886e4ee8b1c7aebc18aa65380e73437355511c6d53fd08b61c575349"
+            },
+            "src/Radiance.wang": {
+              "bytes": 8024,
+              "git": "e67c55bbbde9e39cca90b7f1876e51f2450f08be",
+              "sha256": "8ccfc54628b822c4ac4e900184cb5677f3106929f6668e79555ecab183cb4203"
+            },
+            "src/TextureMipLayout.wang": {
+              "bytes": 235,
+              "git": "64dbc1df5083adb36949bb4bc5ca4ab158788922",
+              "sha256": "9f858c972b9297d3ace79cb33186be139e6f87e7bc56a6ddf7ed64ab60782e34"
+            },
+            "src/Tga.wang": {
+              "bytes": 10417,
+              "git": "7cb59c54ece299419cf04127b5f53bdca6b1a295",
+              "sha256": "f5d6f32c9bf164906881d56780e0f56704fd1b6697393a46c51a4d554d15b21a"
+            },
+            "src/Tiff.wang": {
+              "bytes": 20285,
+              "git": "c565d9c8b0d824162523473b890563b781b05d48",
+              "sha256": "76c62e8c397181373d89888f94469bc5ab0a56df487a69dc15c89d3bf545e12c"
+            },
+            "src/Webp.wang": {
+              "bytes": 11538,
+              "git": "40d89125f596a157039fa48fe915294ed74f04de",
+              "sha256": "3d000506ac9473cf708a41f91732ab6a81eae835ea6ba292d897e97dbae616e4"
+            },
+            "src/WebpAnimation.wang": {
+              "bytes": 16219,
+              "git": "d10b8a933f038e4d912674fcf8cb7285a0e746a9",
+              "sha256": "c724c20537c2173fd437d8492f863f4fb91c1c419a27487b5b29f39226ad7aae"
+            },
+            "src/WebpDecode.wang": {
+              "bytes": 17846,
+              "git": "f2bcde1bf58553d2707b196313b397d1c9c13691",
+              "sha256": "b920e526bccbfca526cb2afeaf4871a8e2c698c916559b662b5676c808e0bd15"
+            },
+            "src/WebpPrefix.wang": {
+              "bytes": 514,
+              "git": "ca1afdac5478cd462a3ac3445baf5d9986d82097",
+              "sha256": "7295c758c92ea751a76051cfc2c879c7bde5d56d29805f1e85827e9ce9a91bd5"
+            },
+            "wang-toolchain.toml": {
+              "bytes": 69,
+              "git": "42e60fe1ff8f7412450c3cf25bab730120b02ed0",
+              "sha256": "a50c462ffb9126220dc8268d5d863dddbd9afd9adb2e07b9bb7efe0cc057027e"
+            },
+            "wang.lock": {
+              "bytes": 180,
+              "git": "f8746fb0ad1484dac07e5034a09c3ff5820278a7",
+              "sha256": "3be9de4755cf6bbd036f176d65dd1d692a31c4fdd8d0224333cfbb7ae5b458f3"
+            },
+            "wang.toml": {
+              "bytes": 1484,
+              "git": "5e4a93ef1b3acfb5ebd5e557d4681f9f49330854",
+              "sha256": "97a6fe644f19fb1a9af3ed39446ab6b06265b34119c37268f4eabda34a5d0026"
+            }
+          }
+          RELEASE="https://github.com/neko233-com/wang-lang/releases/download/v1.1.0/"
+          ARCHIVE="wang-1.1.0-x86_64-unknown-linux-musl.tar.gz"
+          ARCHIVE_BYTES=38791382
+          ARCHIVE_SHA="9d6465bb8af37459560ba5262f45f182c521a9d719ee0f45b4269beb6cc83888"
+          ARCHIVE_TERMINAL="/github-production-release-asset/1485867597/ca795d37-1043-40b7-9e35-e00923f9d99c"
+          PACKAGE_RECEIPT="wang-1.1.0-x86_64-unknown-linux-musl.receipt.json"
+          PACKAGE_RECEIPT_SHA="5862ec4f9d94a44c624ca5d9bac12f7539be65533e5c6816ddeb6168ba85920b"
+          PACKAGE_RECEIPT_TERMINAL="/github-production-release-asset/1485867597/ecf4b26d-ae16-453c-ac6b-eaad1aa48b28"
+          BINARY_SHA="63412b8b59ceaf38681620231b38f37ca93f5346ed38fa10aa49f06042dce6fc"
+          BINARY_BYTES=110468080
+          GIB=1024**3
+          DISK_CAP=512*1024**2
+          class Refusal(Exception):pass
+          def need(ok,code):
+              if not ok:raise Refusal(code)
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def gitid(b):return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+          event=json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+          r=event["repository"]
+          need(os.environ["GITHUB_EVENT_NAME"]=="workflow_dispatch" and os.environ["GITHUB_REPOSITORY"]=="neko233-com/wang-image" and os.environ["GITHUB_REF"]=="refs/heads/main" and r["id"]==1505127670 and r["private"] is False and r["default_branch"]=="main","trusted-authority")
+          need(re.fullmatch("[0-9a-f]{40}",os.environ["BASE"]) and os.environ["GITHUB_SHA"]==os.environ["BASE"] and os.environ["GITHUB_WORKFLOW_SHA"]==os.environ["BASE"],"exact-head")
+          need(platform.system()=="Linux" and platform.machine()=="x86_64" and os.environ["RUNNER_OS"]=="Linux" and os.environ["RUNNER_ARCH"]=="X64" and sys.version_info[:2]==(3,12),"native-linux-x64-py312")
+          runner_temp=pathlib.Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          root=pathlib.Path(os.environ["WITNESS_ROOT"])
+          need(root.resolve(strict=True)==root and root.parent==runner_temp and root.name=="wang-image-bytecodec-alignment-"+os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"] and root.is_dir() and not root.is_symlink() and stat.S_IMODE(root.stat().st_mode)==0o700,"owned-scratch")
+          repo=pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+          project=root/"consumer"
+          receipt={"format":"wang-image-bytecodec-alignment-witness/1","status":"Failed","stage":"setup","run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"workflow_sha":os.environ["BASE"],"public_source_sha":"f02c46cc901e5100945ace36faab9d0788e0c2ef","public_source_tree":"2582919652b7c36716b7226de72fa6d00ebaef92","candidate_sha":os.environ["CANDIDATE"],"candidate_tree":os.environ["EXPECTED_TREE"],"toolchain":"official Wang 1.1.0 stock CWANG=0 Linux x64","scope":"Image package root with exact public HTTPS-installed ByteCodec commit; frozen offline get/root strict plus one synthetic 33-byte PNG IHDR metadata and bad CRC case in Source/WBC/native. No real pixels, Image third-party install, other platform or native declaration enforcement.","commands":[],"modes":{},"cleanup":False,"peak_observed_logical_scratch":0}
+          env={"HOME":str(root),"TMPDIR":str(root),"PATH":"","LANG":"C.UTF-8","LC_ALL":"C.UTF-8","CWANG":"0","XDG_CACHE_HOME":str(root/"cache"),"XDG_CONFIG_HOME":str(root/"config")}
+          def disk():
+              n=0
+              for base,dirs,files in os.walk(root,followlinks=False):
+                  for name in files:
+                      try:s=(pathlib.Path(base)/name).lstat()
+                      except FileNotFoundError:continue
+                      if stat.S_ISREG(s.st_mode):n+=s.st_size
+              receipt["peak_observed_logical_scratch"]=max(receipt["peak_observed_logical_scratch"],n)
+              need(n<=DISK_CAP,"scratch-bound")
+          def cancel(signum,frame):raise Refusal("cancelled")
+          signal.signal(signal.SIGTERM,cancel);signal.signal(signal.SIGINT,cancel)
+          def observed_exit(p):
+              # WNOWAIT observes our direct child without reaping its PID; the owned
+              # session leader remains an unrecycled identity until group retirement.
+              info=os.waitid(os.P_PID,p.pid,os.WEXITED|os.WNOHANG|os.WNOWAIT)
+              return info is not None and info.si_pid==p.pid
+          def retire_group(p):
+              try:os.killpg(p.pid,signal.SIGKILL)
+              except ProcessLookupError:
+                  if not observed_exit(p):
+                      # Unexpected loss of the owned group while its unreaped leader
+                      # still exists: retire only that known direct PID and refuse.
+                      os.kill(p.pid,signal.SIGKILL)
+                      p.wait(timeout=5)
+                      raise Refusal("owned-group-missing")
+          def run(label,argv,seconds,cap=1048576,accept_nonzero=False):
+              receipt["stage"]=label;deadline=time.monotonic()+seconds
+              p=None;sel=selectors.DefaultSelector();buf=[bytearray(),bytearray()];row={"label":label,"timeout_seconds":seconds};start=time.monotonic()
+              identity_known=True
+              try:
+                  p=subprocess.Popen([os.fspath(x) for x in argv],cwd=project,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+                  for i,f in enumerate((p.stdout,p.stderr)):
+                      os.set_blocking(f.fileno(),False);sel.register(f,selectors.EVENT_READ,i)
+                  next_disk=time.monotonic()
+                  while True:
+                      try:exited=observed_exit(p)
+                      except ChildProcessError:
+                          identity_known=False;raise Refusal("child-identity-lost")
+                      if exited and not sel.get_map():break
+                      now=time.monotonic();need(now<deadline,"child-deadline")
+                      if now>=next_disk:disk();next_disk=now+0.5
+                      for key,_ in sel.select(0.1):
+                          try:b=os.read(key.fileobj.fileno(),65536)
+                          except BlockingIOError:continue
+                          if not b:sel.unregister(key.fileobj);continue
+                          store=buf[key.data];need(len(store)+len(b)<=cap,"child-output-bound");store.extend(b)
+                  # Retire the owned session before the only successful reap. Never
+                  # signal a process group after Popen has reaped the direct child.
+                  try:retire_group(p)
+                  except ChildProcessError:
+                      identity_known=False;raise Refusal("child-identity-lost")
+                  row["exit"]=p.wait(timeout=5)
+                  need(accept_nonzero or row["exit"]==0,"child-exit");disk()
+                  return bytes(buf[0]),row["exit"]
+              finally:
+                  try:
+                      if p is not None and identity_known and p.returncode is None:
+                          try:observed_exit(p)
+                          except ChildProcessError:identity_known=False
+                          if identity_known:
+                              try:retire_group(p)
+                              except ChildProcessError:identity_known=False
+                              if identity_known:
+                                  try:p.wait(timeout=5)
+                                  except subprocess.TimeoutExpired:raise Refusal("child-retirement")
+                  finally:
+                      if p is not None:
+                          for f in (p.stdout,p.stderr):
+                              if f is not None:f.close()
+                      sel.close()
+                      row.update({"stdout_bytes":len(buf[0]),"stdout_sha256":sha(buf[0]),"stderr_bytes":len(buf[1]),"stderr_sha256":sha(buf[1]),"elapsed_ms":int((time.monotonic()-start)*1000),"stdout_excerpt":bytes(buf[0][:4096]).decode("utf-8","replace").replace(str(root),"<owned>"),"stderr_excerpt":bytes(buf[1][:4096]).decode("utf-8","replace").replace(str(root),"<owned>")})
+                      receipt["commands"].append(row)
+                  need(identity_known,"child-identity-lost")
+          
+          class Redirect(urllib.request.HTTPRedirectHandler):
+              def __init__(self,path):self.path=path;self.count=0
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  self.count+=1;u=urllib.parse.urlsplit(newurl)
+                  need(self.count==1 and code==302 and urllib.parse.urlsplit(req.full_url).hostname=="github.com" and u.scheme=="https" and u.hostname=="release-assets.githubusercontent.com" and u.path==self.path and not u.username and not u.password and u.port in (None,443),"release-redirect")
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          def acquire(name,n,digest,terminal):
+              receipt["stage"]="acquire-"+name
+              redirect=Redirect(terminal);opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),redirect)
+              dest=root/name;h=hashlib.sha256();total=0;deadline=time.monotonic()+90
+              with opener.open(urllib.request.Request(RELEASE+name,headers={"User-Agent":"wang-image-bytecodec-alignment-witness/1","Accept-Encoding":"identity"}),timeout=20) as r,dest.open("xb") as f:
+                  u=urllib.parse.urlsplit(r.url);need(r.status==200 and redirect.count==1 and u.hostname=="release-assets.githubusercontent.com" and u.path==terminal and r.headers.get("Content-Length")==str(n),"release-terminal")
+                  while True:
+                      need(time.monotonic()<deadline,"release-deadline")
+                      data=r.read(min(1024*1024,n-total+1))
+                      if not data:break
+                      total+=len(data);need(total<=n,"release-extent");h.update(data);f.write(data)
+              need(total==n and h.hexdigest()==digest,"release-integrity");disk()
+              return dest
+          def extract_wang(archive):
+              dest=root/"wang";selected=0;expanded=0
+              with tarfile.open(archive,"r:gz") as tar:
+                  for entry in tar:
+                      p=pathlib.PurePosixPath(entry.name)
+                      need(not p.is_absolute() and ".." not in p.parts and (entry.isfile() or entry.isdir()),"archive-member")
+                      if entry.isfile():expanded+=entry.size;need(expanded<=256*1024**2,"archive-expanded-cap")
+                      if p.name=="wang" and entry.isfile():
+                          selected+=1;need(selected==1 and entry.size==BINARY_BYTES,"binary-extent")
+                          h=hashlib.sha256();total=0
+                          with tar.extractfile(entry) as stream,dest.open("xb") as out:
+                              while True:
+                                  data=stream.read(1024*1024)
+                                  if not data:break
+                                  total+=len(data);need(total<=BINARY_BYTES,"binary-extent");h.update(data);out.write(data)
+                          need(total==BINARY_BYTES and h.hexdigest()==BINARY_SHA,"binary-integrity")
+              need(selected==1,"binary-identity")
+              with dest.open("rb") as f:header=f.read(20)
+              need(header[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",header,18)[0]==62,"binary-architecture")
+              dest.chmod(0o700);disk();return dest
+          
+          def machine_result(raw,mode,names):
+              def unique_pairs(pairs):
+                  value={}
+                  for key,item in pairs:
+                      need(key not in value,"machine-duplicate-key")
+                      value[key]=item
+                  return value
+              def invalid_constant(value):
+                  need(False,"machine-json-constant")
+              d=json.loads(raw.decode("utf8",errors="strict"),object_pairs_hook=unique_pairs,parse_constant=invalid_constant)
+              need(type(d) is dict and d.get("format")=="wang-tests-result/1" and d.get("ok") is True and d.get("scope")==("executed-vm-tests" if mode=="Source" else "executed-wbc-tests") and d.get("diagnostics")==[] and d.get("exact") is True and d.get("filter")=="InstalledByteCodecImageHeaderConsumer","machine-mode")
+              counts=d.get("counts")
+              expected={"files":1,"passed":len(names),"failed":0,"skipped":0,"unsupported":0,"total":len(names)}
+              need(type(counts) is dict and counts==expected and all(type(v) is int for v in counts.values()),"machine-counts")
+              files=d.get("files")
+              need(type(files) is list and len(files)==1 and type(files[0]) is dict,"machine-files")
+              file=files[0];file_counts=file.get("counts")
+              need(file.get("status")=="pass" and file.get("diagnostics")==[] and file.get("excluded")==[] and type(file_counts) is dict and file_counts=={k:v for k,v in expected.items() if k!="files"} and all(type(v) is int for v in file_counts.values()),"machine-file")
+              rows=file.get("cases")
+              need(type(rows) is list and len(rows)==len(names) and all(type(r) is dict and type(r.get("name")) is str and r.get("status")=="pass" and r.get("diagnostics")==[] and r.get("output")=="" and r.get("skip_reason") is None for r in rows) and {r["name"] for r in rows}==names,"machine-cases")
+              return {"scope":d["scope"],"counts":counts,"cases":sorted(r["name"] for r in rows)}
+          
+          
+          PUBLIC_COMMIT="090522f96fb8807257cd5109c7f921a60283caba"
+          PUBLIC_TREE="ba2b71b50d5b267055fba179bb689a6ce10edacc"
+          PUBLIC_URL="https://github.com/neko233-com/wang-bytes"
+          SOURCE_TEST="import \"../src/Image.wang\" as Image;\n@Test fn InstalledByteCodecImageHeaderConsumer(){\n    const info=Image.Inspect(\"89504e470d0a1a0a0000000d4948445200000007000000090806000000fe5836a3\");\n    Assert(info.Ok);\n    AssertEq(info.Format,\"png\");\n    AssertEq(info.Width,7);\n    AssertEq(info.Height,9);\n    AssertEq(info.BitDepth,8);\n    Assert(info.HasAlpha);\n    const bad=Image.Inspect(\"89504e470d0a1a0a0000000d4948445200000007000000090806000000fe5836a2\");\n    Assert(!bad.Ok);\n}\n".encode()
+          FIXTURE_PATH="tests/InstalledByteCodecImageHeaderConsumer.test.wang"
+          LOCK_BYTES="version = 3\n\n[[packages]]\nname = \"ByteCodec\"\ngit = \"https://github.com/neko233-com/wang-bytes\"\nselector = \"branch\"\ntag = \"main\"\ncommit = \"090522f96fb8807257cd5109c7f921a60283caba\"\n".encode()
+          SIDECAR_BYTES="schema = \"wang-toolchain/1\"\n\n[wang]\nversion = \"1.1.0\"\ntag = \"v1.1.0\"\n".encode()
+          GIT="/usr/bin/git"
+          def ordinary_dir(path):
+              need(path.resolve(strict=True)==path and path.is_dir() and not path.is_symlink(),"ordinary-owned-dir")
+          def check_sources(folder,guards=STAGED):
+              ordinary_dir(folder)
+              for name,info in guards.items():
+                  path=folder/name
+                  need(path.resolve(strict=True)==path and path.is_file() and not path.is_symlink() and path.stat().st_size==info["bytes"],"source-identity")
+                  raw=path.read_bytes()
+                  need(len(raw)==info["bytes"] and sha(raw)==info["sha256"] and gitid(raw)==info["git"],"source-integrity")
+          def git_read(label,folder,args,expect=None,accept_nonzero=False):
+              global project
+              prior=project;project=folder
+              try:
+                  raw,status=run(label,[GIT,"-c","core.hooksPath=/dev/null","-c","core.autocrlf=false","-c","core.eol=lf","-c","commit.gpgsign=false",*args],30,accept_nonzero=accept_nonzero)
+                  need(receipt["commands"][-1]["stderr_bytes"]==0,"git-stderr")
+                  if expect is not None:need(raw==expect,"git-content")
+                  return raw,status
+              finally:project=prior
+          def check_tree(label,folder):
+              raw,_=git_read(label,folder,["ls-tree","-r","-z","HEAD"])
+              want={("100644 blob "+info["git"]+"\t"+name).encode() for name,info in STAGED.items()}
+              rows=raw.split(b"\0")
+              need(rows[-1]==b"" and len(rows)==len(want)+1 and set(rows[:-1])==want,"exact-git-tree-leaves")
+              check_sources(folder)
+          def identity(raw):
+              return {"bytes":len(raw),"git":gitid(raw),"sha256":sha(raw)}
+          def write_owned(path,raw):
+              path.parent.mkdir(parents=True,exist_ok=True)
+              need(not path.exists() and not path.is_symlink(),"new-owned-file")
+              with path.open("xb") as f:f.write(raw)
+          
+          def frozen_lock():
+              path=consumer/"wang.lock"
+              need(path.resolve(strict=True)==path and path.is_file() and not path.is_symlink() and path.read_bytes()==LOCK_BYTES,"lock-changed")
+          def cache_repo():
+              namespace=wang_home/"pkg"/"installed-v1";ordinary_dir(namespace)
+              generations=list(namespace.iterdir())
+              need(len(generations)==1 and re.fullmatch("[0-9a-f]{64}",generations[0].name) is not None,"one-cache-generation")
+              ordinary_dir(generations[0]);installed=generations[0]/"repo";ordinary_dir(installed)
+              return installed
+          def frozen_installed():
+              frozen_lock()
+              need(cache_repo()==installed,"cache-generation-changed")
+              check_sources(installed)
+              need(env["GIT_ALLOW_PROTOCOL"]=="","offline-protocol")
+              check_sources(consumer,IMAGE);need((consumer/FIXTURE_PATH).read_bytes()==SOURCE_TEST,"fixture-frozen")
+          def verify_installed(label,installed):
+              git_read(label+"-head",installed,["rev-parse","HEAD"],(PUBLIC_COMMIT+"\n").encode())
+              git_read(label+"-tree-id",installed,["rev-parse","HEAD^{tree}"],(PUBLIC_TREE+"\n").encode())
+              _,detached=git_read(label+"-detached",installed,["symbolic-ref","-q","HEAD"],b"",accept_nonzero=True)
+              need(detached==1,"detached-head")
+              git_read(label+"-origin",installed,["config","--local","--no-includes","--get-all","remote.origin.url"],(PUBLIC_URL+"\n").encode())
+              git_read(label+"-ref",installed,["config","--local","--no-includes","--get-all","wang.install-full-ref"],b"refs/heads/main\n")
+              git_read(label+"-raw-ref",installed,["config","--local","--no-includes","--get-all","wang.install-raw-ref"],(PUBLIC_COMMIT+"\n").encode())
+              git_read(label+"-clean",installed,["status","--porcelain","--untracked-files=all"],b"")
+              check_tree(label+"-leaves",installed)
+          
+          try:
+              need(shutil.disk_usage(root).free>=2*GIB,"free-scratch")
+              need(os.path.isfile(GIT) and not os.path.islink(GIT) and os.access(GIT,os.X_OK),"runner-git")
+              consumer=root/"consumer";user_home=root/"user-home";wang_home=root/"wang-home";git_only=root/"git-only"
+              for folder in (consumer,user_home,git_only):
+                  folder.mkdir(mode=0o700);ordinary_dir(folder)
+              git_path=git_only/"git";git_path.symlink_to(GIT)
+              need(list(git_only.iterdir())==[git_path] and git_path.resolve(strict=True)==pathlib.Path(GIT),"git-only-path")
+              config=root/"empty.gitconfig";write_owned(config,b"")
+              need(not wang_home.exists(),"fresh-wang-home")
+              check_sources(repo,IMAGE)
+              for name,info in IMAGE.items():write_owned(consumer/name,(repo/name).read_bytes())
+              check_sources(consumer,IMAGE)
+              need(sha(SOURCE_TEST)=="01d43b0cada380c7e86f4f664cda923e1588302e058a4192cc8b7cf00eb5a8f3" and gitid(SOURCE_TEST)=="82ed170926cf3382c156f5723892306b3a5eaecb","fixture-constant")
+              need((consumer/"wang-toolchain.toml").read_bytes()==SIDECAR_BYTES and tomllib.loads(SIDECAR_BYTES.decode())=={"schema":"wang-toolchain/1","wang":{"version":"1.1.0","tag":"v1.1.0"}},"sidecar")
+              manifest=tomllib.loads((consumer/"wang.toml").read_text())
+              need(manifest["package"]["name"]=="wang-image" and manifest["package"]["version"]=="0.33.0" and manifest["package"]["entry"]=="src/Image.wang" and manifest["dependencies"]=={"ByteCodec":{"git":PUBLIC_URL,"branch":"main"}},"manifest-shape")
+              frozen_lock()
+              need(tomllib.loads(LOCK_BYTES.decode())=={"version":3,"packages":[{"name":"ByteCodec","git":PUBLIC_URL,"selector":"branch","tag":"main","commit":PUBLIC_COMMIT}]},"exact-lock-shape")
+              write_owned(consumer/FIXTURE_PATH,SOURCE_TEST)
+              receipt["fixture"]=identity(SOURCE_TEST);receipt["candidate_meta"]={"wang.lock":identity(LOCK_BYTES),"wang-toolchain.toml":identity(SIDECAR_BYTES)}
+              receipt["staged"]=IMAGE;receipt["upstream_leaves"]=STAGED
+              # Known compiler custody follows the previous reviewed receipt/archive
+              # worker. No global Latest lookup, installer, provider or C toolchain.
+              meta=acquire(PACKAGE_RECEIPT,2380,PACKAGE_RECEIPT_SHA,PACKAGE_RECEIPT_TERMINAL)
+              package=json.loads(meta.read_bytes())
+              need(package["version"]=="1.1.0" and package["cwang"]=="0" and package["target"]=="x86_64-unknown-linux-musl" and package["source_commit"]=="76c103d5d01efbaba60bd3506e4306779b919fa8" and package["archive"]["bytes"]==ARCHIVE_BYTES and package["archive"]["sha256"]==ARCHIVE_SHA and package["payload"]["wang"]["bytes"]==BINARY_BYTES and package["payload"]["wang"]["sha256"]==BINARY_SHA,"official-release-receipt")
+              receipt["release"]={"source":package["source_commit"],"archive_sha256":ARCHIVE_SHA,"archive_bytes":ARCHIVE_BYTES,"receipt_sha256":PACKAGE_RECEIPT_SHA,"binary_sha256":BINARY_SHA,"binary_bytes":BINARY_BYTES}
+              archive=acquire(ARCHIVE,ARCHIVE_BYTES,ARCHIVE_SHA,ARCHIVE_TERMINAL);wang=extract_wang(archive)
+              version,_=run("version",[wang,"--version"],15)
+              need(version==b"wang 1.1.0\n" and receipt["commands"][-1]["stderr_bytes"]==0,"stock-version")
+          
+              # Only one approved named public HTTPS dependency; standard certificate verification,
+              # no redirect, credentials, rewrite, alternate protocol or installed fallback.
+              env={**env,"PATH":str(git_only),"HOME":str(user_home),"WANG_HOME":str(wang_home),"GIT_CONFIG_GLOBAL":str(config),"GIT_CONFIG_SYSTEM":"/dev/null","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_COUNT":"5","GIT_CONFIG_KEY_0":"credential.helper","GIT_CONFIG_VALUE_0":"","GIT_CONFIG_KEY_1":"http.followRedirects","GIT_CONFIG_VALUE_1":"false","GIT_CONFIG_KEY_2":"http.sslVerify","GIT_CONFIG_VALUE_2":"true","GIT_CONFIG_KEY_3":"core.hooksPath","GIT_CONFIG_VALUE_3":"/dev/null","GIT_CONFIG_KEY_4":"core.autocrlf","GIT_CONFIG_VALUE_4":"false","GIT_TERMINAL_PROMPT":"0","GIT_OPTIONAL_LOCKS":"0","GIT_NO_REPLACE_OBJECTS":"1","GIT_ALLOW_PROTOCOL":"https"}
+              branch=(PUBLIC_COMMIT+"\trefs/heads/main\n").encode()
+              git_read("https-pre-main",consumer,["ls-remote","--heads",PUBLIC_URL,"refs/heads/main"],branch)
+              git_read("https-old-tag",consumer,["ls-remote","--tags","--refs",PUBLIC_URL,"refs/tags/v0.1.0"],b"79281ecec18af861c228e6a39a5a25c54d31bb33\trefs/tags/v0.1.0\n")
+              need(not wang_home.exists(),"cold-install")
+              _,_=run("https-exact-install",[wang,"get",".","--install","ByteCodec","--commit",PUBLIC_COMMIT],90)
+              need(receipt["commands"][-1]["stderr_bytes"]==0,"install-stderr");frozen_lock()
+              git_read("https-post-main",consumer,["ls-remote","--heads",PUBLIC_URL,"refs/heads/main"],branch)
+              receipt["upstream"]={"url":PUBLIC_URL,"selector":"branch","ref":"refs/heads/main","commit":PUBLIC_COMMIT,"tree":PUBLIC_TREE,"pre_post_main_exact":True,"acquisition_protocol":"https","offline_protocol":"","git_only_path":True}
+              installed=cache_repo()
+              env["GIT_ALLOW_PROTOCOL"]=""
+              verify_installed("before",installed);frozen_installed()
+              _,_=run("frozen-offline-get",[wang,"get","."],45)
+              need(receipt["commands"][-1]["stderr_bytes"]==0,"offline-get-stderr");frozen_installed()
+              strict,_=run("strict-installed-root",[wang,"check",".","--ownership"],45)
+              need(receipt["commands"][-1]["stderr_bytes"]==0 and re.fullmatch(rb"ok: [0-9]+ module\(s\), [0-9]+ function\(s\), [0-9]+ struct\(s\)\nownership: ok \(single-owner model\)\n",strict) is not None,"strict-result")
+              frozen_installed()
+              target=consumer/"tests/InstalledByteCodecImageHeaderConsumer.test.wang"
+              names={"InstalledByteCodecImageHeaderConsumer"}
+              for mode,flags in (("Source",["--result-json"]),("WBC",["--wbc","--wbc-timeout-ms","30000","--result-json"]),("Native",["--native","--native-timeout-ms","30000","-v"])):
+                  raw,status=run(mode,[wang,"test",target,"InstalledByteCodecImageHeaderConsumer","--exact","--strict","-j","1",*flags],90,accept_nonzero=True)
+                  frozen_installed()
+                  if status!=0 or receipt["commands"][-1]["stderr_bytes"]!=0:
+                      receipt["modes"][mode]={"status":"Failed","exit":status};continue
+                  try:
+                      if mode=="Native":
+                          out=raw.decode("utf8")
+                          tests=[line for line in out.splitlines() if line.startswith("test ")]
+                          summaries=[line for line in out.splitlines() if line.startswith("native:")]
+                          need(sorted(tests)==sorted("test "+name+" ... ok" for name in names) and summaries==["native: "+str(len(names))+" passed, 0 failed, 0 unsupported, 1 file(s)"],"native-results")
+                          result={"passed":len(names),"failed":0,"unsupported":0,"files":1,"cases":sorted(names)}
+                      else:result=machine_result(raw,mode,names)
+                      receipt["modes"][mode]={"status":"Passed",**result}
+                  except (Refusal,ValueError,UnicodeError) as e:
+                      receipt["modes"][mode]={"status":"Failed","classification":type(e).__name__}
+              need(set(receipt["modes"])=={"Source","WBC","Native"} and all(row["status"]=="Passed" for row in receipt["modes"].values()),"selected-modes")
+              need(cache_repo()==installed,"cache-generation-changed")
+              verify_installed("after",installed);frozen_lock()
+          
+              frozen_installed()
+              receipt["frozen_lock"]=True;receipt["cache_generations"]=1;receipt["installed_exact_tree_and_raw_leaves"]=True
+              receipt["status"]="Passed";receipt["stage"]="complete"
+          except Refusal as e:receipt["failure_code"]=str(e)
+          except Exception as e:receipt["failure_type"]=type(e).__name__
+          finally:
+              try:shutil.rmtree(root);receipt["cleanup"]=not root.exists() and not root.is_symlink()
+              except OSError:receipt["cleanup"]=False
+              if not receipt["cleanup"]:receipt["status"]="Failed";receipt["stage"]="cleanup"
+              encoded=json.dumps(receipt,ensure_ascii=True,separators=(",",":")).encode();need(len(encoded)<=65536,"receipt-bound")
+              print("WANG_IMAGE_BYTECODEC_ALIGNMENT_RECEIPT",encoded.decode("ascii"))
+          sys.exit(0 if receipt["status"]=="Passed" and receipt["cleanup"] else 1)
+          WANG_IMAGE_BYTECODEC_ALIGNMENT_WORKER
+          test "$(wc -c < "$WITNESS_ROOT/worker.py" | tr -d '[:space:]')" = 33599
+          printf '%s  %s\n' 'fab946a03dbe2e4206f81dff8a21bfcc5768377cf2b699091c3a86d7b1393ce2' "$WITNESS_ROOT/worker.py" | sha256sum -c -
+          /usr/bin/python3.12 -I -B "$WITNESS_ROOT/worker.py"
+      - name: Remove only the exact owned witness scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ -z "${WITNESS_ROOT:-}" ]]; then printf '%s\n' 'owned scratch not created'; exit 0; fi
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          expected="$RUNNER_TEMP/wang-image-bytecodec-alignment-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test "$WITNESS_ROOT" = "$expected"
+          test ! -L "$WITNESS_ROOT"
+          if [[ -e "$WITNESS_ROOT" ]]; then
+            test -d "$WITNESS_ROOT"
+            rm -rf --one-file-system -- "$WITNESS_ROOT"
+          fi
+          test ! -e "$WITNESS_ROOT" && test ! -L "$WITNESS_ROOT"
+          printf '%s\n' 'owned witness scratch removed'
