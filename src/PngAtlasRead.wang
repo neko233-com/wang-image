@@ -7,36 +7,60 @@ import "./PngSums.wang" as Sums;
 import "./PngCodec.wang" as Codec;
 import "./PngLargeRead.wang" as Large;
 
+// A brush can move over thousands of rows without needing thousands of
+// spare buffers. Only in-flight changes occupy detached rows. Once a
+// candidate is committed or rejected the released rows can serve any y.
+class SpareRows {
+    Rows:[bytes];Free:[int32];Empty:[int32];
+    fn Take(stride:int32)->int32{
+        const n=self.Free.Len();
+        if(n>0){
+            const i=self.Free[n-1];self.Free.Pop();return i;
+        }
+        const m=self.Empty.Len();
+        if(m>0){
+            const i=self.Empty[m-1];self.Empty.Pop();
+            self.Rows[i]=Bytes.New(stride);return i;
+        }
+        self.Rows.Push(Bytes.New(stride));return self.Rows.Len()-1;
+    }
+    fn Put(i:int32){
+        if((self.Free.Len()+1)*self.Rows[i].Len()<=16777216){self.Free.Push(i);}
+        else{self.Rows[i]=b"";self.Empty.Push(i);}
+    }
+}
+fn Pool()->SpareRows{return new SpareRows{Rows:[],Free:[],Empty:[]};}
 class Row {
-    Idat:bytes; Pixels:bytes; Up:bool; Sum:int64; Changed:bool;
+    Idat:bytes; Index:int32; Up:bool; Sum:int64; Changed:bool;
     fn Read(data:bytes,pos:int32,n:int32)->bool{
         if(self.Idat.Len()!=n){self.Idat=Bytes.New(n);}
         return Binary.copy(self.Idat,0,data,pos,n);
     }
-    fn Restore(input:Large.AtlasAudit,stride:int32)->bool{
-        if(self.Pixels.Len()!=stride){self.Pixels=Bytes.New(stride);}
+    fn Restore(input:Large.AtlasAudit,stride:int32,spare:SpareRows)->bool{
+        self.Index=spare.Take(stride);
         self.Up=input.Up();self.Sum=input.FilteredSum();
-        return input.CopyRestoredRow(self.Pixels);
+        return input.CopyRestoredRow(spare.Rows[self.Index]);
     }
-    fn DropPixels(){self.Pixels=b"";}
-    fn Reset(){self.Pixels=b"";self.Idat=b"";}
+    fn Release(spare:SpareRows){
+        if(self.Index>=0){spare.Put(self.Index);self.Index= -1;}
+    }
 }
 class Slot {
-    A:Row; B:Row; First:bool;
-    fn Reset(){
-        if(self.First){self.B.Reset();}else{self.A.Reset();}
+    A:Row; B:Row; First:bool; Pending:bool;
+    fn Reset(spare:SpareRows){
+        var reserve=self.A;if(self.First){reserve=self.B;}
+        reserve.Release(spare);reserve.Idat=b"";
     }
-    fn Commit(spare:int32)->int32{
+    fn Commit(spare:SpareRows){
         var reserve=self.B;if(!self.First){reserve=self.A;}
         if(reserve.Changed){
-            self.First=!self.First;
+            self.First=!self.First;self.Pending=true;
             if(self.First){reserve=self.B;}else{reserve=self.A;}
+            reserve.Release(spare);
         }
-        if(reserve.Pixels.Len()>spare){reserve.DropPixels();}
-        return spare-reserve.Pixels.Len();
     }
 }
-fn Blank()->Row{return new Row{Idat:b"",Pixels:b"",Up:false,Sum:0,Changed:false};}
+fn Blank()->Row{return new Row{Idat:b"",Index: -1,Up:false,Sum:0,Changed:false};}
 
 fn Fail(error:string)->Codec.PngDecoded{
     return new Codec.PngDecoded{Ok:false,Error:error.AsBytes().AsString(),Width:0,Height:0,Data:b""};
@@ -44,6 +68,7 @@ fn Fail(error:string)->Codec.PngDecoded{
 
 pub class Page {
     private Width:int32;private Slots:[Slot];private Decoded:int32;private Reused:int32;
+    private Spare:[SpareRows];
     private ScanWidth:int32;private Audit:[Large.AtlasAudit];private Crc:Sums.Rows;
     private Ready:int32;private Whole:bytes;
     pub fn DecodedRows()->int32{return self.Decoded;}
@@ -59,7 +84,7 @@ pub class Page {
         if(!result.Ok){return result;}
         if(destination.Len()>0&&(result.Data.Len()!=destination.Len()||
             !Binary.copy(destination,0,result.Data,0,destination.Len()))){return Fail("InvalidRgbaExtent");}
-        self.Decoded=result.Height;self.Width=0;self.Slots=[];
+        self.Decoded=result.Height;self.Width=0;self.Slots=[];self.Spare=[Pool()];
         if(self.Ready>0){self.Whole=result.Data;}
         if(copy>0){
             return new Codec.PngDecoded{Ok:true,Error:"",Width:result.Width,Height:result.Height,Data:b""};
@@ -104,14 +129,21 @@ pub class Page {
         if(!result.Ok){self.Ready=0;}
         return result.Error.AsBytes().AsString();
     }
-    pub fn CopyInto(destination:bytes)->bool{
+    pub fn CopyInto(destination:bytes)->bool{return self.Publish(destination,false);}
+    // Use only with the last published, unmodified canvas. A successful
+    // Prepare can still be discarded by its caller, so accumulate all
+    // changed rows until the next publication, even across failed inputs.
+    pub fn CopyChangesInto(destination:bytes)->bool{return self.Publish(destination,true);}
+    fn Publish(destination:bytes,changes:bool)->bool{
         if(self.Ready==0||self.Ready!=destination.Len()){return false;}
         if(self.Whole.Len()>0){return Binary.copy(destination,0,self.Whole,0,self.Ready);}
         const stride=self.Width*4;
         for i in 0..self.Slots.Len(){
-            const slot=self.Slots[i];var row=slot.A;
+            const slot=self.Slots[i];if(changes&&!slot.Pending){continue;}
+            var row=slot.A;
             if(!slot.First){row=slot.B;}
-            if(!Binary.copy(destination,i*stride,row.Pixels,0,stride)){return false;}
+            if(!Binary.copy(destination,i*stride,self.Spare[0].Rows[row.Index],0,stride)){return false;}
+            slot.Pending=false;
         }
         return true;
     }
@@ -120,7 +152,7 @@ pub class Page {
         const result=self.TryDecode(data,n,pixels,limit,work,destination);
         // Failed candidates may contain a mixture of freshly allocated
         // and previous slots. Discard them without touching verified rows.
-        if(!result.Ok){for i in 0..self.Slots.Len(){self.Slots[i].Reset();}}
+        if(!result.Ok){for i in 0..self.Slots.Len(){self.Slots[i].Reset(self.Spare[0]);}}
         return result;
     }
     fn TryDecode(data:bytes,n:int32,pixels:int64,limit:int32,work:int64,destination:bytes)->Codec.PngDecoded{
@@ -141,10 +173,10 @@ pub class Page {
         // byte before it can replace the last verified row history.
         const compatible=self.Width==w&&self.Slots.Len()==h;
         var fresh:[Slot]=[];
-        var slots=self.Slots;
+        var slots=self.Slots;var spare=self.Spare[0];var replacement:[SpareRows]=[];
         if(!compatible){
-            for y in 0..h{fresh.Push(new Slot{A:Blank(),B:Blank(),First:true});}
-            slots=fresh;
+            for y in 0..h{fresh.Push(new Slot{A:Blank(),B:Blank(),First:true,Pending:true});}
+            slots=fresh;replacement.Push(Pool());spare=replacement[0];
         }
         if(self.ScanWidth!=w){
             self.Audit=[Large.NewAtlasAudit(w)];self.ScanWidth=w;
@@ -171,11 +203,11 @@ pub class Page {
                 if(priorSkipped){
                     const previous=slots[y-1];var anchor=previous.A;
                     if(!previous.First){anchor=previous.B;}
-                    if(!input.Seed(anchor.Pixels)){return Fail("Predictor");}
+                    if(!input.Seed(spare.Rows[anchor.Index])){return Fail("Predictor");}
                 }
                 if(!input.Replay(idat,y==0,y==h-1)){return self.Full(data,n,pixels,limit,work-bound,destination);}
-                if(!row.Restore(input,stride)){return Fail("PixelMismatch");}
-                priorChanged=!compatible||active.Pixels!=row.Pixels;
+                if(!row.Restore(input,stride,spare)){return Fail("PixelMismatch");}
+                priorChanged=!compatible||spare.Rows[active.Index]!=spare.Rows[row.Index];
                 priorSkipped=false;row.Changed=true;
             }
             const sum=adler.combine(row.Sum,(stride+1) as int64);
@@ -191,16 +223,13 @@ pub class Page {
                 const slot=slots[y];var row=slot.B;var active=slot.A;
                 if(!slot.First){row=slot.A;active=slot.B;}
                 if(!row.Changed){row=active;}
-                if(!Binary.copy(out,y*stride,row.Pixels,0,stride)){return Fail("PixelMismatch");}
+                if(!Binary.copy(out,y*stride,spare.Rows[row.Index],0,stride)){return Fail("PixelMismatch");}
             }
         }
-        // The old IDATs together fit one encoded page. Retain up to
-        // 16 MiB of old RGBA rows to avoid allocating a second canvas.
-        var spare=16777216;
-        for y in 0..h{spare=slots[y].Commit(spare);}
-        if(!compatible){self.Slots=fresh;}
+        for y in 0..h{slots[y].Commit(spare);}
+        if(!compatible){self.Slots=fresh;self.Spare=replacement;}
         self.Width=w;self.Reused=reused;self.Decoded=h-reused;
         return new Codec.PngDecoded{Ok:true,Error:"",Width:w,Height:h,Data:dataOut};
     }
 }
-pub fn NewPage()->Page{return new Page{Width:0,Slots:[],Reused:0,Decoded:0,ScanWidth:0,Audit:[],Crc:Sums.New(),Ready:0,Whole:b""};}
+pub fn NewPage()->Page{return new Page{Width:0,Slots:[],Spare:[Pool()],Reused:0,Decoded:0,ScanWidth:0,Audit:[],Crc:Sums.New(),Ready:0,Whole:b""};}

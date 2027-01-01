@@ -300,6 +300,13 @@ error and final commit validation before `reader.CopyInto(destination)`.
 Any further prepare/decode invalidates the prior result. Verify rejection
 and prior live pixels in the same targeted group.
 
+Only use `reader.CopyChangesInto(destination)` on the same untouched
+canvas last published by this reader. A successful copy clears pending
+rows. Discarding a prepare or failing validation preserves the pending
+changes for the next commit. New, externally changed or shared canvases
+need a full `CopyInto`. Test skipped commits, rejected inputs and
+moving changes across row positions in PngAtlasRead.
+
 Use `reader.PreparePrefix(data,used,maxPixels,maxInputBytes,maxWork)`
 for a reusable input buffer up to 32 MiB. Pass the exact verified PNG
 length. Only the valid prefix counts toward the input byte budget. Test

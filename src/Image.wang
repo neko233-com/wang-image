@@ -341,6 +341,9 @@ pub class PngAtlasReader{
         return self.History.PreparePrefix(data,used,pixels,limit,work);
     }
     pub fn CopyInto(destination:bytes)->bool{return self.History.CopyInto(destination);}
+    // Use only on the same unmodified canvas as the last successful copy.
+    // All changes since that copy are applied, including skipped commits.
+    pub fn CopyChangesInto(destination:bytes)->bool{return self.History.CopyChangesInto(destination);}
     pub fn DecodedRows()->int32{return self.History.DecodedRows();}
     pub fn ReusedRows()->int32{return self.History.ReusedRows();}
 }

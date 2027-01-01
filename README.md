@@ -511,6 +511,15 @@ keeps displayed pixels intact during validation without another staging
 frame. The next prepare or decode attempt invalidates the prior copy
 authorization. The generic fallback retains a full page while prepared.
 
+When the display keeps the exact, unmodified canvas last published by
+this reader, use `reader.CopyChangesInto(destination)` for the next
+commit. The reader accumulates pending rows across discarded candidates
+and failed prepares. Each successful copy clears the pending rows.
+Always use `CopyInto` for new, edited or borrowed canvases, including
+ones populated by another reader. The spare pixel rows are shared
+across row positions within this reader, up to 16 MiB. A single update
+can still require more staging memory if many rows change together.
+
 When reusing an input buffer, call
 `reader.PreparePrefix(data,used,maxPixels,maxInputBytes,maxWork)`.
 Set `used` to the actual file length. The prefix must contain exactly one
