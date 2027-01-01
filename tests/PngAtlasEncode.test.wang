@@ -65,3 +65,12 @@ fn RepeatedNoiseAndIndependentRowOwnership(){
     Assert(again.ok&&again.data!=raw);
     for y in 1..h{Assert(again.data.Slice(0,row)==again.data.Slice(y*row,(y+1)*row));}
 }
+
+@Test fn FarthestMatchAtEndOfWideRow(){
+    // The final three bytes match the filter byte and first two
+    // channels. This visits a distance token near the end of the table.
+    const row=Bytes.New(8192*4);row[0]=57;row[1]=123;
+    row[row.Len()-2]=57;row[row.Len()-1]=123;
+    const png=Encode(row,8192,1);
+    Assert(png.Len()<2048);
+}

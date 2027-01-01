@@ -25,6 +25,13 @@ pub fn DistanceBase(symbol:int32)->int32{
     const e=DistanceExtra(symbol);if(e<0){return -1;}if(e==0){return symbol+1;}return 1+2*Pow2(e)+(symbol-4)%2*Pow2(e);
 }
 fn Hash(data:bytes,at:int32)->int32{return ((data[at] as int32)*251*251+(data[at+1] as int32)*251+(data[at+2] as int32))%65536;}
+// Use the same three-byte polynomial as Hash. One unaligned word
+// supplies all three components of a hash in the wide writer.
+fn PackedHash(data:bytes,at:int32,n:int32)->int32{
+    if(at>n-16){return Hash(data,at);}
+    const x=Simd.Lane(Simd.Load(data,at),0) as uint32;
+    return ((x%256*63001+x/256%256*251+x/65536%256)%65536) as int32;
+}
 pub fn WorkBound(n:int32)->int64{if(n<0||n>16793600){return -1;}return 32*(n as int64)+66560;}
 pub fn EncodedBound(n:int32)->int32{if(n<0||n>16793600){return -1;}return ((9*(n as int64)+10+7)/8+6) as int32;}
 class BitWriter{
@@ -86,7 +93,7 @@ class BitWriter{
         while(p<n){
             var matchLen:int32=0;var dist:int32=0;var slot=0;
             if(p<=n-3){
-                slot=Hash(data,p);
+                if(fast){slot=PackedHash(data,p,n);}else{slot=Hash(data,p);}
                 var prior=0;
                 if(fast){prior=slots.Get(slot)-base-1;}
                 else{prior=(Binary.read_le(heads,slot*4,4) as int32)-base-1;}
@@ -97,7 +104,13 @@ class BitWriter{
                     if(fast){
                         while(matchLen+16<=limit){
                             const diff=Simd.Sub(Simd.Load(data,prior+matchLen),Simd.Load(data,p+matchLen));
-                            if(Simd.MaskBits(diff)!=0){break;}
+                            const mask=Simd.MaskBits(diff);
+                            if(mask!=0){
+                                if(mask%8==0){matchLen+=12;}
+                                else if(mask%4==0){matchLen+=8;}
+                                else if(mask%2==0){matchLen+=4;}
+                                break;
+                            }
                             matchLen+=16;
                         }
                     }
@@ -110,20 +123,26 @@ class BitWriter{
                 // Locally pack one literal or one length/distance pair.
                 // The first half is at most thirteen bits plus seven carry
                 // bits. Flush bytes before adding the 18-bit distance.
-                var at=0;var table=codes;
                 if(matchLen>=3){
-                    at=4*matchLen;table=tokens;step=matchLen;
-                }else{at=(data[p] as int32)*3;}
-                acc+=((table[at] as int32)+256*(table[at+1] as int32))*(tokens[bits] as int32);
-                if(step>1){bits+=tokens[at+3] as int32;}else{bits+=codes[at+2] as int32;}
+                    const info=Simd.Lane(Simd.Load(tokens,4*matchLen),0) as uint32;
+                    acc+=((info%65536) as int32)*(tokens[bits] as int32);
+                    bits+=(info/16777216) as int32;step=matchLen;
+                }else{
+                    // Each literal uses three bytes. Symbols through
+                    // 285 occupy the table, so 255 admits a full load.
+                    const info=Simd.Lane(Simd.Load(codes,(data[p] as int32)*3),0) as uint32;
+                    acc+=((info%65536) as int32)*(tokens[bits] as int32);
+                    bits+=(info/65536%256) as int32;
+                }
                 if(cursor>stop-bits/8){return false;}
                 if(bits>=8){out[cursor]=acc%256;cursor+=1;acc/=256;bits-=8;}
                 if(bits>=8){out[cursor]=acc%256;cursor+=1;acc/=256;bits-=8;}
                 if(step>1){
-                    at=4*(258+dist);
-                    const code=(tokens[at] as int32)+256*(tokens[at+1] as int32)+65536*(tokens[at+2] as int32);
-                    acc+=code*(tokens[bits] as int32);
-                    bits+=tokens[at+3] as int32;
+                    // Read the distance token as the last lane. Even
+                    // the farthest dictionary slot ends inside the table.
+                    const info=Simd.Lane(Simd.Load(tokens,4*(258+dist)-12),3) as uint32;
+                    acc+=((info%16777216) as int32)*(tokens[bits] as int32);
+                    bits+=(info/16777216) as int32;
                     if(cursor>stop-bits/8){return false;}
                     while(bits>=8){out[cursor]=acc%256;cursor+=1;acc/=256;bits-=8;}
                 }
@@ -135,7 +154,7 @@ class BitWriter{
                 if(step==1){if(p<=n-3){slots.Set(slot,base+p+1);}}
                 else{
                     var begin=p;if(step>4){begin=p+step-4;}
-                    for i in begin..p+step{if(i<=n-3){slots.Set(Hash(data,i),base+i+1);}}
+                    for i in begin..p+step{if(i<=n-3){slots.Set(PackedHash(data,i,n),base+i+1);}}
                 }
             }else{
                 var begin=p;if(self.Fast&&step>4){begin=p+step-4;}
