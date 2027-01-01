@@ -1,0 +1,30 @@
+import Checksum;
+import "../src/PngSums.wang" as Sums;
+
+@Test fn PackedChecksumsMatchStock(){
+    const state=Sums.New();const crc=Checksum.new_crc32();const data=Bytes.New(32769);
+    for i in 0..data.Len(){data[i]=(i*143+i/37+255)%256;}
+    // Unaligned, high bits set, all possible partial final blocks. Keep
+    // the same lookup alive across short and long calls.
+    for n in 59..81{
+        const start=n%7;
+        crc.reset();Assert(crc.write_window(data,start,n));
+        AssertEq(state.Window(data,start,n),crc.sum());
+        const bytesIn=data.Slice(start,start+n);
+        AssertEq(Sums.Adler(bytesIn),Checksum.adler32(bytesIn));
+    }
+    AssertEq(state.Window(data,0,data.Len()),Checksum.crc32(data));
+    AssertEq(Sums.Adler(data),Checksum.adler32(data));
+    AssertEq(state.Window(data,0,0),0);
+    AssertEq(state.Window(data,-1,3),-1);
+    AssertEq(state.Window(data,data.Len(),1),-1);
+    AssertEq(state.Window(data,0,-1),-1);
+    AssertEq(state.Window(data,1,data.Len()),-1);
+}
+
+@Test fn MaximumAdlerAccumulator(){
+    const data=Bytes.New(32769);
+    for i in 0..data.Len(){data[i]=255;}
+    AssertEq(Sums.Adler(data),Checksum.adler32(data));
+    AssertEq(Sums.Adler(b""),1);
+}

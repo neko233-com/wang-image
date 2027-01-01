@@ -1,0 +1,71 @@
+// Tight RGBA atlas scanline checks. Derive the four displacements from
+// the standard Checksum lookup. Ordinary short windows and the incomplete
+// tail continue through the same Checksum state.
+import Checksum;
+
+fn Xor(a:int32,b:int32)->int32{
+    return Simd.Lane(Simd.BitXorInt32(Simd.Int32x4(a,0,0,0),Simd.Int32x4(b,0,0,0)),0);
+}
+fn Step(t:List<int32>,previous:int32,word:int32)->int32{
+    const x=Xor(previous,word) as uint32;
+    const a=t.Get((x%256) as int32);const b=t.Get(256+((x/256%256) as int32));
+    const c=t.Get(512+((x/65536%256) as int32));const d=t.Get(768+((x/16777216) as int32));
+    return Xor(Xor(a,b),Xor(c,d));
+}
+pub class Rows{
+    private Crc:Checksum.Crc32;
+    private Table:List<int32>;
+    fn Init(){
+        const t=self.Table;const lookup=self.Crc.lookup;
+        for i in 0..1024{t.Push(0);}
+        for i in 0..256{
+            var value=lookup.Get(i) as int32;t.Set(768+i,value);
+            for j in 0..3{
+                const u=value as uint32;
+                value=Xor((u/256) as int32,lookup.Get((u%256) as int32) as int32);
+                t.Set((2-j)*256+i,value);
+            }
+        }
+    }
+    pub fn Window(data:bytes,start:int32,n:int32)->int64{
+        if(start<0||n<0||n>data.Len()-start){return -1;}
+        const end=start+n;var i=start;const crc=self.Crc;
+        crc.reset();
+        if(n>=64){
+            const t=self.Table;if(t.Len()==0){self.Init();}
+            var v:int32= -1;
+            while(i<=end-16){
+                const part=Simd.Load(data,i);
+                v=Step(t,v,Simd.Lane(part,0));v=Step(t,v,Simd.Lane(part,1));
+                v=Step(t,v,Simd.Lane(part,2));v=Step(t,v,Simd.Lane(part,3));
+                i+=16;
+            }
+            crc.word=(v as uint32) as int64;
+        }
+        if(i<end&&!crc.write_window(data,i,end-i)){return -1;}
+        return crc.sum();
+    }
+}
+pub fn New()->Rows{return new Rows{Crc:Checksum.new_crc32(),Table:List.New()};}
+
+// Adler on at most one RGBA scanline. A single 32769-byte row can
+// accumulate at most 32769 + 255*32769*32770/2 in the second sum.
+pub fn Adler(data:bytes)->int64{
+    const n=data.Len();
+    if(n<64||n>32769){return Checksum.adler32(data);}
+    var a:uint64=1;var b:uint64=0;var at=0;
+    while(at<=n-16){
+        const part=Simd.Load(data,at);
+        const x0=Simd.Lane(part,0) as uint32;
+        const x1=Simd.Lane(part,1) as uint32;
+        const x2=Simd.Lane(part,2) as uint32;
+        const x3=Simd.Lane(part,3) as uint32;
+        a+=x0%256;b+=a;a+=x0/256%256;b+=a;a+=x0/65536%256;b+=a;a+=x0/16777216;b+=a;
+        a+=x1%256;b+=a;a+=x1/256%256;b+=a;a+=x1/65536%256;b+=a;a+=x1/16777216;b+=a;
+        a+=x2%256;b+=a;a+=x2/256%256;b+=a;a+=x2/65536%256;b+=a;a+=x2/16777216;b+=a;
+        a+=x3%256;b+=a;a+=x3/256%256;b+=a;a+=x3/65536%256;b+=a;a+=x3/16777216;b+=a;
+        at+=16;
+    }
+    while(at<n){a+=data[at] as uint64;b+=a;at+=1;}
+    return ((b%65521)*65536+a%65521) as int64;
+}
