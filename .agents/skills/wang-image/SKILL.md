@@ -313,3 +313,9 @@ an empty error and repaint the whole tile after a failed attempt. Verify
 row predictors, hidden RGB, gutters, integer bounds, fallback, bad Adler
 and retry with PngLargeInto.test.wang. The ordinary decoder may still
 allocate a complete RGBA image for inputs outside the independent row path.
+
+For a later change to a whole tile, supply an independent height-byte
+mask to `Image.UpdatePngLargeRgba8Into(data,width,height,destination,offset,stride,changes,maxPixels,maxInputBytes,maxWork)`.
+Every successful call sets one byte per row, including hidden RGB changes.
+A late failure invalidates both the rectangle and the mask. Repaint them
+before publication. Test both row and fallback inputs with PngLargeInto.

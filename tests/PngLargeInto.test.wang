@@ -72,3 +72,28 @@ fn CompareInto(png:bytes,art:bytes,w:int32,h:int32,work:int64){
     AssertEq(Image.DecodePngLargeRgba8Into(out.Data,5,4,dst,4,25,20,1024,16000000000),"");
     for i in 0..80{AssertEq(dst[4+i/20*25+i%20],raw[i]);}
 }
+
+fn ExerciseUpdate(png:bytes,raw:bytes){
+    const dst=Marker(89);const old=dst.Slice(0,dst.Len());const mask=Bytes.New(4);
+    AssertEq(Image.DecodePngLargeRgba8Into(png,5,4,dst,4,21,20,2048,16000000000),"");
+    const baseline=dst.Slice(0,dst.Len());
+    dst[5]=125;dst[4+2*21+19]=55;dst[4+3*21+17]=127;
+    AssertEq(Image.UpdatePngLargeRgba8Into(png,5,4,dst,4,21,mask,20,2048,16000000000),"");
+    AssertEq(mask,Crypto.HexDecodeBytes("01000101"));AssertEq(dst,baseline);
+    AssertEq(Image.UpdatePngLargeRgba8Into(png,5,4,dst,4,21,mask,20,2048,16000000000),"");
+    AssertEq(mask,Bytes.New(4));AssertEq(dst,baseline);
+    AssertEq(Image.UpdatePngLargeRgba8Into(png,5,4,dst,4,21,b"",20,2048,16000000000),"InvalidRowMask");
+    Assert(Image.UpdatePngLargeRgba8Into(png,5,4,dst,4,21,Bytes.New(5),20,2048,16000000000)!="");
+    Assert(Image.UpdatePngLargeRgba8Into(png,5,4,dst,4,21,mask,20,2048,5)!="");
+    AssertEq(dst,baseline);
+    for y in 0..4{
+        AssertEq(dst[4+y*21+20],old[4+y*21+20]);
+        AssertEq(dst.Slice(4+y*21,24+y*21),raw.Slice(y*20,y*20+20));
+    }
+}
+@Test fn UpdateMasksIncludeVectorEdgesAndHiddenRgb(){
+    const raw=Marker(80);raw[3]=0;raw[79]=0;
+    const atlas=Image.EncodePngLargeCompressedRgba8(raw,5,4,20,2048,16000000000);
+    const stored=Image.EncodePngRgba8(raw,5,4,20,2048);
+    Assert(atlas.Ok&&stored.Ok);ExerciseUpdate(atlas.Data,raw);ExerciseUpdate(stored.Data,raw);
+}
