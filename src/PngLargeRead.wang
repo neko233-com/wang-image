@@ -160,10 +160,15 @@ fn NewReader(row:int32)->Reader{
 class Pixels {
     Rgba:bytes; Expected:bytes; Output:bytes; Compare:bytes;
     fn Restore(raw:bytes,offset:int32)->bool{
+        return self.RestoreRow(raw,offset,self.Rgba.Len(),offset==0);
+    }
+    // The first source row has no predictor above it, even when the tile
+    // starts in the middle of a larger, already populated atlas.
+    fn RestoreRow(raw:bytes,offset:int32,stride:int32,first:bool)->bool{
         const filter=raw[0] as int32;const row=self.Rgba.Len();
         const verify=self.Expected.Len()>0;
         var prior=self.Output;if(verify){prior=self.Expected;}
-        if(filter==0||(filter==2&&offset==0)){
+        if(filter==0||(filter==2&&first)){
             if(!Binary.copy(self.Rgba,0,raw,1,row)){return false;}
         }else if(filter==1){
             // Four RGBA pixels form four independent word lanes. Prefix
@@ -194,19 +199,19 @@ class Pixels {
             const high=Simd.Int32x4(-2139062144,-2139062144,-2139062144,-2139062144);
             var x=0;
             while(x<=row-16){
-                const a=Simd.Load(raw,1+x);const b=Simd.Load(prior,offset-row+x);
+                const a=Simd.Load(raw,1+x);const b=Simd.Load(prior,offset-stride+x);
                 const sum=Simd.Add(Simd.BitAndInt32(a,low),Simd.BitAndInt32(b,low));
                 const mask=Simd.BitAndInt32(Simd.BitXorInt32(a,b),high);
                 Simd.Store(self.Rgba,x,Simd.BitXorInt32(sum,mask));x+=16;
             }
-            while(x<row){self.Rgba[x]=((raw[1+x] as int32)+(prior[offset-row+x] as int32))%256;x+=1;}
+            while(x<row){self.Rgba[x]=((raw[1+x] as int32)+(prior[offset-stride+x] as int32))%256;x+=1;}
         }else{
             for x in 0..row{
                 var left=0;var above=0;var corner=0;
                 if(x>=4){left=self.Rgba[x-4] as int32;}
-                if(offset>0){
-                    above=prior[offset-row+x] as int32;
-                    if(x>=4){corner=prior[offset-row+x-4] as int32;}
+                if(!first){
+                    above=prior[offset-stride+x] as int32;
+                    if(x>=4){corner=prior[offset-stride+x-4] as int32;}
                 }
                 self.Rgba[x]=((raw[1+x] as int32)+Codec.Predict(filter,left,above,corner))%256;
             }
@@ -275,7 +280,8 @@ fn Snapshot(data:bytes,w:int32,h:int32,limit:int32,maxOutput:int32)->Png.IdatSna
     return new Png.IdatSnapshot{code:"",data:stream,width:w,height:h};
 }
 
-fn Read(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,expect:bytes,w:int32,h:int32)->Codec.PngDecoded{
+fn Read(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,expect:bytes,w:int32,h:int32,
+        destination:bytes,offset:int32,stride:int32)->Codec.PngDecoded{
     const n=data.Len();
     if(maxPixels<1||maxPixels>67108864||maxInputBytes<1||maxInputBytes>33554432||
        maxWork<0||maxWork>16000000000||n>maxInputBytes||n<65){
@@ -283,7 +289,7 @@ fn Read(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,expect:byte
     }
     const width=Binary.read_be(data,16,4);const height=Binary.read_be(data,20,4);
     if(width<1||width>8192||height<1||height>8192||width*height>maxPixels){return Failed("PixelLimit");}
-    if(expect.Len()>0&&(width!=w||height!=h)){return Failed("PixelMismatch");}
+    if((expect.Len()>0||destination.Len()>0)&&(width!=w||height!=h)){return Failed("PixelMismatch");}
     const filtered=(4*width+1)*height;
     // Reserve container checks, lookup construction and a shape-only
     // traversal. The full bound includes a second fixed-code walk, row
@@ -301,32 +307,64 @@ fn Read(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,expect:byte
         return Stock(data,maxPixels,maxInputBytes,maxWork-preflight,expect,w,h);
     }
     const input=NewReader(row);input.Z=z;input.End=z.Len()-4;
-    if(!input.Shape(snap.height)){
+    // Existing decodes preflight the whole shape before allocating RGBA.
+    // An independent staging canvas is already bounded. With ample work
+    // reserve, check shape while restoring each row and charge the entire
+    // attempt if an unsupported stream needs the ordinary decoder.
+    const direct=destination.Len()>0&&maxWork>=2*bound&&
+        AtlasEnvelope(data,snap.width,snap.height)&&RowLayout(data,snap.height);
+    if(!direct&&!input.Shape(snap.height)){
         return Stock(data,maxPixels,maxInputBytes,maxWork-preflight,expect,w,h);
     }
-    var out=b"";var compare=b"";
-    if(expect.Len()==0){out=Bytes.New(row*snap.height);}
-    else{compare=Bytes.New(row);}
-    const pixels=new Pixels{Rgba:Bytes.New(row),Expected:expect,Output:out,Compare:compare};
+    var out=b"";var compare=b"";var step=stride;
+    if(destination.Len()==0){
+        step=row;
+        if(expect.Len()==0){out=Bytes.New(row*snap.height);}
+        else{compare=Bytes.New(row);}
+    }
+    var target=out;if(destination.Len()>0){target=destination;}
+    const pixels=new Pixels{Rgba:Bytes.New(row),Expected:expect,Output:target,Compare:compare};
     const adler=Checksum.new_adler32();var part:int64=1;
     for y in 0..snap.height{
-        if(!input.Next(y==snap.height-1,true)){return Failed("invalid_scanline_length");}
+        if(!input.Next(y==snap.height-1,true)){
+            if(direct){return Stock(data,maxPixels,maxInputBytes,maxWork-bound,expect,w,h);}
+            return Failed("invalid_scanline_length");
+        }
         if(!input.Repeated){part=Sums.Adler(input.Raw);}
         const sum=adler.combine(part,input.Raw.Len() as int64);
         if(sum<0){return Failed("checksum_mismatch");}
         adler.a=sum%65536;adler.b=sum/65536;
-        if(!pixels.Restore(input.Raw,y*row)){return Failed("PixelMismatch");}
+        if(!pixels.RestoreRow(input.Raw,offset+y*step,step,y==0)){return Failed("PixelMismatch");}
     }
     if(Binary.read_be(z,input.End,4)!=adler.sum()){return Failed("checksum_mismatch");}
+    // Only the fallback returns detached pixels to the strided caller.
     return new Codec.PngDecoded{Ok:true,Error:"",Width:snap.width,Height:snap.height,Data:out};
 }
 
 pub fn Decode(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->Codec.PngDecoded{
-    return Read(data,maxPixels,maxInputBytes,maxWork,b"",0,0);
+    return Read(data,maxPixels,maxInputBytes,maxWork,b"",0,0,b"",0,0);
+}
+// Exclusive staging memory only. On a late checksum error the requested
+// rectangle may contain tentative pixels. Never commit it on failure.
+pub fn DecodeInto(data:bytes,w:int32,h:int32,destination:bytes,offset:int32,stride:int32,
+                  maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
+    if(w<1||w>8192||h<1||h>8192||w*h>maxPixels){return "PixelLimit";}
+    const row=w*4;
+    // Check by division before forming offset + (h-1)*stride.
+    if(destination.Len()>268435456||offset<0||stride<row||offset>destination.Len()-row||
+        h-1>(destination.Len()-offset-row)/stride){return "InvalidRgbaExtent";}
+    if(data.Len()<33||Binary.read_be(data,16,4)!=w||Binary.read_be(data,20,4)!=h){return "PixelMismatch";}
+    const d=Read(data,maxPixels,maxInputBytes,maxWork,b"",w,h,destination,offset,stride);
+    if(!d.Ok){return d.Error.AsBytes().AsString();}
+    if(d.Width!=w||d.Height!=h){return "PixelMismatch";}
+    if(d.Data.Len()!=0&&!Binary.copy_rows(destination,offset,stride,d.Data,0,row,row,h)){
+        return "InvalidRgbaExtent";
+    }
+    return "";
 }
 pub fn Verify(data:bytes,expected:bytes,w:int32,h:int32,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
     if(w<1||w>8192||h<1||h>8192||w*h*4!=expected.Len()){return "InvalidRgbaExtent";}
-    const result=Read(data,maxPixels,maxInputBytes,maxWork,expected,w,h);
+    const result=Read(data,maxPixels,maxInputBytes,maxWork,expected,w,h,b"",0,0);
     return result.Error.AsBytes().AsString();
 }
 

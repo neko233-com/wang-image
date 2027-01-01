@@ -305,3 +305,11 @@ for a reusable input buffer up to 32 MiB. Pass the exact verified PNG
 length. Only the valid prefix counts toward the input byte budget. Test
 stale tail exclusion, extra bytes inside the prefix, fallback and recovery
 in PngAtlasRead, plus the shared layout checks in PngLargeRead.
+
+For a tile on a private canvas, call
+`Image.DecodePngLargeRgba8Into(data,width,height,destination,offset,stride,maxPixels,maxInputBytes,maxWork)`.
+Use nonaliasing buffers, byte offsets and byte row strides. Commit only on
+an empty error and repaint the whole tile after a failed attempt. Verify
+row predictors, hidden RGB, gutters, integer bounds, fallback, bad Adler
+and retry with PngLargeInto.test.wang. The ordinary decoder may still
+allocate a complete RGBA image for inputs outside the independent row path.

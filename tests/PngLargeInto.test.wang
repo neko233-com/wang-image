@@ -1,0 +1,74 @@
+import "../src/Image.wang" as Image;
+import "../src/PngCodec.wang" as Codec;
+import Png;
+
+fn Marker(n:int32)->bytes{
+    const b=Bytes.New(n);
+    for i in 0..n{b[i]=(37*i+49)%256;}
+    return b;
+}
+fn CompareInto(png:bytes,art:bytes,w:int32,h:int32,work:int64){
+    // The odd pitch and offset put a nonzero sentinel above row zero.
+    const pitch=w*4+9;const start=pitch+3;
+    const dst=Marker(start+pitch*h+1);const before=dst.Slice(0,dst.Len());
+    const src=png.Slice(0,png.Len());
+    AssertEq(Image.DecodePngLargeRgba8Into(png,w,h,dst,start,pitch,w*h,png.Len(),work),"");
+    AssertEq(src,png);
+    for i in 0..dst.Len(){
+        var expected=before[i] as int32;
+        if(i>=start){
+            const x=(i-start)%pitch;const y=(i-start)/pitch;
+            if(x<w*4&&y<h){expected=art[y*w*4+x] as int32;}
+        }
+        AssertEq(dst[i],expected);
+    }
+}
+@Test fn StridedRowsPreserveOtherTilesAndHiddenRgb(){
+    const w=67;const h=6;
+    const raw=Bytes.New(w*h*4);
+    for y in 0..h{
+        for x in 0..w*4{raw[y*w*4+x]=(247+5*x+3*y)%256;}
+    }
+    raw[3]=0;raw[w*h*4-1]=0;
+    const png=Image.EncodePngLargeCompressedRgba8(raw,w,h,w*h,4096,16000000000);
+    Assert(png.Ok);CompareInto(png.Data,raw,w,h,16000000000);
+    const dst=Marker(raw.Len());
+    AssertEq(Image.DecodePngLargeRgba8Into(png.Data,w,h,dst,0,w*4,w*h,4096,16000000000),"");
+    AssertEq(dst,raw);
+}
+@Test fn StockAndTightWorkLayoutsUseTheSamePlacement(){
+    const raw=Marker(24);raw[3]=0;
+    const stored=Image.EncodePngRgba8(raw,2,3,6,1024);Assert(stored.Ok);
+    CompareInto(stored.Data,raw,2,3,2000000000);
+    const atlas=Image.EncodePngLargeCompressedRgba8(raw,2,3,6,1024,16000000000);
+    Assert(atlas.Ok);CompareInto(atlas.Data,raw,2,3,32768);
+}
+@Test fn InvalidExtentAndLimitsLeaveCanvasUntouched(){
+    const out=Image.EncodePngLargeCompressedRgba8(Marker(48),4,3,12,1024,16000000000);
+    Assert(out.Ok);const png=out.Data;const dst=Marker(64);
+    Assert(Image.DecodePngLargeRgba8Into(png,4,3,dst,-1,16,12,1024,16000000000)!="");
+    Assert(Image.DecodePngLargeRgba8Into(png,4,3,dst,0,15,12,1024,16000000000)!="");
+    Assert(Image.DecodePngLargeRgba8Into(png,4,3,dst,1,24,12,1024,16000000000)!="");
+    Assert(Image.DecodePngLargeRgba8Into(png,4,3,dst,2147483647,16,12,1024,16000000000)!="");
+    Assert(Image.DecodePngLargeRgba8Into(png,4,3,dst,0,2147483647,12,1024,16000000000)!="");
+    Assert(Image.DecodePngLargeRgba8Into(png,3,4,dst,0,12,12,1024,16000000000)!="");
+    Assert(Image.DecodePngLargeRgba8Into(png,4,3,dst,0,16,11,1024,16000000000)!="");
+    Assert(Image.DecodePngLargeRgba8Into(png,4,3,dst,0,16,12,png.Len()-1,16000000000)!="");
+    Assert(Image.DecodePngLargeRgba8Into(png,4,3,dst,0,16,12,1024,0)!="");
+    AssertEq(dst,Marker(64));
+}
+@Test fn DamagedAdlerDoesNotTouchNeighboursAndRetryWorks(){
+    const raw=Marker(80);
+    const out=Image.EncodePngLargeCompressedRgba8(raw,5,4,20,1024,16000000000);Assert(out.Ok);
+    const packet=Png.checked_idat_snapshot(out.Data,0,out.Data.Len(),1024,80);
+    AssertEq(packet.code,"");const z=packet.data;const end=z.Len()-1;
+    z[end]=((z[end] as int32)+1)%256;
+    const bad=Codec.BuildFramePng(z,0,z.Len(),5,4,z.Len(),0);
+    Assert(bad.Len()>0);const dst=Marker(104);const old=Marker(104);
+    Assert(Image.DecodePngLargeRgba8Into(bad,5,4,dst,4,25,20,1024,16000000000)!="");
+    for i in 0..104{
+        if(i<4||(i-4)%25>=20){AssertEq(dst[i],old[i]);}
+    }
+    AssertEq(Image.DecodePngLargeRgba8Into(out.Data,5,4,dst,4,25,20,1024,16000000000),"");
+    for i in 0..80{AssertEq(dst[4+i/20*25+i%20],raw[i]);}
+}

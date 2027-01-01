@@ -195,6 +195,12 @@ pub fn EncodePngLargeCompressedRgba8(rgba:bytes,width:int32,height:int32,maxPixe
 pub fn DecodePngLargeRgba8(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->PngCodec.PngDecoded{
     return PngLargeRead.Decode(data,maxPixels,maxInputBytes,maxWork);
 }
+// Decode into a private staging rectangle. Offset and stride are bytes.
+// Publish only on empty error. A late error can leave tentative pixels.
+pub fn DecodePngLargeRgba8Into(data:bytes,width:int32,height:int32,destination:bytes,offset:int32,stride:int32,
+                                maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
+    return PngLargeRead.DecodeInto(data,width,height,destination,offset,stride,maxPixels,maxInputBytes,maxWork);
+}
 
 // Empty string means every straight RGBA8 byte and the geometry matched.
 pub fn VerifyPngLargeRgba8(data:bytes,expected:bytes,width:int32,height:int32,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{

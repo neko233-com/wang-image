@@ -404,6 +404,15 @@ image. An 8192² surface uses 256 MiB before decoder scratch and other
 retained pages. Prefer smaller pages for constrained devices. Existing
 PNG, APNG and sequential row APIs keep their previous limits.
 
+Use `Image.DecodePngLargeRgba8Into(data,width,height,destination,offset,stride,maxPixels,maxInputBytes,maxWork)`
+for a tile on an independent, private staging canvas. Both offset and stride
+are in bytes. The stride must fit a complete RGBA8 row, the last row must
+fit the buffer, and the canvas is capped at 256 MiB. The row path restores
+directly into that rectangle. The ordinary PNG fallback can also allocate
+a complete temporary image. Keep the input separate from the canvas.
+Publish only on an empty error. On failure discard or fully overwrite the
+tile, since a late checksum error may follow provisional writes.
+
 #### Update only changed scanlines
 
 Keep one `Image.PngAtlas` per editable page with a single writer.
