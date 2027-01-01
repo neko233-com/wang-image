@@ -465,8 +465,12 @@ checksum. File I/O still involves the entire PNG.
 `EncodedBytes()` reports its length. A rejected patch has empty Data and
 leaves the last good image intact. Keep the ordinary large page limits
 and allow extra work for verification. The owner retains compressed
-blocks, per-row metadata and up to 2 MiB of raw checkpoint rows. After
-the first encode, budget about 1 MiB per page for reusable dictionary
+blocks and per-row metadata. Each row has separate active and inactive
+slots. Only encoded lengths count toward the PNG limit. After an update,
+allow up to 2 MiB of active padding, 8 MiB of inactive IDAT storage,
+and 2 MiB each for active and staging predictor checkpoints. Allocation
+is lazy. Failed updates can reuse staging capacity without publishing
+its contents. After the first encode, budget about 1 MiB per page for reusable dictionary
 storage, fixed codes, checksum tables and verification rows. Match history
 still resets every scanline, including after rejected patches. Allow for
 the output, pending changes and caller's canvas separately.

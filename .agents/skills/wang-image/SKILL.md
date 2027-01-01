@@ -165,7 +165,12 @@ Unmarked rows keep committed pixels. The owner validates adjacent clean
 rows and also re-encodes each dirty interval's successor. Reject
 `StaleBorder` without publishing. `Snapshot()` copies the last verified
 PNG. `EncodedBytes()` reports its size. Budget the compressed rows,
-per-row metadata, up to 2 MiB of checkpoints and detached outputs.
+per-row metadata, up to 2 MiB each for active and staging checkpoints,
+2 MiB of active padding, 8 MiB of retained inactive chunks and detached
+outputs. Only the exact IDAT prefix participates in replay, checksums
+and publication. Exercise growth, shrinkage and failed retries with
+PngAtlasPatch. Keep both source and native PngLargeRead coverage for
+fixed-code lookup, overlapping matches and final short vectors.
 At widths of at least 256 pixels also budget 132,108 bytes for the fixed
 token table and 65,536 typed dictionary slots per active encoder. Keep
 row history independent. Check `tests/PngAtlasPatch.test.wang` in strict

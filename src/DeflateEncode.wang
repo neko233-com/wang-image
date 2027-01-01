@@ -202,7 +202,7 @@ class BitWriter{
         Binary.write_be(self.Out,self.At,4,Checksum.adler32(data));self.At+=4;
         return new Encoded{Ok:true,Error:"",Data:self.Out.Slice(0,self.At),Work:work};
     }
-    fn Row(data:bytes,final:bool,work:int64,header:int32)->Encoded{
+    fn Row(data:bytes,final:bool,work:int64,header:int32,scratch:bytes)->Encoded{
         if(!self.Body(data,final)){return Bad("OutputLimit");}
         // Nonfinal rows use an EMPTY nonfinal stored block only to align the
         // stream. No pixel data is encoded as stored; all rows are fixed.
@@ -212,6 +212,10 @@ class BitWriter{
             // Leave zero space around the detached raw block so the PNG
             // writer can seal it in place without duplicating the payload.
             var suffix=4;if(final){suffix=8;}
+            if(scratch.Len()>0){
+                if(scratch.Len()<header+self.At+suffix||!Binary.copy(scratch,header,self.Out,0,self.At)){return Bad("OutputLimit");}
+                return new Encoded{Ok:true,Error:"",Data:b"",Work:work};
+            }
             const frame=Bytes.New(header+self.At+suffix);
             if(!Binary.copy(frame,header,self.Out,0,self.At)){return Bad("OutputLimit");}
             return new Encoded{Ok:true,Error:"",Data:frame,Work:work};
@@ -246,20 +250,29 @@ pub fn EncodeFixedRowBlock(data:bytes,final:bool,maxOutputBytes:int32,maxWork:in
 // Reuse the 65,536 hash slots across rows. Monotonically increasing
 // offsets make old positions negative, even after a failed row retry.
 pub class RowEncoder{
+    private Size:int32;
+    // The caller owns scratch. Use exactly FrameSize() bytes on success.
+    // Empty Data designates scratch. Neither input nor output is kept.
+    pub fn FrameSize()->int32{return self.Size;}
+    pub fn EncodeAtlasInto(data:bytes,first:bool,final:bool,maxOutputBytes:int32,maxWork:int64,scratch:bytes)->Encoded{
+        var header=8;if(first){header=10;}
+        return self.Write(data,final,maxOutputBytes,maxWork,true,header,scratch);
+    }
     private Out:bytes;private Codes:bytes;private Heads:bytes;private Base:int32;private Tokens:bytes;private Slots:List<int32>;
     pub fn Encode(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64)->Encoded{
-        return self.Write(data,final,maxOutputBytes,maxWork,false,0);
+        return self.Write(data,final,maxOutputBytes,maxWork,false,0,b"");
     }
     pub fn EncodeAtlas(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64)->Encoded{
-        return self.Write(data,final,maxOutputBytes,maxWork,true,0);
+        return self.Write(data,final,maxOutputBytes,maxWork,true,0,b"");
     }
     // maxOutputBytes bounds the raw block. The atlas owner separately
     // reserves the 12 framing bytes, zlib prefix and/or final Adler.
     pub fn EncodeAtlasFrame(data:bytes,first:bool,final:bool,maxOutputBytes:int32,maxWork:int64)->Encoded{
         var header=8;if(first){header=10;}
-        return self.Write(data,final,maxOutputBytes,maxWork,true,header);
+        return self.Write(data,final,maxOutputBytes,maxWork,true,header,b"");
     }
-    fn Write(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64,fast:bool,header:int32)->Encoded{
+    fn Write(data:bytes,final:bool,maxOutputBytes:int32,maxWork:int64,fast:bool,header:int32,scratch:bytes)->Encoded{
+        self.Size=0;
         const bound=LargeRowBlockBound(data.Len(),final);const work=WorkBound(data.Len());
         if(bound<0||maxOutputBytes<1||maxOutputBytes>36871||maxWork<1||maxWork>2000000000){return Bad("InvalidLimit");}
         if(work>maxWork){return Bad("WorkLimit");}
@@ -279,9 +292,13 @@ pub class RowEncoder{
         const w=new BitWriter{Out:self.Out,Codes:self.Codes,Heads:self.Heads,At:0,Acc:0,Bits:0,
             Tail:self.Out.Len()-capacity+tail,Base:self.Base,Fast:fast,Tokens:self.Tokens,Slots:self.Slots};
         self.Base+=data.Len();
-        return w.Row(data,final,work,header);
+        const result=w.Row(data,final,work,header,scratch);
+        if(result.Ok&&header!=0){
+            self.Size=header+w.At+4;if(final){self.Size+=4;}
+        }
+        return result;
     }
 }
 pub fn NewRowEncoder()->RowEncoder{
-    return new RowEncoder{Out:Bytes.New(0),Codes:Bytes.New(0),Heads:Bytes.New(0),Base:0,Tokens:b"",Slots:List.New()};
+    return new RowEncoder{Size:0,Out:Bytes.New(0),Codes:Bytes.New(0),Heads:Bytes.New(0),Base:0,Tokens:b"",Slots:List.New()};
 }

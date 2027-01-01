@@ -221,3 +221,52 @@ fn CheckOwner(owner:Image.PngAtlas,png:bytes){
     const wire=spare.Slice(0,owner.EncodedBytes());
     CheckOwner(owner,wire);Verify(wire,rgba,w,h);
 }
+
+@Test fn AlternateFrameCapacityAndRecoverAfterPartialPatch(){
+    const w=261;const h=6;const row=w*4;
+    const rgba=Bytes.New(h*row);const mask=Bytes.New(h);
+    mask[0]=1;mask[2]=1;mask[h-1]=1;
+    const page=Image.NewPngAtlasRgba8(w,h,w*h,8192,16000000000);
+    const out=Bytes.New(8192);
+    Assert(page.Encode(rgba).Ok);
+    // Both inactive and active slots successively hold noisy and short
+    // IDATs. No bytes from an earlier capacity tail may enter the file.
+    var seed:int64=2027;
+    for pass in 0..6{
+        for y in [0,2,h-1]{
+            for i in 0..row{
+                seed=seed*48271%2147483647;
+                var v=0;if(pass%3!=2&&i<row-pass*19){v=(seed%256) as int32;}
+                rgba[y*row+i]=v;
+            }
+        }
+        const next=page.UpdateInto(rgba,mask,out);
+        Assert(next.Ok&&next.Data.Len()==0&&next.EncodedRows==5);
+        const png=out.Slice(0,page.EncodedBytes());
+        CheckOwner(page,png);Verify(png,rgba,w,h);
+    }
+    // Rejected work after accepted rows cannot replace the committed
+    // slots or change a later retry with the same inactive output.
+    const blank=page.Snapshot();
+    const small=Image.NewPngAtlasRgba8(w,h,w*h,blank.Len()+16,16000000000);
+    Assert(small.Encode(rgba).Ok);
+    const previous=out.Slice(0,out.Len());
+    for i in 0..row{rgba[(h-1)*row+i]=(i*17)%251;}
+    AssertEq(small.UpdateInto(rgba,mask,out).Error,"OutputLimit");
+    CheckOwner(small,blank);Assert(out==previous);
+    for i in 0..row{rgba[(h-1)*row+i]=0;}
+    Assert(small.UpdateInto(rgba,mask,out).Ok);
+    CheckOwner(small,blank);
+}
+
+@Test fn DirtyBorderUsesEarliestPermittedCheckpoint(){
+    const h=257;const rgba=Bytes.New(4*h);const mask=Bytes.New(h);
+    for y in 0..h{rgba[4*y]=87;}
+    const page=Image.NewPngAtlasRgba8(1,h,h,32768,16000000000);
+    const initial=page.Encode(rgba);Assert(initial.Ok);
+    // The predecessor of row 255 can require all 128 rows back to 127.
+    mask[255]=1;rgba[4*255]=32;rgba[4*254]=22;
+    AssertEq(page.Update(rgba,mask).Error,"StaleBorder");CheckOwner(page,initial.Data);
+    rgba[4*254]=87;
+    const retry=page.Update(rgba,mask);Assert(retry.Ok);Verify(retry.Data,rgba,1,h);
+}

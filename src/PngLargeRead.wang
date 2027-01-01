@@ -15,23 +15,30 @@ fn Failed(reason:string)->Codec.PngDecoded{
 
 class Reader {
     Z:bytes; Pos:int32; End:int32;
-    Fixed:bytes; Width:bytes; Distances:bytes; Pow:bytes;
+    Tokens:bytes; Distances:bytes; Pow:bytes;
     Raw:bytes; Zero:bytes; Previous:int32; Repeated:bool;
-    Lengths:List<int32>; Steps:List<int32>;
+    Steps:List<int32>;
 
     fn Init(){
-        // Fixed match tables use four low bits for the extra-field width.
-        for s in 257..286{self.Lengths.Push(16*Codes.LengthBase(s)+Codes.LengthExtra(s));}
+        // Fixed distance table uses four low bits for the extra-field width.
         for s in 0..30{self.Steps.Push(16*Codes.DistanceBase(s)+Codes.DistanceExtra(s));}
         for i in 0..512{
             var x=i;var r=0;
             for j in 0..9{r=2*r+x%2;x/=2;}
             // Width + 10 marks the symbols >= 256 (EOB and matches).
             // Canonical 7, 8 and 9-bit fixed codes, in wire order.
-            if(r<96){self.Fixed[i]=r/4;self.Width[i]=17;}
-            else if(r<384){self.Fixed[i]=r/2-48;self.Width[i]=8;}
-            else if(r<400){self.Fixed[i]=r/2-192+24;self.Width[i]=18;}
-            else{self.Fixed[i]=r-400+144;self.Width[i]=9;}
+            var symbol=0;var width=0;
+            if(r<96){symbol=r/4;width=17;}
+            else if(r<384){symbol=r/2-48;width=8;}
+            else if(r<400){symbol=r/2-192+24;width=18;}
+            else{symbol=r-400+144;width=9;}
+            // One low word includes the code width, symbol and known
+            // length metadata. Leave EOB and reserved codes unexpanded.
+            var info=width+32*symbol;
+            if(width>9&&symbol>=1&&symbol<=29){
+                info+=8192*Codes.LengthBase(256+symbol)+4194304*Codes.LengthExtra(256+symbol);
+            }
+            Binary.write_le(self.Tokens,4*i,4,info);
             if(i<32){self.Distances[i]=r/16;}
         }
     }
@@ -62,8 +69,8 @@ class Reader {
         if(pos>=end||z[pos]%8!=kind){return false;}
         var acc=(z[pos] as int32)/8;var bits=5;pos+=1;
         const raw=self.Raw;var at=0;
-        const pow=self.Pow;const fixed=self.Fixed;const widths=self.Width;
-        const lengths=self.Lengths;const steps=self.Steps;const distances=self.Distances;
+        const pow=self.Pow;const tokens=self.Tokens;
+        const steps=self.Steps;const distances=self.Distances;
         while(at<size){
             // Symbol length is at most nine. A seven-bit code is
             // reserved for EOB or a match and never ends a literal run.
@@ -71,8 +78,8 @@ class Reader {
                 acc+=(z[pos] as int32)*(pow[bits] as int32);pos+=1;bits+=8;
             }
             if(bits==8&&pos<end){acc+=(z[pos] as int32)*256;pos+=1;bits+=8;}
-            const ix=acc%512;const width=widths[ix] as int32;
-            const symbol=fixed[ix] as int32;
+            const info=Simd.Lane(Simd.Load(tokens,(acc%512)*4),0);
+            const width=info%32;const symbol=info/32%256;
             if(width<=9){
                 if(bits<width||(at==0&&symbol>4)){return false;}
                 if(width==8){acc/=256;}else{acc/=512;}
@@ -84,7 +91,7 @@ class Reader {
                 if(bits<length||symbol==0||symbol>29){return false;}
                 if(length==7){acc/=128;}else{acc/=256;}
                 bits-=length;
-                const info=lengths.Get(symbol-1);const le=info%16;
+                const le=info/4194304;
                 const need=le+5;
                 while(bits<need&&pos<end){
                     var scale=256;if(bits<8){scale=pow[bits] as int32;}else if(bits==9){scale=512;}
@@ -93,7 +100,7 @@ class Reader {
                 if(bits<need){return false;}
                 const factor=pow[le] as int32;const extra=acc%factor;
                 if(symbol==28&&extra==31){return false;}
-                const n=info/16+extra;
+                const n=info/8192%512+extra;
                 if(n>size-at){return false;}
                 acc/=factor;
                 const ds=distances[acc%32] as int32;if(ds>29){return false;}
@@ -111,7 +118,15 @@ class Reader {
                 acc/=div;bits-=de;
                 if(distance>at){return false;}
                 if(emit){
-                    if(n<=12){
+                    // Only write ahead in this reader's private row. A
+                    // non-overlapping source already contains all n bytes.
+                    // Every extra lane is overwritten by a later symbol
+                    // before validation, and cannot seed a backward match.
+                    if(n<=16&&at<=size-16&&distance>=n){
+                        Simd.Store(raw,at,Simd.Load(raw,at-distance));
+                    }else if(n<=16&&at<=size-16&&distance==1&&raw[at-1]==0){
+                        Simd.Store(raw,at,Simd.Int32x4(0,0,0,0));
+                    }else if(n<=12){
                         for i in 0..n{raw[at+i]=raw[at+i-distance];}
                     }else if(!self.Copy(at,distance,n)){return false;}
                 }
@@ -156,9 +171,10 @@ class Reader {
 }
 
 fn NewReader(row:int32)->Reader{
-    const input=new Reader{Z:b"",Pos:2,End:0,Fixed:Bytes.New(512),
-        Width:Bytes.New(512),Distances:Bytes.New(32),Pow:Crypto.HexDecodeBytes("0102040810204080"),
-        Raw:Bytes.New(row+1),Zero:Bytes.New(258),Previous:0,Repeated:false,Lengths:List.New(),Steps:List.New()};
+    // A 16-byte load of the last 4-byte token needs three pad words.
+    const input=new Reader{Z:b"",Pos:2,End:0,Tokens:Bytes.New(4*515),
+        Distances:Bytes.New(32),Pow:Crypto.HexDecodeBytes("0102040810204080"),
+        Raw:Bytes.New(row+1),Zero:Bytes.New(258),Previous:0,Repeated:false,Steps:List.New()};
     input.Init();
     return input;
 }
@@ -512,11 +528,12 @@ pub class AtlasAudit {
     private Input:Reader;private Scan:Pixels;private Crc:Sums.Rows;
     private Filter:int32;private CopyIdat:bytes;private CopySum:int64;
     pub fn Up()->bool{return self.Filter==2;}
-    fn Unpack(chunk:bytes,first:bool,last:bool)->bool{
-        var start=8;var end=chunk.Len()-4;
+    fn Unpack(chunk:bytes,n:int32,first:bool,last:bool)->bool{
+        if(n<13||n>36889||n>chunk.Len()){return false;}
+        var start=8;var end=n-4;
         if(first){start+=2;}
         if(last){end-=4;}
-        if(end<=start||chunk.Len()>36889){return false;}
+        if(end<=start){return false;}
         if(first&&(chunk[8]!=120||chunk[9]!=1)){return false;}
         const r=self.Input;r.Pos=start;r.End=end;
         if(!r.Row(chunk,last,true)||r.Pos!=end){return false;}
@@ -524,18 +541,21 @@ pub class AtlasAudit {
         return self.Filter<=2;
     }
     pub fn Check(chunk:bytes,pixels:bytes,y:int32,last:bool)->int64{
-        const n=chunk.Len();const row=self.Scan.Rgba.Len();
-        if(y<0||y>=8192||pixels.Len()<(y+1)*row||n<13||n>36889||
+        return self.CheckPrefix(chunk,chunk.Len(),pixels,y,last);
+    }
+    pub fn CheckPrefix(chunk:bytes,n:int32,pixels:bytes,y:int32,last:bool)->int64{
+        const row=self.Scan.Rgba.Len();
+        if(y<0||y>=8192||pixels.Len()<(y+1)*row||n<13||n>36889||n>chunk.Len()||
             Binary.read_be(chunk,0,4)!=n-12||Binary.read_be(chunk,4,4)!=0x49444154){return -1;}
         // A previously checked zero-delta Up block is reusable only with
         // an identical IDAT (including CRC) and identical pixel rows.
-        if(y>0&&!last&&self.CopyIdat==chunk){
+        if(y>0&&!last&&self.CopyIdat.Len()==n&&SameRow(self.CopyIdat,0,chunk,0,n)){
             if(!Binary.copy(self.Scan.Rgba,0,pixels,(y-1)*row,row)||
                 !Binary.copy(self.Scan.Compare,0,pixels,y*row,row)||self.Scan.Rgba!=self.Scan.Compare){return -1;}
             self.Filter=2;return self.CopySum;
         }
         if(self.Crc.Window(chunk,4,n-8)!=Binary.read_be(chunk,n-4,4)){return -1;}
-        if(!self.Unpack(chunk,y==0,last)){return -1;}
+        if(!self.Unpack(chunk,n,y==0,last)){return -1;}
         var at=0;
         if(y>0){
             if(self.Up()&&!Binary.copy(self.Scan.Output,0,pixels,(y-1)*row,row)){return -1;}
@@ -555,7 +575,10 @@ pub class AtlasAudit {
         return anchor.Len()==row&&Binary.copy(self.Scan.Output,0,anchor,0,row);
     }
     pub fn Replay(chunk:bytes,first:bool,last:bool)->bool{
-        if(!self.Unpack(chunk,first,last)){return false;}
+        return self.ReplayPrefix(chunk,chunk.Len(),first,last);
+    }
+    pub fn ReplayPrefix(chunk:bytes,n:int32,first:bool,last:bool)->bool{
+        if(!self.Unpack(chunk,n,first,last)){return false;}
         const row=self.Scan.Rgba.Len();
         var pos=row;if(first){pos=0;}
         return self.Scan.Restore(self.Input.Raw,pos)&&Binary.copy(self.Scan.Output,0,self.Scan.Rgba,0,row);

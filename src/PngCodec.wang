@@ -182,21 +182,26 @@ fn Seal(out:bytes,crc:Sums.Rows)->bool{
 // A row emitted with its own framing space needs only the envelope and
 // checksum. No caller-owned source data aliases the detached result.
 pub fn SealAtlasChunk(frame:bytes,first:bool,last:bool,adler:int64,crc:Sums.Rows)->bool{
-    return Envelope(frame,first,last,adler)&&Seal(frame,crc);
+    return SealAtlasPrefix(frame,frame.Len(),first,last,adler,crc);
 }
-fn Envelope(out:bytes,first:bool,last:bool,adler:int64)->bool{
+pub fn SealAtlasPrefix(frame:bytes,n:int32,first:bool,last:bool,adler:int64,crc:Sums.Rows)->bool{
+    if(n<13||n>frame.Len()||!Envelope(frame,n,first,last,adler)){return false;}
+    const sum=crc.Window(frame,4,n-8);if(sum<0){return false;}
+    Binary.write_be(frame,n-4,4,sum);return true;
+}
+fn Envelope(out:bytes,n:int32,first:bool,last:bool,adler:int64)->bool{
     if(last&&(adler<0||adler>4294967295)){return false;}
-    var payload=out.Len()-12;if(first){payload-=2;}if(last){payload-=4;}
+    var payload=n-12;if(first){payload-=2;}if(last){payload-=4;}
     if(payload<1||payload>36871){return false;}
-    Binary.write_be(out,0,4,out.Len()-12);Binary.write_be(out,4,4,0x49444154);
+    Binary.write_be(out,0,4,n-12);Binary.write_be(out,4,4,0x49444154);
     if(first){Binary.write_be(out,8,2,0x7801);}
-    if(last){Binary.write_be(out,out.Len()-8,4,adler);}
+    if(last){Binary.write_be(out,n-8,4,adler);}
     return true;
 }
 fn FrameRow(block:bytes,first:bool,last:bool,adler:int64)->bytes{
     if(block.Len()<1||block.Len()>36871||(last&&(adler<0||adler>4294967295))){return Bytes.New(0);}
     var prefix=8;var suffix=4;if(first){prefix+=2;}if(last){suffix+=4;}
     const out=Bytes.New(prefix+block.Len()+suffix);
-    if(!Envelope(out,first,last,adler)||!Binary.copy(out,prefix,block,0,block.Len())){return b"";}
+    if(!Envelope(out,out.Len(),first,last,adler)||!Binary.copy(out,prefix,block,0,block.Len())){return b"";}
     return out;
 }
