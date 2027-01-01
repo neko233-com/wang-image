@@ -45,32 +45,60 @@ fn Fail(error:string)->Codec.PngDecoded{
 pub class Page {
     private Width:int32;private Slots:[Slot];private Decoded:int32;private Reused:int32;
     private ScanWidth:int32;private Audit:[Large.AtlasAudit];private Crc:Sums.Rows;
+    private Ready:int32;private Whole:bytes;
     pub fn DecodedRows()->int32{return self.Decoded;}
     pub fn ReusedRows()->int32{return self.Reused;}
     fn Full(data:bytes,pixels:int64,limit:int32,work:int64,destination:bytes)->Codec.PngDecoded{
-        if(work<destination.Len()||work>16000000000){return Fail("WorkLimit");}
-        const result=Large.Decode(data,pixels,limit,work-destination.Len());
+        const copy=destination.Len()+self.Ready;
+        if(work<copy||work>16000000000){return Fail("WorkLimit");}
+        const result=Large.Decode(data,pixels,limit,work-copy);
         if(!result.Ok){return result;}
         if(destination.Len()>0&&(result.Data.Len()!=destination.Len()||
             !Binary.copy(destination,0,result.Data,0,destination.Len()))){return Fail("InvalidRgbaExtent");}
         self.Decoded=result.Height;self.Width=0;self.Slots=[];
-        if(destination.Len()>0){
+        if(self.Ready>0){self.Whole=result.Data;}
+        if(copy>0){
             return new Codec.PngDecoded{Ok:true,Error:"",Width:result.Width,Height:result.Height,Data:b""};
         }
         return result;
     }
     pub fn Decode(data:bytes,pixels:int64,limit:int32,work:int64)->Codec.PngDecoded{
+        self.Ready=0;self.Whole=b"";
         return self.Run(data,pixels,limit,work,b"");
     }
     pub fn DecodeInto(data:bytes,pixels:int64,limit:int32,work:int64,destination:bytes)->string{
+        self.Ready=0;self.Whole=b"";
         self.Decoded=0;self.Reused=0;
-        if(data.Len()<24){return "InvalidRgbaExtent";}
-        const w=Binary.read_be(data,16,4);const h=Binary.read_be(data,20,4);
-        if(w<1||h<1||w>8192||h>8192||w*h>pixels||w*h*4!=destination.Len()){
-            return "InvalidRgbaExtent";
-        }
+        if(destination.Len()<1||self.Extent(data,pixels)!=destination.Len()){return "InvalidRgbaExtent";}
         const result=self.Run(data,pixels,limit,work,destination);
         return result.Error.AsBytes().AsString();
+    }
+    fn Extent(data:bytes,pixels:int64)->int32{
+        if(data.Len()<24){return 0;}
+        const w=Binary.read_be(data,16,4);const h=Binary.read_be(data,20,4);
+        if(w<1||h<1||w>8192||h>8192||w*h>pixels){return 0;}
+        return (w*h*4) as int32;
+    }
+    // Keep a whole image only for the ordinary decoder fallback. Atlas
+    // frames already have all pixels in the verified private rows.
+    pub fn Prepare(data:bytes,pixels:int64,limit:int32,work:int64)->string{
+        self.Decoded=0;self.Reused=0;self.Whole=b"";
+        self.Ready=self.Extent(data,pixels);
+        if(self.Ready==0){return "InvalidRgbaExtent";}
+        const result=self.Run(data,pixels,limit,work,b"");
+        if(!result.Ok){self.Ready=0;}
+        return result.Error.AsBytes().AsString();
+    }
+    pub fn CopyInto(destination:bytes)->bool{
+        if(self.Ready==0||self.Ready!=destination.Len()){return false;}
+        if(self.Whole.Len()>0){return Binary.copy(destination,0,self.Whole,0,self.Ready);}
+        const stride=self.Width*4;
+        for i in 0..self.Slots.Len(){
+            const slot=self.Slots[i];var row=slot.A;
+            if(!slot.First){row=slot.B;}
+            if(!Binary.copy(destination,i*stride,row.Pixels,0,stride)){return false;}
+        }
+        return true;
     }
     fn Run(data:bytes,pixels:int64,limit:int32,work:int64,destination:bytes)->Codec.PngDecoded{
         self.Decoded=0;self.Reused=0;
@@ -142,13 +170,15 @@ pub class Page {
         }
         if(Binary.read_be(data,n-20,4)!=adler.sum()){return Fail("checksum_mismatch");}
         var dataOut=b"";
-        if(destination.Len()==0){dataOut=Bytes.New(stride*h);}
-        var out=destination;if(out.Len()==0){out=dataOut;}
-        for y in 0..h{
-            const slot=slots[y];var row=slot.B;var active=slot.A;
-            if(!slot.First){row=slot.A;active=slot.B;}
-            if(!row.Changed){row=active;}
-            if(!Binary.copy(out,y*stride,row.Pixels,0,stride)){return Fail("PixelMismatch");}
+        if(self.Ready==0){
+            if(destination.Len()==0){dataOut=Bytes.New(stride*h);}
+            var out=destination;if(out.Len()==0){out=dataOut;}
+            for y in 0..h{
+                const slot=slots[y];var row=slot.B;var active=slot.A;
+                if(!slot.First){row=slot.A;active=slot.B;}
+                if(!row.Changed){row=active;}
+                if(!Binary.copy(out,y*stride,row.Pixels,0,stride)){return Fail("PixelMismatch");}
+            }
         }
         // The old IDATs together fit one encoded page. Retain up to
         // 16 MiB of old RGBA rows to avoid allocating a second canvas.
@@ -159,4 +189,4 @@ pub class Page {
         return new Codec.PngDecoded{Ok:true,Error:"",Width:w,Height:h,Data:dataOut};
     }
 }
-pub fn NewPage()->Page{return new Page{Width:0,Slots:[],Reused:0,Decoded:0,ScanWidth:0,Audit:[],Crc:Sums.New()};}
+pub fn NewPage()->Page{return new Page{Width:0,Slots:[],Reused:0,Decoded:0,ScanWidth:0,Audit:[],Crc:Sums.New(),Ready:0,Whole:b""};}

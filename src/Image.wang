@@ -296,6 +296,11 @@ pub class PngAtlasReader{
     pub fn DecodeInto(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,destination:bytes)->string{
         return self.History.DecodeInto(data,maxPixels,maxInputBytes,maxWork,destination);
     }
+    // Validate privately. Only publish once every candidate has passed.
+    pub fn Prepare(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64)->string{
+        return self.History.Prepare(data,maxPixels,maxInputBytes,maxWork);
+    }
+    pub fn CopyInto(destination:bytes)->bool{return self.History.CopyInto(destination);}
     pub fn DecodedRows()->int32{return self.History.DecodedRows();}
     pub fn ReusedRows()->int32{return self.History.ReusedRows();}
 }

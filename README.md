@@ -460,6 +460,13 @@ spare pixel rows alongside its verified history. Other PNG layouts
 still use the full decoder and charge for copying into the destination.
 Caller changes to either output never become decoder history.
 
+For multiple pages, call `reader.Prepare(png,maxPixels,maxInputBytes,maxWork)`
+on each page and check for an empty error. Verify the final commit marker,
+then call `reader.CopyInto(destination)` with the exact RGBA extent. This
+keeps displayed pixels intact during validation without another staging
+frame. The next prepare or decode attempt invalidates the prior copy
+authorization. The generic fallback retains a full page while prepared.
+
 For an optional in-memory 4096² round trip, build `tests/PngLargeProbe.wang`
 with `CWANG=0 wang build tests/PngLargeProbe.wang -o build/page-check`
 and run `CWANG=0 PATH=/nonexistent build/page-check/wang-image`.

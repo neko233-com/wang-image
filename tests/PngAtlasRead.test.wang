@@ -89,3 +89,25 @@ fn Verify(reader:Image.PngAtlasReader,png:bytes,raw:bytes,w:int32,h:int32){
     AssertEq(out,base);AssertEq(reader.ReusedRows(),0);
     Verify(reader,second,next,w,h);AssertEq(reader.ReusedRows(),0);
 }
+@Test fn PreparedPixelsRemainPrivateUntilCopy(){
+    const raw=Bytes.New(64*8*4);const live=Bytes.New(raw.Len());
+    const initial=Encode(raw,64,8);const r=Image.NewPngAtlasReader();
+    Assert(!r.CopyInto(live));
+    AssertEq(r.Prepare(initial,512,initial.Len(),16000000000),"");
+    Assert(!r.CopyInto(Bytes.New(raw.Len()-1)));Assert(r.CopyInto(live));
+    raw[29]=129;
+    const next=Encode(raw,64,8);AssertEq(r.Prepare(next,512,next.Len(),16000000000),"");
+    AssertEq(live[29],0);Assert(!r.CopyInto(Bytes.New(raw.Len()+1)));
+    AssertEq(live[29],0);Assert(r.CopyInto(live));AssertEq(live,raw);
+    live[29]=17;Assert(r.CopyInto(live));AssertEq(live,raw);
+    const bad=initial.Slice(0,initial.Len());bad[bad.Len()-20]=(bad[bad.Len()-20]+1)%256;
+    Assert(r.Prepare(bad,512,bad.Len(),16000000000)!="");Assert(!r.CopyInto(live));
+    AssertEq(live,raw);AssertEq(r.Prepare(next,512,next.Len(),16000000000),"");
+    AssertEq(r.ReusedRows(),8);
+    raw[6]=21;
+    const stock=Image.EncodePngRgba8(raw,64,8,512,4096);Assert(stock.Ok);
+    AssertEq(r.Prepare(stock.Data,512,stock.Data.Len(),16000000000),"");
+    AssertEq(live[6],0);Assert(r.CopyInto(live));AssertEq(live,raw);
+    Assert(!r.Decode(initial,1,initial.Len(),16000000000).Ok);
+    Assert(!r.CopyInto(live));AssertEq(live,raw);
+}

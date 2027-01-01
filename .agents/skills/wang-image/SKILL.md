@@ -293,3 +293,9 @@ bytes. Accept only an empty error. Keep live pixels detached until all
 checks pass. Budget two sets of compressed rows and up to 16 MiB of spare
 pixel rows in addition to verified history. Exercise destination reuse,
 caller mutation, strict size checks and failed updates in PngAtlasRead.
+
+For transactional updates prepare each page with
+`reader.Prepare(png,maxPixels,maxInputBytes,maxWork)`. Require an empty
+error and final commit validation before `reader.CopyInto(destination)`.
+Any further prepare/decode invalidates the prior result. Verify rejection
+and prior live pixels in the same targeted group.
