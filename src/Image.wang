@@ -265,6 +265,7 @@ pub fn DecodeTiffDeflateTiles(data:bytes,maxPixels:int64,maxInputBytes:int32,max
 
 // Explicit Radiance modern RLE RGBE texture import, separately chosen midpoint linear RGB F32LE.
 pub fn DecodeRadianceRgbe(data:bytes,maxPixels:int64,maxInputBytes:int32)->Radiance.RadianceDecoded{return Radiance.DecodeRadianceRgbe(data,maxPixels,maxInputBytes);}
+pub fn DecodeRadianceRgbeFlat(data:bytes,maxPixels:int64,maxInputBytes:int32)->Radiance.RadianceDecoded{return Radiance.DecodeRadianceRgbeFlat(data,maxPixels,maxInputBytes);}
 pub fn RadianceRgbeToRgbF32Le(rgbe:bytes,w:int32,h:int32,maxPixels:int64,maxOutputBytes:int32)->Radiance.RadianceDecoded{return Radiance.RadianceRgbeToRgbF32Le(rgbe,w,h,maxPixels,maxOutputBytes);}
 
 // Explicit QOI1.0 straight RGBA8, descriptive channel/color-space metadata.

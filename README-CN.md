@@ -564,3 +564,9 @@ Adobe规范和独立原创微型struct/PackBits开发验证器 `scripts/PsdCompo
 ## WangImage v0.33.0 精确受影响范围验证（源码发布候选）
 
 官方 Wang1.0.11 Linux x64 stock musl CWANG=0 strict665/37 零诊断；4个受影响文件63各 Source/WBC/native（实际189，无失败/跳过/不支持），99源码/测试精确，依赖lock/工具链不变。affected receipt `b017ec62b9aa2a383951504030a5117eb81a6f69b8d6f31ee76008ae3070c7b0`。仅 canonical 直接 KTX2 typed 2D选定 mip、数值 basic DFD、有界有序metadata/orientation不翻转、完整index与物理mip对齐/extent检查后取原始RGBA8或不透明4×4压缩块；20微型独立数值见证、59拒绝。无实际引擎writer、外部dfdutils二进制/块解码、Basis/超压缩/转码/GPU/设备/物理/大数据/性能/通用覆盖主张。旧KTX1/DDS/Image受影响用例不变并实际通过。先前v0.32另行完整Linux x64 57文件330各3（990实际），原97源码/测试96不变，一个Image facade变动及2新文件；未受影响54文件289测试仅精确不变库存，不重跑、不表示新全量。当前58文件352测试为库存非全通过数量。独立精确tag marker另验，旧v0.32不变。
+
+## 显式平坦 Radiance RGBE 纹理导入（开发源码）
+
+`Image.DecodeRadianceRgbeFlat(data,maxPixels,maxInputBytes)` 仅处理完整、有限、无压缩交错 RGBE 栅格，复用原严格可打印 LF 头、FORMAT、注释、`-Y height +X width` 及16 KiB头部限制；宽高1..16384，最多4,194,304像素/32 MiB输入，精确 width×height×4 字节且无尾随数据。输出分配前拒绝任意旧式 `1,1,1,n` 重复标记；宽度≥8时拒绝任意行首 `2,2,<128,...` 现代RLE前缀（即使编码宽度不符）。不自动回退或解码旧重复；原 `DecodeRadianceRgbe` 仍为宽度≥8 的现代RLE原接口和错误行为。保留原RGBE字节，含 E=0 隐藏分量，返回独立数据；不声称色调映射、曝光、朝向/色彩变换、GPU/设备、通用HDR或外部运行时。原显式 Float32中点转换不变。
+
+实际限定验收：正式Wang 1.1.0 Mac ARM64，CWANG=0、空 PATH、单worker，入口严格所有权通过799函数/40模块/112结构体，零诊断。4个新增合成用例 + 3个直接受共享头影响的原现代用例（Mixed、PacketBoundary、StrictRefusals），Source/WBC/native各7/7，共21次实际通过，无失败、跳过或不支持，成功步骤stderr全空。精确39文件/422,140字节本地闭包，临时路径引用锁定ByteCodec e5fda831，自有临时目录已清理。未重复其他历史测试、未验安装消费者/Kiri/其他平台/设备或吞吐；现有发布引用及manifest/lock/toolchain不变。

@@ -42,24 +42,32 @@ class PacketReader{
     pub fn Byte(raw:bytes,i:int32)->int32{if(self.Literal){return raw[self.Start+i] as int32;}return self.Value;}
 }
 fn NewPackets(at:int32)->PacketReader{return new PacketReader{At:at,Count:0,Literal:false,Value:0,Start:0};}
-pub fn DecodeRadianceRgbe(raw:bytes,maxPixels:int64,maxInputBytes:int32)->RadianceDecoded{
-    if(maxPixels<1||maxPixels>4194304||maxInputBytes<1||maxInputBytes>33554432||raw.Len()<1||raw.Len()>maxInputBytes){return Bad("InvalidLimitOrExtent");}
+class RadianceHeader{Ok:bool;Error:string;Width:int32;Height:int32;Payload:int32;}
+fn BadHeader(e:string)->RadianceHeader{return new RadianceHeader{Ok:false,Error:e,Width:0,Height:0,Payload:0};}
+fn ReadRadianceHeader(raw:bytes,maxPixels:int64,maxInputBytes:int32,minWidth:int32)->RadianceHeader{
+    if(maxPixels<1||maxPixels>4194304||maxInputBytes<1||maxInputBytes>33554432||raw.Len()<1||raw.Len()>maxInputBytes){return BadHeader("InvalidLimitOrExtent");}
     var limit=raw.Len();if(limit>16384){limit=16384;}
     const r=new HeaderReader{At:0,End:limit,Ok:true};
-    const magicEnd=r.Line(raw);if(!r.Ok||(!Match(raw,0,magicEnd,Crypto.HexDecodeBytes("233f52414449414e4345"))&&!Match(raw,0,magicEnd,Crypto.HexDecodeBytes("233f52474245")))){return Bad("Magic");}
+    const magicEnd=r.Line(raw);if(!r.Ok||(!Match(raw,0,magicEnd,Crypto.HexDecodeBytes("233f52414449414e4345"))&&!Match(raw,0,magicEnd,Crypto.HexDecodeBytes("233f52474245")))){return BadHeader("Magic");}
     var format=false;var ended=false;
     for i in 0..128{
-        const start=r.At;const end=r.Line(raw);if(!r.Ok){return Bad("HeaderExtent");}
+        const start=r.At;const end=r.Line(raw);if(!r.Ok){return BadHeader("HeaderExtent");}
         if(end==start){ended=true;break;}
-        if(Match(raw,start,end,Crypto.HexDecodeBytes("464f524d41543d33322d6269745f726c655f72676265"))){if(format){return Bad("DuplicateFormat");}format=true;}
-        else if(raw[start]!=35){return Bad("UnsupportedHeaderAttribute");}
+        if(Match(raw,start,end,Crypto.HexDecodeBytes("464f524d41543d33322d6269745f726c655f72676265"))){if(format){return BadHeader("DuplicateFormat");}format=true;}
+        else if(raw[start]!=35){return BadHeader("UnsupportedHeaderAttribute");}
     }
-    if(!ended||!format){return Bad("HeaderFormat");}
-    const start=r.At;const end=r.Line(raw);if(!r.Ok||end-start<9){return Bad("Resolution");}
-    if(raw[start]!=45||raw[start+1]!=89||raw[start+2]!=32){return Bad("Resolution");}
-    r.At=start+3;const h=r.Number(raw,end);if(!r.Ok||r.At>end-4||raw[r.At]!=32||raw[r.At+1]!=43||raw[r.At+2]!=88||raw[r.At+3]!=32){return Bad("Resolution");}
-    r.At+=4;const w=r.Number(raw,end);if(!r.Ok||r.At!=end||w<8||w>16384||h<1||(w as int64)*(h as int64)>maxPixels){return Bad("Resolution");}
+    if(!ended||!format){return BadHeader("HeaderFormat");}
+    const start=r.At;const end=r.Line(raw);if(!r.Ok||end-start<9){return BadHeader("Resolution");}
+    if(raw[start]!=45||raw[start+1]!=89||raw[start+2]!=32){return BadHeader("Resolution");}
+    r.At=start+3;const h=r.Number(raw,end);if(!r.Ok||r.At>end-4||raw[r.At]!=32||raw[r.At+1]!=43||raw[r.At+2]!=88||raw[r.At+3]!=32){return BadHeader("Resolution");}
+    r.At+=4;const w=r.Number(raw,end);if(!r.Ok||r.At!=end||w<minWidth||w>16384||h<1||(w as int64)*(h as int64)>maxPixels){return BadHeader("Resolution");}
     const payload=end+1;
+    return new RadianceHeader{Ok:true,Error:"",Width:w,Height:h,Payload:payload};
+}
+pub fn DecodeRadianceRgbe(raw:bytes,maxPixels:int64,maxInputBytes:int32)->RadianceDecoded{
+    const header=ReadRadianceHeader(raw,maxPixels,maxInputBytes,8);
+    if(!header.Ok){return Bad(header.Error);}
+    const w=header.Width;const h=header.Height;const payload=header.Payload;
     // Validate exact complete modern packets before allocating the detached image.
     const p=NewPackets(payload);
     for y in 0..h{if(!p.Row(raw,w)){return Bad("ScanlineHeader");}for c in 0..4{var left=w;while(left>0){if(!p.Next(raw,left)){return Bad("PacketExtent");}left-=p.Count;}}}
@@ -71,6 +79,27 @@ pub fn DecodeRadianceRgbe(raw:bytes,maxPixels:int64,maxInputBytes:int32)->Radian
         }}
     }
     if(p.At!=raw.Len()){return Bad("TrailingBytes");}
+    return new RadianceDecoded{Ok:true,Error:"",Data:out,Width:w,Height:h};
+}
+// Explicit flat RGBE raster only; no old repeat or modern packet fallback.
+// Keep original bytes (including E=0 hidden mantissas) and detached output.
+pub fn DecodeRadianceRgbeFlat(raw:bytes,maxPixels:int64,maxInputBytes:int32)->RadianceDecoded{
+    const header=ReadRadianceHeader(raw,maxPixels,maxInputBytes,1);
+    if(!header.Ok){return Bad(header.Error);}
+    const w=header.Width;const h=header.Height;const payload=header.Payload;
+    const pixels=w*h;const count=pixels*4;
+    if(raw.Len()-payload!=count){return Bad("FlatExtent");}
+    // Old (1,1,1,n) repeat codes are not raw pixels. A modern scanline
+    // prefix is ambiguous for widths admitted by the modern RLE path.
+    if(w>=8){
+        for y in 0..h{const at=payload+y*w*4;
+            if(raw[at]==2&&raw[at+1]==2&&raw[at+2]<128){return Bad("ScanlineHeader");}
+        }
+    }
+    for i in 0..pixels{const at=payload+i*4;
+        if(raw[at]==1&&raw[at+1]==1&&raw[at+2]==1){return Bad("LegacyRepeat");}
+    }
+    const out=Bytes.New(count);Binary.copy(out,0,raw,payload,count);
     return new RadianceDecoded{Ok:true,Error:"",Data:out,Width:w,Height:h};
 }
 // Radiance midpoint reconstruction: E=0 is black; otherwise (M+.5)*2^(E-136).

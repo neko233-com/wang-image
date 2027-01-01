@@ -21,3 +21,8 @@
 - Generate ordinary source, documentation and scripts as LF unless a caller or protocol explicitly requires another EOL. Honor explicit Git attributes and compare canonical Git blob identity separately from raw checkout-byte hashes; do not depend on host defaults.
 - Never bulk-normalize the repository or modify binary/codec data, checksum/signature input, byte-exact literals or golden wire fixtures because an adjacent text file uses a different EOL. Treat text header terminators and binary payload boundaries as separate contracts.
 - When an affected text path changes, use tiny LF/CRLF, mixed/refusal, final-newline and raw-offset/hash controls as appropriate. Reuse unchanged exact evidence; do not rerun unrelated full suites.
+
+## Explicit flat Radiance RGBE
+
+- Use `DecodeRadianceRgbeFlat` for exact uncompressed tight RGBE only; retain original modern RLE API and shared printable-LF header rules. Enforce exact width×height×4 extent and existing caps before copy. Refuse legacy repeat markers anywhere and modern row-start prefix for width≥8 even if encoded width differs. Never fallback or infer a format, transform color or claim GPU/device.
+- Exercise new RadianceFlat plus only directly affected modern shared-header cases; verify binary payload detachment including E=0 hidden mantissas. No unrelated full suite, installed or general HDR claim.

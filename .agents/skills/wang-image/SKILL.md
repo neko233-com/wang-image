@@ -335,3 +335,9 @@ On success, use the supplied buffer for empty Data and the new Data
 otherwise. Read only the prefix of length `page.EncodedBytes()`. Keep live
 storage independent through validation and handoff. Exercise PngAtlasPatch
 for exact snapshots, stale edges, aliases, no-op masks, growth and retries.
+
+## Explicit flat Radiance RGBE
+
+Use `Image.DecodeRadianceRgbeFlat(data,maxPixels,maxInputBytes)` only for a complete flat uncompressed RGBE raster, width/height1..16384, ≤4,194,304 pixels/32 MiB input, exact width×height×4 and no trailing bytes. Shares prior strict printable LF header and `-Y height +X width`, FORMAT/comment-only attributes; old modern RLE API still requires width≥8. Reject old repeat `1,1,1,n` anywhere and modern row-start `2,2,<128,...` for width≥8 before allocation, no fallback. Detach original bytes incl E=0 hidden mantissas, no implicit exposure/colour/orientation or GPU/device/installed claim. Use existing separate explicit RGB Float32 midpoint bridge only if needed.
+
+Actual scoped Wang1.1.0 Mac ARM64 CWANG=0 strict ownership and new four + old Mixed/PacketBoundary/StrictRefusals each Source/WBC/native (21 passes). No unrelated suite rerun, no general HDR/physical or measured throughput claim. Keep exact lock/version and old release unchanged.
