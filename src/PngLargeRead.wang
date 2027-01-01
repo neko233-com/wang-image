@@ -317,6 +317,15 @@ fn Read(data:bytes,maxPixels:int64,maxInputBytes:int32,maxWork:int64,expect:byte
     if(maxWork<bound||data[41]!=120||data[42]!=1||data[43]/2%4!=1){
         return Stock(data,maxPixels,maxInputBytes,maxWork,expect,w,h);
     }
+    // Multi-row atlas streams require a non-final block for row zero.
+    // The ordinary fixed writer emits one final block in a single IDAT.
+    // Route that case to the stock validator before duplicating its input.
+    // Keep the same preflight charge as a failed shape walk. Restrict
+    // the hint to a complete first IDAT so split streams are unaffected.
+    if(height>1&&data[43]%2==1&&Binary.read_be(data,37,4)==0x49444154&&
+       Binary.read_be(data,33,4)==n-57){
+        return Stock(data,maxPixels,maxInputBytes,maxWork-preflight,expect,w,h);
+    }
     const snap=Snapshot(data,width as int32,height as int32,maxInputBytes,(maxPixels*4) as int32);
     if(snap.code!=""){return Failed(snap.code);}
     const z=snap.data;const row=snap.width*4;

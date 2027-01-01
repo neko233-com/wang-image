@@ -97,3 +97,16 @@ fn ExerciseUpdate(png:bytes,raw:bytes){
     const stored=Image.EncodePngRgba8(raw,5,4,20,2048);
     Assert(atlas.Ok&&stored.Ok);ExerciseUpdate(atlas.Data,raw);ExerciseUpdate(stored.Data,raw);
 }
+@Test fn SingleFinalBlockRetainsStockChecksAndRowMask(){
+    const raw=Marker(80);raw[3]=0;raw[79]=0;
+    const fixed=Image.EncodePngCompressedRgba8(raw,5,4,20,2048,2000000000);
+    Assert(fixed.Ok);AssertEq(fixed.Data[43]%8,3);
+    ExerciseUpdate(fixed.Data,raw);
+    const dst=Marker(89);const before=dst.Slice(0,dst.Len());const mask=Marker(4);
+    const prior=mask.Slice(0,4);
+    const bad=fixed.Data;bad[44]=(bad[44]+1)%256;
+    const stock=Image.DecodePngRgba8(bad,20,2048,2000000000);
+    Assert(!stock.Ok);
+    AssertEq(Image.UpdatePngLargeRgba8Into(bad,5,4,dst,4,21,mask,20,2048,16000000000),stock.Error);
+    AssertEq(dst,before);AssertEq(mask,prior);
+}
