@@ -401,6 +401,40 @@ image. An 8192² surface uses 256 MiB before decoder scratch and other
 retained pages. Prefer smaller pages for constrained devices. Existing
 PNG, APNG and sequential row APIs keep their previous limits.
 
+#### Update only changed scanlines
+
+Keep one `Image.PngAtlas` per editable page with a single writer.
+The caller owns the full RGBA canvas and marks **every** changed row
+including padding. The mask contains one byte per scanline, 0 or 1.
+
+```wang
+const page=Image.NewPngAtlasRgba8(w,h,w*h,33554432,16000000000);
+const first=page.Encode(rgba);
+if(first.Ok){
+    const rows=Bytes.New(h);
+    rgba[0]=57;
+    rows[0]=1;
+    const edit=page.Update(rgba,rows);
+    if(edit.Ok){AssertEq(edit.EncodedRows+edit.ReusedRows,h);}
+}
+```
+
+The encoder re-filters marked rows and the next line of each interval.
+It checks unchanged neighbours against committed pixels, replaying
+at most 128 rows from sparse checkpoints. Other unmarked rows retain their
+old pixels even if the caller's canvas differs. Rebuild with `Encode`
+when the dirty set is unknown. Each newly compressed row is decoded and
+compared, including transparent RGB. Reused rows keep verified DEFLATE
+blocks. Every successful result has a fresh global checksum
+and a complete detached PNG. File I/O still involves the entire PNG.
+
+`Snapshot()` returns a detached copy of the last good PNG, initially empty.
+`EncodedBytes()` reports its length. A rejected patch has empty Data and
+leaves the last good image intact. Keep the ordinary large page limits
+and allow extra work for verification. The owner retains compressed
+blocks, per-row metadata and up to 2 MiB of raw checkpoint rows. Allow for
+the output, pending changes and caller's canvas separately.
+
 For an optional in-memory 4096² round trip, build `tests/PngLargeProbe.wang`
 with `CWANG=0 wang build tests/PngLargeProbe.wang -o build/page-check`
 and run `CWANG=0 PATH=/nonexistent build/page-check/wang-image`.

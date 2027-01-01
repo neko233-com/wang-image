@@ -158,6 +158,16 @@ Preserve the lower ordinary PNG and landscape row limits. Run scoped
 `CWANG=0 wang test FILE --strict -j 1` and again with `--native`.
 For an optional native 4096² in-memory check see `tests/PngLargeProbe.wang`.
 
+For a mutable atlas use one owner-local `Image.NewPngAtlasRgba8(w,h,w*h,33554432,16000000000)` per page.
+Call `Encode(rgba)` first. Pass a full canvas and one 0/1 byte per scanline
+to `Update(rgba,dirtyRows)`. Mark every changed row including extrusion.
+Unmarked rows keep committed pixels. The owner validates adjacent clean
+rows and also re-encodes each dirty interval's successor. Reject
+`StaleBorder` without publishing. `Snapshot()` copies the last verified
+PNG. `EncodedBytes()` reports its size. Budget the compressed rows,
+per-row metadata, up to 2 MiB of checkpoints and detached outputs.
+Check `tests/PngAtlasPatch.test.wang` in strict VM and native modes.
+
 ## Sequential PNG rows
 `Image.PlanPngRows` pure virtual up-to-8K landscape arithmetic, `Image.NewPngRowWriter` sequential Header/Append(rowIndex,tight RGBA8)/Finish owned incomplete-until-IEND chunks. Previous row only, shared fixed compressor/filter/CRC/rolling Adler; independent rows and empty stored alignment only, no pixel stored fallback. ≤33,177,600 logical pixels/160MiB logical output/8b abstract work; cap/future min/strict sequence/retry/cancel. No full raw/output accumulation or one-shot file/capture claim; stable1.0.11 Linux held writer requires exact total, Mac/Win unsupported. Caller commits transaction only after complete. Actual34×3 and tiny wire/full RGBA/virtual4K8K only, no large test or throughput/device. Stable0.10 unchanged.
 

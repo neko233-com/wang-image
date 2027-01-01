@@ -1,0 +1,102 @@
+// Byte-identical cold/patch checks use the public Image entry. The stock
+// inflater is an independent check of filtering, block and Adler framing.
+import PngCompressed;
+import "../src/Image.wang" as Image;
+
+fn Verify(png:bytes,pixels:bytes,w:int32,h:int32){
+    const cold=Image.EncodePngLargeCompressedRgba8(pixels,w,h,w*h,33554432,16000000000);
+    Assert(cold.Ok&&cold.Data==png);
+    const d=PngCompressed.decode_rgba8(png,0,png.Len(),png.Len(),pixels.Len(),2000000000);
+    Assert(d.ok&&d.data==pixels&&d.width==w&&d.height==h);
+}
+fn Fill(w:int32,h:int32)->bytes{
+    const pixels=Bytes.New(4*w*h);
+    for y in 0..h{
+        for x in 0..w{
+            const at=(y*w+x)*4;
+            pixels[at]=(x*17+y)%256;pixels[at+1]=(255+x*79+y*3)%256;
+            pixels[at+2]=(x*57+y)%256;
+            if(x!=0){pixels[at+3]=(175+y)%256;}
+        }
+    }
+    return pixels;
+}
+fn CheckOwner(owner:Image.PngAtlas,png:bytes){
+    AssertEq(owner.EncodedBytes(),png.Len());
+    const snapshot=owner.Snapshot();Assert(snapshot==png);
+    snapshot[0]=0;Assert(owner.Snapshot()==png);
+}
+
+@Test fn MultiplePatchesAndPredictorBoundaries(){
+    const w=35;const h=11;const row=w*4;
+    const raw=Fill(w,h);
+    const page=Image.NewPngAtlasRgba8(w,h,w*h,65536,16000000000);
+    const base=page.Encode(raw);
+    Assert(base.Ok&&base.EncodedRows==h&&base.ReusedRows==0);Verify(base.Data,raw,w,h);
+    const expected=base.Data.Slice(0,base.Data.Len());base.Data[0]=0;
+    CheckOwner(page,expected);
+    const mask=Bytes.New(h);
+    for y in [0,3,4,8]{mask[y]=1;raw[y*row]=(raw[y*row]+109)%256;}
+    const next=page.Update(raw,mask);
+    Assert(next.Ok&&next.EncodedRows==7&&next.ReusedRows==4&&next.Data!=expected);
+    CheckOwner(page,next.Data);Verify(next.Data,raw,w,h);
+    const last=Bytes.New(h);last[h-1]=1;raw[(h-1)*row+1]=1;
+    const tail=page.Update(raw,last);
+    Assert(tail.Ok&&tail.EncodedRows==1&&tail.ReusedRows==h-1);
+    Verify(tail.Data,raw,w,h);
+    const none=page.Update(raw,Bytes.New(h));
+    Assert(none.Ok&&none.EncodedRows==0&&none.ReusedRows==h&&none.Data==tail.Data);
+}
+@Test fn PatchChecksOldBordersAcrossCheckpoints(){
+    const w=3;const h=133;const row=w*4;
+    const raw=Fill(w,h);
+    const page=Image.NewPngAtlasRgba8(w,h,w*h,65536,16000000000);
+    const base=page.Encode(raw);Assert(base.Ok);
+    const mask=Bytes.New(h);mask[129]=1;
+    const old=raw[row*128] as int32;
+    raw[row*128]=33;raw[row*129]=32;
+    const bad=page.Update(raw,mask);
+    Assert(!bad.Ok&&bad.Error=="StaleBorder"&&bad.Data.Len()==0);CheckOwner(page,base.Data);
+    raw[row*128]=old;
+    const ok=page.Update(raw,mask);Assert(ok.Ok&&ok.EncodedRows==2);Verify(ok.Data,raw,w,h);
+    raw[row*127]=6;raw[row*128]=8;
+    const pair=Bytes.New(h);pair[127]=1;pair[128]=1;
+    const second=page.Update(raw,pair);Assert(second.Ok&&second.EncodedRows==3);
+    Verify(second.Data,raw,w,h);
+    raw[row*128]=48;pair[127]=0;
+    const third=page.Update(raw,pair);Assert(third.Ok);Verify(third.Data,raw,w,h);
+    raw[row*129]=99;
+    AssertEq(page.Update(raw,pair).Error,"StaleBorder");CheckOwner(page,third.Data);
+}
+@Test fn PatchOutputLimitDoesNotPoisonState(){
+    const w=72;const h=7;const raw=Bytes.New(w*h*4);
+    const blank=Image.EncodePngLargeCompressedRgba8(raw,w,h,w*h,65536,16000000000);
+    Assert(blank.Ok);
+    const page=Image.NewPngAtlasRgba8(w,h,w*h,blank.Data.Len(),16000000000);
+    AssertEq(page.EncodedBytes(),0);Assert(page.Snapshot().Len()==0);
+    const none=Bytes.New(h);
+    AssertEq(page.Update(raw,none).Error,"NoBaseline");
+    Assert(page.Encode(raw).Ok);CheckOwner(page,blank.Data);
+    const dirty=Bytes.New(h);dirty[2]=1;
+    const noise=raw.Slice(0,raw.Len());
+    for i in 0..w*4{noise[2*w*4+i]=(i*71)%256;}
+    const bad=page.Update(noise,dirty);Assert(!bad.Ok&&bad.Error=="OutputLimit"&&bad.Data.Len()==0);
+    CheckOwner(page,blank.Data);
+    Assert(!page.Encode(noise).Ok);CheckOwner(page,blank.Data);
+    AssertEq(page.Update(raw,Bytes.New(h-1)).Error,"InvalidRowMask");
+    dirty[4]=2;AssertEq(page.Update(raw,dirty).Error,"InvalidRowMask");dirty[4]=0;
+    AssertEq(page.Update(b"",dirty).Error,"InvalidRgbaExtent");CheckOwner(page,blank.Data);
+    const final=page.Update(raw,dirty);Assert(final.Ok&&final.Data==blank.Data);
+}
+@Test fn PatchFirstAndFinalIdatAndLimits(){
+    const raw=Crypto.HexDecodeBytes("aabbcc00");
+    const page=Image.NewPngAtlasRgba8(1,1,1,512,16000000000);
+    const first=page.Encode(raw);Assert(first.Ok);Verify(first.Data,raw,1,1);
+    const keep=page.Update(raw,Bytes.New(1));Assert(keep.Ok&&keep.Data==first.Data);
+    raw[0]=45;
+    const change=page.Update(raw,Crypto.HexDecodeBytes("01"));
+    Assert(change.Ok&&change.EncodedRows==1&&change.Data!=first.Data);Verify(change.Data,raw,1,1);
+    AssertEq(Image.NewPngAtlasRgba8(8193,1,8193,512,16000000000).Encode(raw).Error,"InvalidLimit");
+    AssertEq(Image.NewPngAtlasRgba8(1,1,1,512,8).Encode(raw).Error,"WorkLimit");
+    AssertEq(Image.NewPngAtlasRgba8(8192,8192,67108864,33554432,16000000000).Encode(raw).Error,"InvalidRgbaExtent");
+}

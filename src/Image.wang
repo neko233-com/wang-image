@@ -270,3 +270,15 @@ pub fn ReadKtx1Mip(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32
 // Canonical KTX2 direct selected mip, no supercompression or transform.
 pub fn InspectKtx2(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxMetadataBytes:int32)->KtxTwo.KtxTwoMip{return KtxTwo.InspectKtx2(data,index,maxInputBytes,maxMipLevels,maxMetadataBytes);}
 pub fn ReadKtx2Mip(data:bytes,index:int32,maxInputBytes:int32,maxMipLevels:int32,maxMetadataBytes:int32,maxOutputBytes:int32)->KtxTwo.KtxTwoMip{return KtxTwo.ReadKtx2Mip(data,index,maxInputBytes,maxMipLevels,maxMetadataBytes,maxOutputBytes); }
+
+// Owner-local cache of verified, row-independent atlas PNG blocks.
+pub class PngAtlas{
+    private Page:PngRows.AtlasPage;
+    pub fn Encode(rgba:bytes)->PngRows.AtlasResult{return self.Page.Encode(rgba);}
+    pub fn Update(rgba:bytes,dirtyRows:bytes)->PngRows.AtlasResult{return self.Page.Update(rgba,dirtyRows);}
+    pub fn Snapshot()->bytes{return self.Page.Snapshot();}
+    pub fn EncodedBytes()->int32{return self.Page.EncodedBytes();}
+}
+pub fn NewPngAtlasRgba8(width:int32,height:int32,maxPixels:int64,maxOutputBytes:int32,maxWork:int64)->PngAtlas{
+    return new PngAtlas{Page:PngRows.NewAtlasPage(width,height,maxPixels,maxOutputBytes,maxWork)};
+}
