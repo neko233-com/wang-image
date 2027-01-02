@@ -1,0 +1,67 @@
+import "../src/Image.wang" as Image;
+
+fn RefusesPngPrefix(data:bytes,used:int32){
+    const info=Image.InspectPngHeaderPrefix(data,used);
+    Assert(!info.Ok);AssertEq(info.Format,"png");AssertEq(info.Width,0);
+    AssertEq(info.Height,0);AssertEq(info.BitDepth,0);Assert(!info.HasAlpha);
+}
+fn RefusesPngHeader(hex:string){
+    const data=Crypto.HexDecodeBytes(hex);
+    AssertEq(data.Len(),33);
+    RefusesPngPrefix(data,33);
+}
+
+@Test fn PngHeaderPrefixExtentAndAuthority(){
+    // Literal independently computed IEEE CRC32 over IHDR type and payload.
+    // These are header-only fixtures, deliberately no IDAT or IEND.
+    const exact=Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d4948445200000002000000030806000000b9eade81");
+    AssertEq(exact.Len(),33);
+    const a=Image.InspectPngHeaderPrefix(exact,33);
+    Assert(a.Ok);AssertEq(a.Format,"png");AssertEq(a.Width,2);AssertEq(a.Height,3);
+    AssertEq(a.BitDepth,8);Assert(a.HasAlpha);
+
+    const backing=Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d4948445200000002000000030806000000b9eade81deadbeef00ff");
+    AssertEq(backing.Len(),39);
+    const prefix=Image.InspectPngHeaderPrefix(backing,33);
+    Assert(prefix.Ok);AssertEq(prefix.Format,"png");AssertEq(prefix.Width,2);
+    AssertEq(prefix.Height,3);AssertEq(prefix.BitDepth,8);Assert(prefix.HasAlpha);
+    RefusesPngPrefix(backing,32);RefusesPngPrefix(backing,40);
+    RefusesPngPrefix(backing,0);RefusesPngPrefix(backing,-1);
+    backing[33]=0;backing[38]=0;
+    const withPayload=Image.InspectPngHeaderPrefix(backing,39);
+    Assert(withPayload.Ok);AssertEq(withPayload.Width,2);AssertEq(withPayload.Height,3);
+    AssertEq(withPayload.BitDepth,8);Assert(withPayload.HasAlpha);
+    const physicallyShort=Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d4948445200000002000000030806000000b9eade");
+    RefusesPngPrefix(physicallyShort,33);
+    RefusesPngPrefix(physicallyShort,32);
+    // CRC is within the admitted prefix: stale tail must not hide corruption.
+    backing[32]=0;
+    RefusesPngPrefix(backing,33);RefusesPngPrefix(backing,39);
+
+    // Legal 2^31-1 logical dimensions are metadata only (no pixel allocation).
+    // Valid interlace=1, RGBA16 and CRC335ee7b3.
+    const huge=Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d494844527fffffff7fffffff1006000001335ee7b3");
+    const high=Image.InspectPngHeaderPrefix(huge,33);
+    Assert(high.Ok);AssertEq(high.Width,2147483647);AssertEq(high.Height,2147483647);
+    AssertEq(high.BitDepth,16);Assert(high.HasAlpha);
+    // Indexed color, four-bit, no intrinsic alpha channel in IHDR.
+    const indexed=Image.InspectPngHeaderPrefix(Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d49484452000000020000000304030000004bc4c3b2"),33);
+    Assert(indexed.Ok);AssertEq(indexed.Width,2);AssertEq(indexed.Height,3);
+    AssertEq(indexed.BitDepth,4);Assert(!indexed.HasAlpha);
+
+    // Independent correct CRCs left in otherwise invalid IHDR controls.
+    RefusesPngHeader("89504e470d0a1a0a0000000d49484452000000020000000008060000003f7eac2f");
+    RefusesPngHeader("89504e470d0a1a0a0000000d49484452800000000000000308060000001d752bab");
+    RefusesPngHeader("89504e470d0a1a0a0000000d4948445200000002800000000806000000592bac60");
+    RefusesPngHeader("89504e470d0a1a0a0000000d49484452000000020000000304060000007c1a3380");
+    RefusesPngHeader("89504e470d0a1a0a0000000d4948445200000002000000030801000000243de638");
+    RefusesPngHeader("89504e470d0a1a0a0000000d4948445200000002000000030806010000b828b4b6");
+    RefusesPngHeader("89504e470d0a1a0a0000000d4948445200000002000000030806000100a0f1efc0");
+    RefusesPngHeader("89504e470d0a1a0a0000000d494844520000000200000003080600000257e4bfad");
+    RefusesPngHeader("89504e470d0a1a0a0000000c4948445200000002000000030806000000b9eade81");
+    RefusesPngHeader("89504e470d0a1a0a0000000d4944415400000002000000030806000000d58df874");
+    // Other supported formats are not passed through by this explicit API.
+    const gif=Crypto.HexDecodeBytes("474946383961050007000000000000000000000000000000000000000000000000");
+    AssertEq(gif.Len(),33);Assert(Image.Inspect(Crypto.HexEncode(gif)).Ok);
+    RefusesPngPrefix(gif,33);
+}

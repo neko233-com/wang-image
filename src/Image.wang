@@ -97,6 +97,16 @@ pub fn Inspect(hex:string)->ImageInfo{
     return Bad("unknown");
 }
 
+// Explicit PNG metadata-only prefix: inspect exactly the complete 33-byte
+// signature and IHDR, not any pixel data or stale backing capacity. Keep
+// the existing hexadecimal Inspect path as the sole header-validation authority.
+pub fn InspectPngHeaderPrefix(data:bytes,used:int32)->ImageInfo{
+    if(used<33||used>data.Len()){return Bad("png");}
+    const header=Crypto.HexEncode(data.Slice(0,33));
+    if(!header.StartsWith("89504e470d0a1a0a")){return Bad("png");}
+    return Inspect(header);
+}
+
 pub fn FormatOf(hex: string) -> string { return Inspect(hex).Format; }
 pub fn Width(hex: string) -> int64 { return Inspect(hex).Width; }
 pub fn Height(hex: string) -> int64 { return Inspect(hex).Height; }
