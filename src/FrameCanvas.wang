@@ -1,6 +1,7 @@
 // Shared owner-local RGBA animation compositor for explicit source/over,
 // background/previous disposal and selected hidden-alpha/color semantics.
 import "./ImageColor.wang" as ImageColor;
+import Binary;
 pub class CanvasRect{X:int32;Y:int32;Width:int32;Height:int32;}
 pub class CanvasFrame{Ok:bool;Data:bytes;Width:int32;Height:int32;}
 pub class CanvasStamp{Ok:bool;X:int32;Y:int32;Width:int32;Height:int32;Touched:int64;}
@@ -50,6 +51,25 @@ pub class FrameCanvas{
     pub fn Snapshot(maxBytes:int32)->CanvasFrame{
         if(!self.Good||!self.StaticMode||maxBytes<1||maxBytes>16777216||self.Pixels.Len()>maxBytes){return BadFrame();}
         return new CanvasFrame{Ok:true,Data:self.Pixels.Slice(0,self.Pixels.Len()),Width:self.W,Height:self.H};
+    }
+    // Static-only exact subrectangle snapshot, detached tight top-down RGBA8.
+    // The explicit byte cap covers only this result, never a full-canvas copy.
+    // No clipping, painting, disposal or counter changes; hidden RGB is exact.
+    pub fn SnapshotRect(x:int32,y:int32,w:int32,h:int32,maxBytes:int32)->CanvasFrame{
+        if(!self.Good||!self.StaticMode||x<0||y<0||w<1||h<1||w>self.W||h>self.H||maxBytes<1||maxBytes>16777216){return BadFrame();}
+        const left=x as int64;const top=y as int64;
+        const width=w as int64;const height=h as int64;
+        if(left+width>self.W as int64||top+height>self.H as int64){return BadFrame();}
+        const rowBytes=width*4;const count=rowBytes*height;
+        const stride=(self.W as int64)*4;
+        const offset=top*stride+left*4;
+        const end=offset+(height-1)*stride+rowBytes;
+        if(count>maxBytes as int64||end>self.Pixels.Len() as int64){return BadFrame();}
+        // All positions fit int32: the admitted canvas has at most 4,194,304
+        // pixels, and the requested extent is within that canvas.
+        const result=Bytes.New(count as int32);
+        if(!Binary.copy_rows(result,0,rowBytes as int32,self.Pixels,offset as int32,stride as int32,rowBytes as int32,h)){return BadFrame();}
+        return new CanvasFrame{Ok:true,Data:result,Width:w,Height:h};
     }
     // Caller validates compressed raster first. This owner independently
     // checks rectangle, exact RGBA8 extent and modes before any canvas effect.

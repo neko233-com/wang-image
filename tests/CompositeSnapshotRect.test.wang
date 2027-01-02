@@ -1,0 +1,56 @@
+import "../src/FrameCanvas.wang" as Canvas;
+
+@Test fn SnapshotRectBoundsAndOwnership(){
+    // Explicit top-down 3x2 RGBA8, including distinct RGB under alpha zero.
+    const initial=Crypto.HexDecodeBytes("01020300abcdef80102030ffff004080deadbe0099aabbff");
+    const c=Canvas.NewRgba8CompositeCanvas(3,2,initial,false,0,0,6,1,1);
+    Assert(c.Ready());initial[0]=0;
+    // Exact requested region uses 16 bytes while a whole snapshot needs 24.
+    Assert(!c.Snapshot(16).Ok);
+    const region=c.SnapshotRect(1,0,2,2,16);
+    Assert(region.Ok);AssertEq(region.Width,2);AssertEq(region.Height,2);
+    AssertEq(region.Data.Len(),16);
+    AssertEq(Crypto.HexEncode(region.Data),"abcdef80102030ffdeadbe0099aabbff");
+    const preserved=c.SnapshotRect(1,0,2,2,16);
+    Assert(preserved.Ok);
+    region.Data[0]=0;
+    AssertEq(Crypto.HexEncode(preserved.Data),"abcdef80102030ffdeadbe0099aabbff");
+    AssertEq(Crypto.HexEncode(c.Snapshot(24).Data),"01020300abcdef80102030ffff004080deadbe0099aabbff");
+    // Exact lower-right edge and logical refusal controls before painting.
+    const edge=c.SnapshotRect(2,1,1,1,4);
+    Assert(edge.Ok);AssertEq(edge.Width,1);AssertEq(edge.Height,1);
+    AssertEq(Crypto.HexEncode(edge.Data),"99aabbff");
+    const tooSmall=c.SnapshotRect(1,0,2,2,15);
+    Assert(!tooSmall.Ok);AssertEq(tooSmall.Data.Len(),0);AssertEq(tooSmall.Width,0);AssertEq(tooSmall.Height,0);
+    Assert(!c.SnapshotRect(-1,0,1,1,4).Ok);
+    Assert(!c.SnapshotRect(0,-1,1,1,4).Ok);
+    Assert(!c.SnapshotRect(0,0,0,1,4).Ok);
+    Assert(!c.SnapshotRect(0,0,1,0,4).Ok);
+    Assert(!c.SnapshotRect(0,0,-1,1,4).Ok);
+    Assert(!c.SnapshotRect(0,0,1,-1,4).Ok);
+    Assert(!c.SnapshotRect(0,0,1,1,0).Ok);
+    Assert(!c.SnapshotRect(0,0,1,1,-1).Ok);
+    Assert(!c.SnapshotRect(2,0,2,1,8).Ok);
+    Assert(!c.SnapshotRect(0,1,1,2,8).Ok);
+    Assert(!c.SnapshotRect(2147483647,0,1,1,4).Ok);
+    Assert(!c.SnapshotRect(0,2147483647,1,1,4).Ok);
+    Assert(!c.SnapshotRect(0,0,2147483647,2147483647,16777216).Ok);
+    Assert(!c.SnapshotRect(0,0,1,1,16777217).Ok);
+    AssertEq(c.StampCount(),0);AssertEq(c.PaintedPixels(),0);
+    const whole=c.SnapshotRect(0,0,3,2,24);
+    Assert(whole.Ok);AssertEq(Crypto.HexEncode(whole.Data),"01020300abcdef80102030ffff004080deadbe0099aabbff");
+    // Correct result from updated canvas and no aliasing across snapshots.
+    const dst=Crypto.HexDecodeBytes("12345600");
+    const stamp=c.Stamp(dst,1,1,2,1,0);
+    Assert(stamp.Ok);AssertEq(stamp.Touched,1);
+    dst[0]=0;
+    const edited=c.SnapshotRect(1,0,2,2,16);
+    Assert(edited.Ok);AssertEq(Crypto.HexEncode(edited.Data),"abcdef80102030ffdeadbe0012345600");
+    AssertEq(Crypto.HexEncode(preserved.Data),"abcdef80102030ffdeadbe0099aabbff");
+    AssertEq(Crypto.HexEncode(c.Snapshot(24).Data),"01020300abcdef80102030ffff004080deadbe0012345600");
+    AssertEq(c.StampCount(),1);AssertEq(c.PaintedPixels(),1);
+    c.Close();Assert(!c.SnapshotRect(0,0,1,1,4).Ok);
+    const animated=Canvas.NewFrameCanvas(1,1,1,Crypto.HexDecodeBytes("12345600"),0,0);
+    Assert(animated.Ready());Assert(!animated.SnapshotRect(0,0,1,1,4).Ok);
+    animated.Close();
+}
